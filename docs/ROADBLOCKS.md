@@ -12,13 +12,16 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 1. **JW Library can't be written to from outside (Android).** Its data is
    private to it. Ark can't put the merged data back silently: JW Library
    has to restore a file, one tap ("Restore") each time. Getting data out
-   is the same: Backup > Share > Ark on each device. *Way round:* make
-   those two taps the only ones; on Windows, read JW Library's folder
-   directly (to check) so the Surface needs none.
+   is the same: Backup > Share > Ark on each device. *Way round (Luca:
+   the easiest path on each device):* those two taps on Android; on
+   Windows, read JW Library's folder directly (to check) so the Surface
+   needs none.
 2. **A restore replaces everything on that device.** If a device restores
    before Ark has its latest backup, its newest changes are lost. *Way
-   round:* Ark only offers the export to a device whose latest backup it
-   already has, and keeps every backup so anything can be put back.
+   round (Luca: yes, with protections):* Ark only offers the export right
+   after taking in that device's backup, checks the export holds everything
+   that device had, keeps the device's own backup for a one-tap undo, and
+   compares the next backup with what it sent (planner: "Safe restore").
 3. **JW Library notes are plain text.** Rich formatting can't show inside
    JW Library. *Way round (Luca's direction):* an Ark layer on each
    note, tied by its GUID, holds formatting, pictures and links; JW Library
@@ -60,7 +63,6 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 
 - What the Jan 1 overhaul changed (a fresh backup from each device).
 - How bookmarks behave across devices (slot clashes) once merged.
-
 - Where JW Library for Windows keeps `userData.db` (Store app LocalState?).
 - Whether JW Library on Android offers Ark in its backup share sheet.
 - Whether `jwlibrary:///finder?bible=BBCCCVVV` links open a verse on both.
