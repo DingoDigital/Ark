@@ -5,6 +5,10 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 
 ## Roadblocks
 
+0. **JW Library's big overhaul, 2027-01-01.** It may change the backup
+   format, the share options or how restore works. Format code stays in one
+   module; nothing format-specific is built until a post-update backup has
+   been checked (planner: "Check JW Library's big update").
 1. **JW Library can't be written to from outside (Android).** Its data is
    private to it. Ark can't put the merged data back silently: JW Library
    has to restore a file, one tap ("Restore") each time. Getting data out
@@ -16,8 +20,10 @@ Newest at the top of each list. Choices for Luca are also on the planner.
    round:* Ark only offers the export to a device whose latest backup it
    already has, and keeps every backup so anything can be put back.
 3. **JW Library notes are plain text.** Rich formatting can't show inside
-   JW Library. *Way round:* rich notes live in Ark; an optional plain copy
-   goes to JW Library, marked as Ark's.
+   JW Library. *Way round (Luca's direction):* an Ark layer on each
+   note, tied by its GUID, holds formatting, pictures and links; JW Library
+   keeps getting a plain version made from it, and edits made there are
+   folded back in (planner: "Ark layer on top of JW Library notes").
 4. **Highlights are word positions.** A highlight is "words 3 to 9 of verse
    12" in JW Library's own counting. Ark can keep and move existing ones
    safely, but making new highlights, or showing the highlighted words,
@@ -27,24 +33,33 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 5. **Publication text is scrambled in .jwpub files**, and on Android those
    files are private to JW Library. Reading them inside Ark means our own
    downloads and a decoding step that a JW Library update can break.
-   Personal use only, as agreed.
+   Personal use only, as agreed. Luca wants to explore it: a short study
+   first (planner: "Find out: how far can Ark read the publications?").
 6. **Deletions.** A plain merge brings back what was deleted on one device.
-   *Way round:* keep each device's last merged set as a base (Conflicts
-   item); until then deletions may come back.
+   *Way round (Luca: detailed, proper conflict handling; deleted stays
+   deleted):* a base per device, tombstones that never expire, side-by-side
+   choices, a 30-day Bin. Open question: whether deletions count anywhere
+   or only in Ark.
 7. **Schema changes.** JW Library is at schema 16; a new version can add or
    change tables. Ark refuses an unknown version rather than guess, and
    exports to the version the device last sent.
 8. **This repo is public.** Fine for code, never for data. The
    `.gitignore` blocks backups and databases; tests use made-up data only.
-   Recommended: make it private (question on the planner).
+   Luca agreed to make it private (his task on the planner).
 9. **Sync needs a meeting place** (server, Google Drive or local Wi-Fi):
-   question on the planner. Whatever it is only sees encrypted data.
+   Luca chose Dingo's Cloudflare, if it's encrypted well and reliable:
+   end-to-end encrypted entries, the server is only a mailbox (every device
+   holds everything), numbered and acknowledged entries, daily agreement
+   check.
 10. **Windows isn't in the starter.** The Dingo starter builds web, Android
     and iPhone; a Windows build (and its CI job) is added here.
 11. **No Flutter in this cloud session yet**, so `pubspec.lock` wasn't made;
     CI makes it on the first run. Next session: install Flutter first.
 
 ## To find out (needs Luca's devices)
+
+- What the Jan 1 overhaul changed (a fresh backup from each device).
+- How bookmarks behave across devices (slot clashes) once merged.
 
 - Where JW Library for Windows keeps `userData.db` (Store app LocalState?).
 - Whether JW Library on Android offers Ark in its backup share sheet.
