@@ -16,7 +16,10 @@ This page wins where they differ.
   engines to stay away; `"apps": true` starts the phone builds.
 - **"push"** = what's ready goes to `main` (CI checks and, once `"apps": true`,
   builds). No website. Only when Luca says it.
-- **"start the apps"** = `"apps": true`; `docs/PIPELINE.md`.
+- Apps are on (`"apps": true`): every push to `main` puts `ark-<n>.apk` and
+  `ark-windows-<n>.zip` on the repo's Releases page. No store (Luca,
+  2026-12-29); the Play job does nothing without its secret. iPhone only
+  with `[ios]` in the commit message.
 - Versions: `pubspec.yaml`. What's new, in plain words: `whatsnew.txt`.
 - Checks: `flutter analyze`, `flutter test`.
 
@@ -33,7 +36,8 @@ This page wins where they differ.
   key, on purpose).
 - Change the app id `com.dingo.ark` once a store has it.
 - Remove the "App: first frame" line: the build's launch check waits for it.
-- Commit `android/` or `ios/`: made fresh for each build, then `tool/native.mjs`.
+- Commit `android/`, `ios/` or `windows/`: made fresh for each build (Android and iPhone
+  then `tool/native.mjs`; Windows in its build job).
 - Say something looks right without having looked at a screenshot.
 - Take the `FIRST-FRAME` marks out of the page, or put a script or an outside picture
   between them: dingodigital.app's way in shows what's there.

@@ -3,6 +3,7 @@ dist/
 build/
 android/
 ios/
+windows/
 test-results/
 playwright-report/
 .wrangler/
