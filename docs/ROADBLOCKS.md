@@ -41,8 +41,11 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 6. **Deletions.** A plain merge brings back what was deleted on one device.
    *Way round (Luca: detailed, proper conflict handling; deleted stays
    deleted):* a base per device, tombstones that never expire, side-by-side
-   choices, a 30-day Bin. Open question: whether deletions count anywhere
-   or only in Ark.
+   choices, a 30-day Bin. Luca (2026-12-29): a deletion counts anywhere.
+   Ark knows a real one by comparing a device's backup with the same
+   device's earlier backup, by date: there before and gone now = deleted.
+   Exception: an older backup restored on the device, or lots gone at once,
+   looks the same, so Ark asks first.
 6b. **Some things can't be merged** (bookmarks: 10 slots per publication;
    Favourites and tag order; playlists). *Way round (Luca):* one Ark device
    is primary and its version wins for these; other devices' changes come
@@ -52,7 +55,7 @@ Newest at the top of each list. Choices for Luca are also on the planner.
    exports to the version the device last sent.
 8. **This repo is public.** Fine for code, never for data. The
    `.gitignore` blocks backups and databases; tests use made-up data only.
-   Luca agreed to make it private (his task on the planner).
+   Luca (2026-12-29): it stays public, code only.
 9. **Sync needs a meeting place** (server, Google Drive or local Wi-Fi):
    Luca chose Dingo's Cloudflare, if it's encrypted well and reliable:
    end-to-end encrypted entries, the server is only a mailbox (every device

@@ -14,3 +14,6 @@
    check JW Library's Jan 1 overhaul. (Planner updated.)
 3. [~] 2026-12-29. A primary device holds the authority on what can't be
    merged, such as bookmarks and favourites. (Planner: "One primary device".)
+4. [~] 2026-12-29. Repo stays public, code only. A deletion is recognised by
+   comparing a device's backup with its own earlier one, by date. Three
+   layouts to choose from. (Docs, planner, canvas; no code.)

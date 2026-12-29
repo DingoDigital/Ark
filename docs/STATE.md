@@ -38,20 +38,25 @@ Luca: keep everything exactly as it is for now.
 - Native bookmarks in Ark.
 - First version: core first (import, vault, Library tab, merge, export),
   rich notes after.
-- Make the repo private (his task; not done yet).
+- The repo stays public (2026-12-29, replaces "make it private"): code only,
+  nothing confidential. Downloads stay on its Releases page.
+- Deletions count anywhere: Ark compares a device's new backup with that
+  same device's earlier one, by date. There before and gone now = deleted;
+  never there = just not on that device.
+- JW Library on the Surface is the Microsoft Store app.
 - Android APK and Windows straight from GitHub, no store; a web app was
   fine with him for Windows, but a native Windows app was chosen (offline,
   can read JW Library's folder).
 
 ## Open (on the planner)
-- Where deletions count (pick: anywhere, Ark confirms).
-- Is JW Library on the Surface the Microsoft Store app?
-- Once private, where downloads live (pick: a small public repo of builds).
+- Which Library layout: A book map, B recent notes, C chapter margin
+  (https://claude.ai/artifact/2JJFaLf6w1StwMBGZZN7KK; pick: A as the way
+  in, a book opening into C, B's list as search).
 - JW Library gets a big overhaul on 2027-01-01: a fresh backup from each
   device afterwards, before format-specific code.
 
 ## Next, once Luca says go
-1. Look: 2-3 screenshot options of the Library tab.
+1. Look: three layouts shown 2026-12-29, waiting for his choice.
 2. Core: import, vault, Library tab, merge, export, round-trip test;
    format code behind one module (the Jan 1 update may change it).
 
