@@ -43,6 +43,10 @@ Newest at the top of each list. Choices for Luca are also on the planner.
    deleted):* a base per device, tombstones that never expire, side-by-side
    choices, a 30-day Bin. Open question: whether deletions count anywhere
    or only in Ark.
+6b. **Some things can't be merged** (bookmarks: 10 slots per publication;
+   Favourites and tag order; playlists). *Way round (Luca):* one Ark device
+   is primary and its version wins for these; other devices' changes come
+   in as suggestions on the primary.
 7. **Schema changes.** JW Library is at schema 16; a new version can add or
    change tables. Ark refuses an unknown version rather than guess, and
    exports to the version the device last sent.

@@ -12,3 +12,5 @@
    notes; explore the reader; proper conflict handling, deleted stays
    deleted; Cloudflare sync if well encrypted and reliable; native bookmarks;
    check JW Library's Jan 1 overhaul. (Planner updated.)
+3. [~] 2026-12-29. A primary device holds the authority on what can't be
+   merged, such as bookmarks and favourites. (Planner: "One primary device".)
