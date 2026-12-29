@@ -1,7 +1,23 @@
-# Where Ark stands (handover, 2026-12-29)
+# Where Ark stands (2026-12-29)
+
+**0.3.0 is the first working app**, on the working branch, waiting for Luca to
+try it and say "push". Not tried yet: a real backup, a restore in the real JW
+Library, a real phone or Surface.
+
+To try first, in this order:
+1. Bring in a backup (keep a copy of it somewhere else).
+2. Make a file to restore, and restore it on the device that matters least.
+3. Make a new backup there and bring it in: Ark should say nothing was lost.
+
+Next: a fresh backup from after the 2027-01-01 overhaul (Ark refuses unknown
+formats until it's checked); highlights on the words; publications' text; QR
+code for adding a device; pictures and audio in pages; reading JW Library's
+folder on Windows.
+
+# The handover
+
 
 Moved from the session "JW Library backup automation" to the Ark session.
-Luca: keep everything exactly as it is for now.
 
 ## Done
 - Name: Ark (Luca picked it from Unison, Gleaner, Concord, Margin, Ark).
@@ -53,13 +69,6 @@ Luca: keep everything exactly as it is for now.
 ## Open (on the planner)
 - JW Library gets a big overhaul on 2027-01-01: a fresh backup from each
   device afterwards, before format-specific code.
-
-## Next, once Luca says go
-1. Look: built on the working branch (0.2.0) with made-up notes, waiting
-   for his word and a "push". Drawings:
-   https://claude.ai/artifact/2JJFaLf6w1StwMBGZZN7KK
-2. Core: import, vault, Library tab, merge, export, round-trip test;
-   format code behind one module (the Jan 1 update may change it).
 
 ## Not in the repo, on purpose
 - Luca's backup (`UserdataBackup_2026-12-28_<device>.jwlibrary`): it was

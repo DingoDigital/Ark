@@ -1,1 +1,1 @@
-A first look at the Library: every Bible book on one screen, chapters with your notes beside the verses, and search. The notes in it are made up for now.
+The first working Ark. Bring in JW Library backups, see and change your notes, write pages of your own, read the Bible text beside your notes, and make a file JW Library can restore. Everything is encrypted, and your devices can stay in step.

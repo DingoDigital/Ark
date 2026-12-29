@@ -68,9 +68,7 @@ class Bible {
       }
       final book = all.takeBytes();
       if (book.length != size) throw const HttpException('The download was cut short');
-      final kept = await Isolate.run(() => gzip.encode(utf8.encode(jsonEncode([
-            for (final b in unpack(book)) [for (final c in b) {for (final v in c.entries) '${v.key}': v.value}],
-          ]))));
+      final kept = await _pack(book);
       final f = _file(folder), part = File('${f.path}.part');
       await part.writeAsBytes(kept, flush: true);
       await part.rename(f.path);
@@ -79,6 +77,11 @@ class Bible {
       client.close(force: true);
     }
   }
+
+  /// On its own, so that nothing but the file goes to the other thread.
+  static Future<List<int>> _pack(Uint8List epub) => Isolate.run(() => gzip.encode(utf8.encode(jsonEncode([
+        for (final b in unpack(epub)) [for (final c in b) {for (final v in c.entries) '${v.key}': v.value}],
+      ]))));
 
   static const _firstBook = 1001061105;
 
@@ -103,6 +106,7 @@ class Bible {
     final notes = t.indexOf(RegExp('<div class="groupFootnote'));
     if (notes >= 0) t = t.substring(0, notes);
     t = t
+        .replaceAll(RegExp('<header>.*?</header>', dotAll: true), '')
         .replaceAll(RegExp('<p class="w_navigation.*?</p>', dotAll: true), '')
         .replaceAll(RegExp('<a epub:type="noteref".*?</a>', dotAll: true), '')
         .replaceAll(RegExp('<span class="w_ch">.*?</span>', dotAll: true), '')

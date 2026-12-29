@@ -46,6 +46,7 @@ This page wins where they differ.
 ## Map
 - `docs/STATE.md`: where things stand (read first).
 - `docs/VISION.md`: what it's for. `docs/NOTES.md`: how each area works.
+- `docs/SYNC.md`: the vault, changes and sync. `docs/READER.md`: the Bible text.
 - `docs/FORMAT.md`: the .jwlibrary format. `docs/ROADBLOCKS.md`: what's in
   the way and what to find out.
 - `tool/inspect_backup.py`: summary of a backup's structure, no content.
