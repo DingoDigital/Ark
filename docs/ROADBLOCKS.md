@@ -63,8 +63,6 @@ Newest at the top of each list. Choices for Luca are also on the planner.
    check.
 10. **Windows isn't in the starter.** The Dingo starter builds web, Android
     and iPhone; a Windows build (and its CI job) is added here.
-11. **No Flutter in this cloud session yet**, so `pubspec.lock` wasn't made;
-    CI makes it on the first run. Next session: install Flutter first.
 
 ## To find out (needs Luca's devices)
 

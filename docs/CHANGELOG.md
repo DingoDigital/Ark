@@ -17,3 +17,5 @@
 4. [~] 2026-12-29. Repo stays public, code only. A deletion is recognised by
    comparing a device's backup with its own earlier one, by date. Three
    layouts to choose from. (Docs, planner, canvas; no code.)
+5. [~] 2026-12-29. The Library: book map, chapter view, search; simple but
+   pretty; light and dark. (0.2.0, made-up notes, on the working branch.)

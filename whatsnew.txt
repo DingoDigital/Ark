@@ -1,1 +1,1 @@
-First version.
+A first look at the Library: every Bible book on one screen, chapters with your notes beside the verses, and search. The notes in it are made up for now.

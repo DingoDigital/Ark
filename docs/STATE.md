@@ -43,20 +43,21 @@ Luca: keep everything exactly as it is for now.
 - Deletions count anywhere: Ark compares a device's new backup with that
   same device's earlier one, by date. There before and gone now = deleted;
   never there = just not on that device.
+- Layout: the book map opens into the chapter view; the note list is search.
+  "Keep it simple but pretty": nothing on screen that does nothing yet.
 - JW Library on the Surface is the Microsoft Store app.
 - Android APK and Windows straight from GitHub, no store; a web app was
   fine with him for Windows, but a native Windows app was chosen (offline,
   can read JW Library's folder).
 
 ## Open (on the planner)
-- Which Library layout: A book map, B recent notes, C chapter margin
-  (https://claude.ai/artifact/2JJFaLf6w1StwMBGZZN7KK; pick: A as the way
-  in, a book opening into C, B's list as search).
 - JW Library gets a big overhaul on 2027-01-01: a fresh backup from each
   device afterwards, before format-specific code.
 
 ## Next, once Luca says go
-1. Look: three layouts shown 2026-12-29, waiting for his choice.
+1. Look: built on the working branch (0.2.0) with made-up notes, waiting
+   for his word and a "push". Drawings:
+   https://claude.ai/artifact/2JJFaLf6w1StwMBGZZN7KK
 2. Core: import, vault, Library tab, merge, export, round-trip test;
    format code behind one module (the Jan 1 update may change it).
 
