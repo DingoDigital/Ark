@@ -1,0 +1,47 @@
+# Ark: notes for Claude
+
+A private home for your study notes: gathers JW Library backups from every device, merges them, and adds rich notes. Built with Flutter 3.47.8, for Android and Windows first (iPhone later; no website).
+How we work: the Development Method, `docs/method/` (`METHOD.md`, and the
+matching topic in `LESSONS.md`). Run `docs/method/catch_up.sh` at the start.
+This page wins where they differ.
+
+## This project
+- Planner: https://claude.ai/artifact/UAS6RSEJW2h8yzpzdEoeKq (slug
+  dbf7e6f3-5434-4e99-9097-8fa88ceb38b8). Do a round at the start
+  (`docs/method/planner/README.md`).
+- Tests on: Android phone, Surface (Windows).
+- Not on dingodigital.app or the hub yet (Luca, 2026-12-29): no site, no
+  front page, no hub tab until he says so. `"site": ""` in `project.json`.
+- `project.json`: name, app id, address, colour; `"public": false` asks search
+  engines to stay away; `"apps": true` starts the phone builds.
+- **"push"** = what's ready goes to `main` (CI checks and, once `"apps": true`,
+  builds). No website. Only when Luca says it.
+- **"start the apps"** = `"apps": true`; `docs/PIPELINE.md`.
+- Versions: `pubspec.yaml`. What's new, in plain words: `whatsnew.txt`.
+- Checks: `flutter analyze`, `flutter test`.
+
+## Privacy (this repo is public)
+- Never commit a backup, a database, note text, device names or anything read
+  from Luca's data. Tests use made-up backups only. `.gitignore` guards
+  `*.jwlibrary`, `*.db`, `private/`.
+- A real backup to study goes in the session's scratchpad, never the repo.
+- Every file handed to JW Library is checked after it's written
+  (`docs/FORMAT.md`), and the round-trip test must pass.
+
+## Never
+- Commit a key, a password or a signing file (`tool/test-key.bin` is a public test
+  key, on purpose).
+- Change the app id `com.dingo.ark` once a store has it.
+- Remove the "App: first frame" line: the build's launch check waits for it.
+- Commit `android/` or `ios/`: made fresh for each build, then `tool/native.mjs`.
+- Say something looks right without having looked at a screenshot.
+- Take the `FIRST-FRAME` marks out of the page, or put a script or an outside picture
+  between them: dingodigital.app's way in shows what's there.
+- Change or move a JW Library highlight or a note's place unless Luca does.
+
+## Map
+- `docs/VISION.md`: what it's for. `docs/NOTES.md`: how each area works.
+- `docs/FORMAT.md`: the .jwlibrary format. `docs/ROADBLOCKS.md`: what's in
+  the way and what to find out.
+- `tool/inspect_backup.py`: summary of a backup's structure, no content.
+- `docs/CHANGELOG.md`: every request, numbered.

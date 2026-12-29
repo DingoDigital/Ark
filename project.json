@@ -1,0 +1,10 @@
+{
+  "name": "Ark",
+  "id": "ark",
+  "appId": "com.dingo.ark",
+  "site": "",
+  "about": "A private home for your study notes: gathers JW Library backups from every device, merges them, and adds rich notes.",
+  "colour": "#44609c",
+  "public": false,
+  "apps": false
+}
