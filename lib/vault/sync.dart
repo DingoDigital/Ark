@@ -66,7 +66,7 @@ class Sync {
       // Never move past a letter whose changes aren't in yet: they are only
       // in memory, and must be fetched again if Ark closes now.
       final held = [for (final c in vault.records.waiting) arrived[(c.device, c.seq)]].nonNulls.toList();
-      if (held.isNotEmpty && gap != null) held.add(gap!);
+      if (held.isNotEmpty && gap != null) held.add(gap);
       return {
         'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has},
       };
@@ -108,8 +108,13 @@ class Sync {
     }
 
     final missing = vault.records.since(has);
-    for (var i = 0; i < missing.length; i += _perLetter) {
-      final part = missing.sublist(i, min(i + _perLetter, missing.length));
+    for (var i = 0; i < missing.length;) {
+      final part = <Change>[];
+      // Many small changes to a letter, or a few long ones.
+      for (var size = 0; i < missing.length && part.length < _perLetter && size < 400000; i++) {
+        part.add(missing[i]);
+        size += jsonEncode(missing[i]).length;
+      }
       final to = await mailbox.post([await _seal({'c': part}, key)]);
       if (to != epoch) return round..waiting = vault.records.waiting.length; // replaced just now: next round
       for (final c in part) {

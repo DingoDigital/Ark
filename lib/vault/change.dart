@@ -61,9 +61,12 @@ enum Rule {
 }
 
 const _rules = {
-  'setting': Rule.latest, 'tagged': Rule.latest, //
+  'setting': Rule.latest, 'tagged': Rule.latest, 'place': Rule.latest, //
   'bookmark': Rule.primary, 'favourite': Rule.primary, 'tagOrder': Rule.primary, 'playlist': Rule.primary, 'field': Rule.primary,
 };
+
+/// Details nobody should be asked about: the later one is simply taken.
+const _quiet = {'created', 'modified', 'style', 'version'};
 
 Rule ruleFor(String kind) => _rules[kind] ?? Rule.ask;
 
@@ -89,15 +92,20 @@ class Conflict {
 class Record {
   Record(this.kind, this.id);
   final String kind, id;
+  String get key => '$kind/$id';
   final _fields = <String, List<Held>>{};
 
   /// Changes another device made to something only the primary decides.
   final suggestions = <Change>[];
 
+  /// Everyone who wrote to this, and when first.
+  final writers = <String, int>{};
+
   Rule get rule => ruleFor(kind);
   Iterable<String> get names => _fields.keys.where((f) => f != 'gone');
 
   void _apply(Change c) {
+    writers.putIfAbsent(c.device, () => c.at);
     if (rule == Rule.primary) {
       if (!c.primary) return suggestions.add(c);
       suggestions.removeWhere(c.covers);
@@ -128,7 +136,7 @@ class Record {
     return [
       ...g.where((h) => h.value != true),
       for (final f in names)
-        for (final h in _fields[f]!)
+        if (!_quiet.contains(f)) for (final h in _fields[f]!)
           if (deletions.every((d) => !d.from.covers(h.from) && !h.from.covers(d.from)) &&
               !_fields[f]!.any((old) => canonical(old.value) == canonical(h.value) && deletions.any((d) => d.from.covers(old.from))))
             h,
@@ -142,7 +150,7 @@ class Record {
     if (gone) return const [];
     return [
       for (final f in names)
-        if (_fields[f]!.map((h) => canonical(h.value)).toSet().length > 1) Conflict(this, f, _fields[f]!),
+        if (!_quiet.contains(f) && _fields[f]!.map((h) => canonical(h.value)).toSet().length > 1) Conflict(this, f, _fields[f]!),
     ];
   }
 

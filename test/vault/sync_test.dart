@@ -318,10 +318,29 @@ void main() {
       await phone.write([note('a', {'text': 'ark'})]);
       await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': 'jw'}));
       await phone.settle(phone.records.conflicts.single, 'settled');
-      await restored(phone, source: 'jw', made: day(3), holding: notes({'a': 'settled'}), knowing: phone.records.seen);
-      await takeIn(phone, source: 'jw', made: day(4), holding: notes({'a': 'settled, then more'}));
+      await handed(phone, source: 'jw', holding: notes({'a': 'settled', 'b': 'from Ark'}), knowing: phone.records.seen);
+      await takeIn(phone, source: 'jw', made: day(4), holding: notes({'a': 'settled, then more', 'b': 'from Ark'}));
       expect(phone.records.conflicts, isEmpty);
       expect(phone.records['note/a']!['text'], 'settled, then more');
+    });
+
+    test('a file that was made but never restored teaches that device nothing', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1', 'b': '2'}));
+      await phone.write([note('c', {'text': 'ark'}), note('a', {'text': 'ark'})]);
+      await handed(phone, source: 'jw', holding: notes({'a': 'ark', 'b': '2', 'c': 'ark'}), knowing: phone.records.seen);
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '1', 'b': '2, more'}));
+      expect(i.missing, isEmpty);
+      expect(ids(phone), ['a', 'b', 'c']);
+      expect(phone.records['note/a']!['text'], 'ark');
+    });
+
+    test('deleted after a restore is deleted', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1', 'b': '2'}));
+      await phone.write([note('c', {'text': 'ark'}), note('d', {'text': 'ark'})]);
+      await handed(phone, source: 'jw', holding: notes({'a': '1', 'b': '2', 'c': 'ark', 'd': 'ark'}), knowing: phone.records.seen);
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '1', 'b': '2', 'd': 'ark'}));
+      expect(i.missing, ['note/c']);
+      expect(ids(phone), ['a', 'b', 'd']);
     });
 
     test('a note edited in Ark is not undone by an unchanged backup', () async {

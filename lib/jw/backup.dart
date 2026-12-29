@@ -1,0 +1,322 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:cryptography/dart.dart';
+import 'package:sqlite3/common.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:typed_data/typed_buffers.dart';
+
+import '../vault/change.dart';
+import '../vault/intake.dart';
+import 'place.dart';
+
+/// Everything that knows JW Library's file format is here (docs/FORMAT.md).
+/// It works in memory: nothing readable is ever put on the disk.
+
+/// The one database version Ark has been checked against. Others are refused,
+/// never guessed at.
+const knownSchema = 16;
+
+class BackupError implements Exception {
+  const BackupError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class Backup {
+  Backup._(this.manifest, this._files, this.database);
+
+  final Map<String, Object?> manifest;
+  final Map<String, Uint8List> _files; // the rest of the zip, as it came
+  final Uint8List database;
+
+  Map<String, Object?> get _info => manifest['userDataBackup']! as Map<String, Object?>;
+  String get deviceName => _info['deviceName'] as String? ?? 'JW Library';
+  DateTime get made => DateTime.parse(manifest['creationDate']! as String);
+
+  /// Opens and checks a `.jwlibrary` file.
+  factory Backup.open(List<int> bytes) {
+    final Map<String, Uint8List> files;
+    try {
+      files = {for (final f in ZipDecoder().decodeBytes(bytes, verify: true)) if (f.isFile) f.name: f.readBytes()!};
+    } catch (_) {
+      throw const BackupError('This isn\'t a JW Library backup, or it\'s damaged.');
+    }
+    final m = files.remove('manifest.json');
+    if (m == null) throw const BackupError('This isn\'t a JW Library backup.');
+    try {
+      final manifest = jsonDecode(utf8.decode(m)) as Map<String, Object?>, info = manifest['userDataBackup']! as Map<String, Object?>;
+      final schema = info['schemaVersion'];
+      if (schema != knownSchema) throw BackupError('This backup is from a JW Library version Ark doesn\'t know yet (format $schema). Nothing was changed. Ark needs an update first.');
+      final db = files.remove(info['databaseName']! as String);
+      if (db == null) throw const BackupError('This backup has no notes database in it.');
+      if (_hash(db) != (info['hash']! as String).toLowerCase()) throw const BackupError('This backup is damaged: its contents don\'t match its own seal.');
+      return Backup._(manifest, files, db).._check();
+    } on BackupError {
+      rethrow;
+    } catch (_) {
+      throw const BackupError('This backup isn\'t laid out the way Ark expects. Nothing was changed.');
+    }
+  }
+
+  static String _hash(List<int> bytes) => [for (final b in const DartSha256().hashSync(bytes).bytes) b.toRadixString(16).padLeft(2, '0')].join();
+
+  void _check() => DateTime.parse(manifest['creationDate']! as String);
+
+  /// What it holds, in the form the vault takes in.
+  Holding read() => _with(database, (db) => _read(db)).$1;
+
+  static (T, Uint8List) _with<T>(Uint8List database, T Function(CommonDatabase db) work) {
+    final disk = InMemoryFileSystem(name: 'ark-${_disks++}');
+    // The header says "write-ahead log", which needs a real disk. The backup
+    // is complete without one, so it's opened as a plain file and set back.
+    final bytes = Uint8List.fromList(database), mode = (bytes[18], bytes[19]);
+    bytes[18] = bytes[19] = 1;
+    disk.fileData['/user.db'] = Uint8Buffer()..addAll(bytes);
+    sqlite3.registerVirtualFileSystem(disk);
+    try {
+      final db = sqlite3.open('/user.db', vfs: disk.name);
+      final T result;
+      try {
+        db.execute('pragma journal_mode = memory; pragma temp_store = memory');
+        result = work(db);
+      } finally {
+        db.close();
+      }
+      final out = Uint8List.fromList(disk.fileData['/user.db']!);
+      out[18] = mode.$1;
+      out[19] = mode.$2;
+      return (result, out);
+    } finally {
+      sqlite3.unregisterVirtualFileSystem(disk);
+    }
+  }
+
+  static int _disks = 0;
+
+  static Place _place(Row l) => Place(
+        symbol: l['KeySymbol'] as String?,
+        issue: l['IssueTagNumber'] as int? ?? 0,
+        language: l['MepsLanguage'] as int?,
+        book: l['BookNumber'] as int?,
+        chapter: l['ChapterNumber'] as int?,
+        document: l['DocumentId'] as int?,
+        track: l['Track'] as int?,
+        type: l['Type'] as int,
+      );
+
+  static Holding _read(CommonDatabase db) {
+    final out = <String, Map<String, Object?>>{}, places = <int, String>{};
+    void put(String key, Map<String, Object?> v) => out[key] = {for (final e in v.entries) if (e.value != null) e.key: e.value};
+
+    for (final l in db.select('select * from Location')) {
+      final key = places[l['LocationId'] as int] = _place(l).key;
+      if (l['Title'] case final String t when t.isNotEmpty) put('place/$key', {'title': t});
+    }
+    final ranges = <int, List<List<Object?>>>{};
+    for (final r in db.select('select * from BlockRange order by BlockType, Identifier, StartToken, EndToken')) {
+      (ranges[r['UserMarkId'] as int] ??= []).add([r['BlockType'], r['Identifier'], r['StartToken'], r['EndToken']]);
+    }
+    final marks = <int, String>{};
+    for (final m in db.select('select * from UserMark')) {
+      final id = m['UserMarkId'] as int, guid = marks[id] = m['UserMarkGuid'] as String;
+      put('mark/$guid', {'colour': m['ColorIndex'], 'place': places[m['LocationId']], 'style': m['StyleIndex'], 'version': m['Version'], 'words': ranges[id] ?? const <Object?>[]});
+    }
+    final notes = <int, String>{};
+    for (final n in db.select('select * from Note')) {
+      final guid = notes[n['NoteId'] as int] = n['Guid'] as String;
+      put('note/$guid', {
+        'title': n['Title'] ?? '', 'text': n['Content'] ?? '', 'created': n['Created'], 'modified': n['LastModified'], //
+        'mark': marks[n['UserMarkId']], 'place': places[n['LocationId']],
+        if (n['BlockType'] != 0) 'block': [n['BlockType'], n['BlockIdentifier']],
+      });
+    }
+    final tags = {for (final t in db.select('select * from Tag where Type = 1')) t['TagId'] as int: t['Name'] as String};
+    for (final name in tags.values) {
+      put('tag/$name', {'on': true});
+    }
+    for (final m in db.select('select TagId, NoteId from TagMap where NoteId is not null')) {
+      if (tags[m['TagId']] case final String name) put('tagged/${notes[m['NoteId']]}|$name', {'on': true});
+    }
+    for (final b in db.select('select * from Bookmark')) {
+      put('bookmark/${places[b['PublicationLocationId']]} ${b['Slot']}', {'place': places[b['LocationId']], 'title': b['Title'], 'snippet': b['Snippet'], if (b['BlockType'] != 0) 'block': [b['BlockType'], b['BlockIdentifier']]});
+    }
+    return out;
+  }
+
+  /// This backup with everything in [records] worked into it, as a new file
+  /// for the same device. Its own bookmarks, favourites, playlists and typed
+  /// answers stay exactly as they are.
+  ///
+  /// Checked by opening it again; throws rather than hand over anything doubtful.
+  (Uint8List, Holding) merged(Records records, DateTime now) {
+    if (records.conflicts.isNotEmpty) throw const BackupError('Some changes still need your answer first.');
+    final had = read();
+    final (_, db) = _with(database, (db) => _merge(db, records, now));
+
+    final stamp = _lastModified(db);
+    final day = now.toLocal().toIso8601String().substring(0, 10);
+    final info = {..._info, 'hash': _hash(db), 'lastModifiedDate': stamp ?? _info['lastModifiedDate']};
+    final m = {...manifest, 'name': 'UserdataBackup_${day}_Ark.jwlibrary', 'creationDate': _zoned(now), 'userDataBackup': info};
+    final zip = Archive();
+    void add(String name, List<int> b) => zip.addFile(ArchiveFile.bytes(name, b));
+    add('manifest.json', utf8.encode(jsonEncode(m)));
+    add(info['databaseName']! as String, db);
+    _files.forEach(add);
+    final out = ZipEncoder().encodeBytes(zip);
+
+    final again = Backup.open(out), holds = again.read();
+    _prove(had, holds, records);
+    if (again._files.length != _files.length) throw const BackupError('The new file lost a picture. It was not handed over.');
+    return (out, holds);
+  }
+
+  static String? _lastModified(Uint8List db) => _with(db, (d) => d.select('select LastModified from LastModified').firstOrNull?['LastModified'] as String?).$1;
+
+  static String _zoned(DateTime t) {
+    final l = t.toLocal(), o = l.timeZoneOffset, m = o.inMinutes.abs();
+    String two(int n) => '$n'.padLeft(2, '0');
+    return '${l.toIso8601String().split('.').first}${o.isNegative ? '-' : '+'}${two(m ~/ 60)}:${two(m % 60)}';
+  }
+
+  /// The way JW Library writes times.
+  static String stamp(DateTime t) => '${t.toUtc().toIso8601String().split('.').first}Z';
+
+  static void _merge(CommonDatabase db, Records records, DateTime now) {
+    db.execute('pragma foreign_keys = off; begin');
+    final places = <String, int>{for (final l in db.select('select * from Location')) _place(l).key: l['LocationId'] as int};
+    int place(String key) => places[key] ??= () {
+          final p = Place.parse(key);
+          db.execute('insert into Location (BookNumber, ChapterNumber, DocumentId, Track, IssueTagNumber, KeySymbol, MepsLanguage, Type, Title) values (?,?,?,?,?,?,?,?,?)',
+              [p.book, p.chapter, p.document, p.track, p.issue, p.symbol, p.language, p.type, records['place/$key']?['title']]);
+          return db.lastInsertRowId;
+        }();
+
+    // Highlights, before the notes that hang on them.
+    final marks = <String, int>{for (final m in db.select('select UserMarkId, UserMarkGuid from UserMark')) m['UserMarkGuid'] as String: m['UserMarkId'] as int};
+    final there = _read(db);
+    for (final r in records.all.where((r) => r.kind == 'mark')) {
+      final id = marks[r.id];
+      if (r.gone) {
+        if (id == null) continue;
+        db
+          ..execute('update Note set UserMarkId = null where UserMarkId = ?', [id])
+          ..execute('delete from BlockRange where UserMarkId = ?', [id])
+          ..execute('delete from UserMark where UserMarkId = ?', [id]);
+        marks.remove(r.id);
+      } else if (id == null) {
+        db.execute('insert into UserMark (ColorIndex, LocationId, StyleIndex, UserMarkGuid, Version) values (?,?,?,?,?)', [r['colour'], place(r['place']! as String), r['style'] ?? 0, r.id, r['version'] ?? 1]);
+        marks[r.id] = db.lastInsertRowId;
+        _ranges(db, marks[r.id]!, r);
+      } else {
+        // Its place and its words never move; only a colour chosen in Ark goes in.
+        if (there['mark/${r.id}']!['colour'] != r['colour']) db.execute('update UserMark set ColorIndex = ? where UserMarkId = ?', [r['colour'], id]);
+      }
+    }
+
+    final notes = <String, int>{for (final n in db.select('select NoteId, Guid from Note')) n['Guid'] as String: n['NoteId'] as int};
+    for (final r in records.all.where((r) => r.kind == 'note')) {
+      final id = notes[r.id];
+      if (r.gone) {
+        if (id == null) continue;
+        db
+          ..execute('delete from TagMap where NoteId = ?', [id])
+          ..execute('delete from Note where NoteId = ?', [id]);
+        notes.remove(r.id);
+        continue;
+      }
+      final modified = r['modified'] ?? stamp(now);
+      if (id == null) {
+        final block = r['block'] as List?, at = r['place'] as String?;
+        db.execute('insert into Note (Guid, UserMarkId, LocationId, Title, Content, LastModified, Created, BlockType, BlockIdentifier) values (?,?,?,?,?,?,?,?,?)',
+            [r.id, marks[r['mark']], at == null ? null : place(at), r['title'] ?? '', r['text'] ?? '', modified, r['created'] ?? modified, block?[0] ?? 0, block?[1]]);
+        notes[r.id] = db.lastInsertRowId;
+      } else {
+        final was = there['note/${r.id}']!;
+        if (was['title'] != (r['title'] ?? '') || was['text'] != (r['text'] ?? '')) {
+          db.execute('update Note set Title = ?, Content = ?, LastModified = ? where NoteId = ?', [r['title'] ?? '', r['text'] ?? '', modified, id]);
+        }
+      }
+    }
+
+    final tags = <String, int>{for (final t in db.select('select TagId, Name from Tag where Type = 1')) t['Name'] as String: t['TagId'] as int};
+    int tag(String name) => tags[name] ??= () {
+          db.execute('insert into Tag (Type, Name) values (1, ?)', [name]);
+          return db.lastInsertRowId;
+        }();
+    for (final r in records.of('tag')) {
+      tag(r.id);
+    }
+    final gone = <String>{for (final r in records.all) if (r.kind == 'tag' && r.gone) r.id};
+    for (final r in records.all.where((r) => r.kind == 'tagged')) {
+      final i = r.id.indexOf('|'), note = notes[r.id.substring(0, i)], name = r.id.substring(i + 1);
+      if (note == null) continue;
+      final on = there.containsKey('tagged/${r.id}'), want = !r.gone && !gone.contains(name);
+      if (want && !on) {
+        final t = tag(name);
+        db.execute('insert into TagMap (NoteId, TagId, Position) values (?1, ?2, (select coalesce(max(Position), -1) + 1 from TagMap where TagId = ?2))', [note, t]);
+      } else if (!want && on) {
+        db.execute('delete from TagMap where NoteId = ? and TagId = ?', [note, tags[name]]);
+      }
+    }
+    for (final name in gone) {
+      if (tags[name] case final int id) {
+        db
+          ..execute('delete from TagMap where TagId = ?', [id])
+          ..execute('delete from Tag where TagId = ?', [id]);
+      }
+    }
+    db.execute('update LastModified set LastModified = ?', [stamp(now)]);
+    db.execute('commit');
+    if (db.select('pragma foreign_key_check').isNotEmpty || db.select('pragma integrity_check').first.values.first != 'ok') {
+      throw const BackupError('The new file didn\'t pass its check. It was not handed over.');
+    }
+  }
+
+  static void _ranges(CommonDatabase db, int mark, Record r) {
+    for (final w in r['words']! as List) {
+      final [type, ident, start, end] = w as List;
+      db.execute('insert into BlockRange (BlockType, Identifier, StartToken, EndToken, UserMarkId) values (?,?,?,?,?)', [type, ident, start, end, mark]);
+    }
+  }
+
+  /// Everything Ark holds is in the new file, and everything the device had is
+  /// either still there, untouched, or was deleted on purpose.
+  static void _prove(Holding had, Holding holds, Records records) {
+    Never doubt(String what) => throw BackupError('The new file isn\'t right ($what), so it was not handed over. Nothing was changed.');
+    const checked = {'title', 'text', 'mark', 'place', 'block', 'colour', 'words'};
+    for (final r in records.all) {
+      if (r.rule == Rule.primary || !const {'note', 'mark', 'tag', 'tagged'}.contains(r.kind)) continue;
+      final now = holds[r.key];
+      if (r.kind == 'tagged') {
+        final i = r.id.indexOf('|'), note = records['note/${r.id.substring(0, i)}'], tag = records['tag/${r.id.substring(i + 1)}'];
+        final want = !r.gone && note != null && !note.gone && !(tag?.gone ?? false);
+        if (want != (now != null)) doubt('a tag');
+        continue;
+      }
+      if (r.gone != (now == null)) doubt('a missing ${r.kind}');
+      if (now == null) continue;
+      for (final f in r.names.where(checked.contains)) {
+        if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
+        if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
+      }
+    }
+    for (final e in had.entries) {
+      final r = records[e.key], now = holds[e.key];
+      if (now == null) {
+        if (r != null && r.gone) continue;
+        if (e.key.startsWith('tagged/')) continue; // proven above
+        doubt('something of the device\'s own is missing');
+      }
+      if (e.key.startsWith('mark/') || e.key.startsWith('note/')) {
+        for (final f in const ['place', 'block', 'words', 'created']) {
+          if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
+        }
+      } else if (e.key.startsWith('bookmark/') && canonical(e.value) != canonical(now)) {
+        doubt('a bookmark');
+      }
+    }
+  }
+}

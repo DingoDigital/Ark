@@ -38,9 +38,21 @@ class Intake {
 Future<Intake> takeIn(Vault vault, {required String source, required DateTime made, required Holding holding, bool sure = false}) async {
   final last = vault.local('source $source') as Map<String, Object?>?;
   if (last != null && !made.isAfter(DateTime.fromMillisecondsSinceEpoch(last['made']! as int))) return const Intake(IntakeResult.older);
-  final before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
+  var before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
+  var knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
 
-  final missing = [for (final k in before.keys) if (!holding.containsKey(k)) k];
+  // Did it restore what Ark last made for it? Nobody can tell us, but it
+  // shows: it then holds things only that file could have given it.
+  if (vault.local('handed $source') case final Map<String, Object?> h) {
+    final handed = _read(await vault.file(h['holding']! as String));
+    if (_restored(holding, handed, before)) {
+      before = handed;
+      knowing = (h['knowing']! as Map).cast<String, int>();
+    }
+  }
+
+  // JW Library tidies unused places away; that is no deletion.
+  final missing = [for (final k in before.keys) if (!holding.containsKey(k) && !k.startsWith('place/')) k];
   if (!sure && missing.length >= 10 && missing.length * 5 > before.length) return Intake(IntakeResult.askFirst, missing: missing);
 
   final edits = <Edit>[], cameBack = <String>[];
@@ -63,19 +75,32 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   edits.addAll(missing.map((k) => _edit(k, {'gone': true})));
 
   final who = '${vault.device}.$source';
-  final knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
   await vault.write(edits, by: source, knowing: knowing, local: {
     'source $source': {'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   });
   return Intake(IntakeResult.done, added: added, changed: changed, missing: missing, cameBack: cameBack);
 }
 
-/// Call once [source] has restored what Ark made for it: from here on it
-/// knows everything that was in it. [knowing] is [Records.seen] as it was when
-/// the file was made.
-Future<void> restored(Vault vault, {required String source, required DateTime made, required Holding holding, required Map<String, int> knowing}) async => vault.write(const [], local: {
-      'source $source': {'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': knowing},
+/// Remembers what Ark made for [source]. If that device restores it, its next
+/// backup shows it, and from then on it is known to have all this.
+/// [knowing] is [Records.seen] as it was when the file was made.
+Future<void> handed(Vault vault, {required String source, required Holding holding, required Map<String, int> knowing}) async => vault.write(const [], local: {
+      'handed $source': {'holding': await vault.keepFile(_write(holding)), 'knowing': knowing},
     });
+
+/// Whether [now] was built on what Ark [handed] over: of what that file
+/// brought or changed, at least as much is there as is still the old way.
+/// Unsure means no: the worst that does is ask Luca something.
+bool _restored(Holding now, Holding handed, Holding before) {
+  var yes = 0, no = 0;
+  for (final MapEntry(:key, :value) in handed.entries) {
+    final was = canonical(before[key]), given = canonical(value), has = canonical(now[key]);
+    if (given == was || key.startsWith('place/')) continue;
+    if (has == given) yes++;
+    if (has == was) no++;
+  }
+  return yes > 0 && yes >= no;
+}
 
 Edit _edit(String key, Map<String, Object?> fields) {
   final i = key.indexOf('/');
