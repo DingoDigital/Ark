@@ -8,7 +8,8 @@ import 'study.dart';
 /// Every Bible book on one screen. The more it holds, the deeper its blue; the
 /// strip under it is made of the colours highlighted there.
 class BookMap extends StatelessWidget {
-  const BookMap({super.key, required this.study, required this.onOpen, this.selected});
+  const BookMap({super.key, required this.study, required this.onOpen, this.selected, this.below = const []});
+  final List<Widget> below;
   final Study study;
   final int? selected;
   final ValueChanged<int> onOpen;
@@ -20,8 +21,7 @@ class BookMap extends StatelessWidget {
           _part(context, 'Hebrew-Aramaic Scriptures', books.take(hebrewBooks)),
           const SizedBox(height: 18),
           _part(context, 'Christian Greek Scriptures', books.skip(hebrewBooks)),
-          const SizedBox(height: 16),
-          Text('These notes are made up, to try the look.', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Look.of(context).quiet)),
+          ...below,
         ],
       );
 

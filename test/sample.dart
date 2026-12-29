@@ -1,6 +1,6 @@
 import 'dart:math';
 
-import 'study.dart';
+import 'package:ark/study.dart';
 
 /// Made-up notes, so the screens can be tried before import exists.
 /// Nothing here comes from anyone's real data.

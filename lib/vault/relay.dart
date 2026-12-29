@@ -10,7 +10,9 @@ import 'sync.dart';
 class Relay implements Mailbox {
   Relay._(this._box, this._key);
 
-  static Future<Relay> open(Secret secret, {String host = 'https://ark-relay.darkroomphotoapp.workers.dev'}) async {
+  static const home = 'https://ark-relay.darkroomphotoapp.workers.dev';
+
+  static Future<Relay> open(Secret secret, {String host = home}) async {
     Future<String> word(String use) async => base64Url.encode(await (await secret.key(use)).extractBytes()).replaceAll('=', '');
     return Relay._(Uri.parse('$host/v1/${await word('mailbox address')}'), await word('mailbox key'));
   }

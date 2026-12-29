@@ -127,6 +127,9 @@ class Record {
   /// Deleted, and nobody disagrees. Something still in question stays in sight.
   bool get gone => this['gone'] == true && (rule != Rule.ask || _overDeletion.isEmpty);
 
+  /// When it was deleted.
+  int? get goneAt => _latest(_fields['gone'])?.from.at;
+
   /// Edits made without knowing of the deletion. A device that merely still
   /// has the old, unchanged thing is no disagreement: deleted stays deleted.
   List<Held> get _overDeletion {

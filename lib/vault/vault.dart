@@ -140,11 +140,12 @@ class Vault {
   /// Saves [edits] together: all of them, or none if it's interrupted.
   ///
   /// [by] and [knowing] are for a JW Library handing in a backup: it writes
-  /// under its own name, knowing only what it had (see intake.dart).
-  Future<List<Change>> write(List<Edit> edits, {String? by, Map<String, int>? knowing, Map<String, Object?> local = const {}}) => _turn(() async {
+  /// under its own name, knowing only what it had (see intake.dart). Not
+  /// [ours]: it's another device's, so it never decides as the primary.
+  Future<List<Change>> write(List<Edit> edits, {String? by, Map<String, int>? knowing, bool ours = true, Map<String, Object?> local = const {}}) => _turn(() async {
         final who = by == null ? device : '$device.$by';
         final seen = {...(knowing ?? records.seen)}..remove(who);
-        final from = records.count(who), at = DateTime.now().millisecondsSinceEpoch, primary = isPrimary;
+        final from = records.count(who), at = DateTime.now().millisecondsSinceEpoch, primary = ours && isPrimary;
         final changes = [
           for (final (i, e) in edits.indexed)
             // Through JSON, so what's in memory is just what a reopened file gives.

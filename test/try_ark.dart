@@ -1,0 +1,121 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:ark/ark.dart';
+import 'package:ark/jw/place.dart';
+import 'package:ark/main.dart';
+import 'package:ark/native.dart';
+import 'package:ark/study.dart';
+import 'package:ark/vault/vault.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'sample.dart';
+
+class TestKeys extends KeyPlace {
+  TestKeys();
+  String? kept;
+  @override
+  Future<String?> read() async => kept;
+  @override
+  Future<void> write(String v) async => kept = v;
+}
+
+class TestNative extends Native {
+  TestNative();
+  Uint8List? shared, picked, saved;
+  final opened = <String>[];
+  void Function()? ready;
+  @override
+  void listen(void Function() ready) => this.ready = ready;
+  @override
+  Future<Uint8List?> incoming() async {
+    final b = shared;
+    shared = null;
+    return b;
+  }
+
+  @override
+  Future<Uint8List?> pick() async => picked;
+  @override
+  Future<bool> save(String name, Uint8List bytes) async {
+    saved = bytes;
+    return true;
+  }
+
+  @override
+  Future<bool> verse(int book, int chapter, int verse) async => (opened..add('$book $chapter $verse')).isNotEmpty;
+  @override
+  Future<bool> document(int id) async => (opened..add('$id')).isNotEmpty;
+}
+
+/// The made-up notes, as the vault would hold them.
+List<Edit> sampleEdits() {
+  final s = sampleStudy(DateTime.now());
+  var i = 0;
+  String at(int b, int c) => Place.verse(b, c).key;
+  return [
+    for (final m in s.marks) (kind: 'mark', id: 'm${i++}', fields: {'colour': m.colour, 'place': at(m.book, m.chapter), 'words': [[2, m.verse, m.start, m.end]]}),
+    for (final n in s.notes) ...[
+      if (n.colour > 0) (kind: 'mark', id: 'n$i', fields: {'colour': n.colour, 'place': at(n.book!, n.chapter!), 'words': const <Object>[]}),
+      for (final t in n.tags) (kind: 'tagged', id: 'n$i|$t', fields: {'on': true}),
+      (kind: 'note', id: 'n${i++}', fields: {
+        'title': n.title, 'text': n.text, 'modified': n.changed.toUtc().toIso8601String(), 'created': n.changed.toUtc().toIso8601String(), //
+        if (n.colour > 0) 'mark': 'n${i - 1}', if (n.book != null) 'place': at(n.book!, n.chapter!), if (n.verse != null) 'block': [2, n.verse],
+      }),
+    ],
+  ];
+}
+
+/// Verses of made-up words, in the shape the real text has.
+void madeUpBible(String folder) => File('$folder/bible-E.gz').writeAsBytesSync(gzip.encode(utf8.encode(jsonEncode([
+      for (final b in books)
+        [
+          for (var c = 1; c <= b.chapters; c++)
+            {for (var v = 1; v <= 21; v++) '$v': 'Made-up words stand here for verse $v, about as long as a verse often is,${v % 3 == 0 ? '\nwith a second line now and then' : ''} so that the page can be judged.'},
+        ],
+    ]))));
+
+/// Raised when pictures are taken (shots.dart).
+double shotScale = 1;
+
+/// Opens Ark on [size]. With [samples] it holds the made-up notes.
+Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = Brightness.light, bool samples = true, bool fresh = false, bool bible = false, TestNative? native}) async {
+  t.view.devicePixelRatio = shotScale;
+  t.view.physicalSize = size * shotScale;
+  t.platformDispatcher.textScaleFactorTestValue = text;
+  t.platformDispatcher.platformBrightnessTestValue = mode;
+  addTearDown(t.view.reset);
+  addTearDown(t.platformDispatcher.clearAllTestValues);
+  late Ark ark;
+  await t.runAsync(() async {
+    final dir = Directory.systemTemp.createTempSync('ark');
+    if (bible) madeUpBible(dir.path);
+    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative());
+    addTearDown(() async {
+      // A save still waiting for the test's own clock never ends; don't wait.
+      await ark.close().timeout(const Duration(seconds: 1), onTimeout: () {});
+      dir.deleteSync(recursive: true);
+    });
+    await ark.start();
+    if (!fresh) await ark.create();
+    if (samples && !fresh) await ark.save(sampleEdits());
+    for (var i = 0; bible && ark.bible == null && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  });
+  await t.pumpWidget(App(ark: ark));
+  await t.pumpAndSettle();
+  return ark;
+}
+
+/// Lets real saving happen, then draws again.
+Future<void> settle(WidgetTester t, {bool Function()? until}) async {
+  for (var i = 0; i < 60; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await t.pump(const Duration(milliseconds: 25));
+    if (until?.call() ?? i > 3) break;
+  }
+  await t.pumpAndSettle();
+}

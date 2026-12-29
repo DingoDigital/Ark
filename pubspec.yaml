@@ -1,7 +1,7 @@
 name: ark
 description: "A private home for your study notes: gathers JW Library backups from every device, merges them, and adds rich notes."
 publish_to: none
-version: 0.2.0+2
+version: 0.3.0+3
 environment:
   sdk: ^3.12.0
 dependencies:
@@ -13,9 +13,7 @@ dependencies:
     sdk: flutter
   flutter_secure_storage: ^11.2.0
   local_auth: ^3.0.4
-  path: ^1.9.1
   path_provider: ^2.1.7
-  share_plus: ^13.3.1
   sqlite3: ^3.9.4
   typed_data: ^1.4.0
   url_launcher: ^6.3.3

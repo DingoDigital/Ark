@@ -35,7 +35,7 @@ class Intake {
 /// Luca's rule: it is compared with the *same* device's last one, by date.
 /// There then and gone now was deleted. Never there says nothing, so a note
 /// that only another device has is safe.
-Future<Intake> takeIn(Vault vault, {required String source, required DateTime made, required Holding holding, bool sure = false}) async {
+Future<Intake> takeIn(Vault vault, {required String source, required DateTime made, required Holding holding, bool sure = false, bool ours = true}) async {
   final last = vault.local('source $source') as Map<String, Object?>?;
   if (last != null && !made.isAfter(DateTime.fromMillisecondsSinceEpoch(last['made']! as int))) return const Intake(IntakeResult.older);
   var before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
@@ -75,7 +75,7 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   edits.addAll(missing.map((k) => _edit(k, {'gone': true})));
 
   final who = '${vault.device}.$source';
-  await vault.write(edits, by: source, knowing: knowing, local: {
+  await vault.write(edits, by: source, knowing: knowing, ours: ours, local: {
     'source $source': {'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   });
   return Intake(IntakeResult.done, added: added, changed: changed, missing: missing, cameBack: cameBack);

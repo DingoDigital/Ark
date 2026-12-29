@@ -20,6 +20,14 @@ if (what === 'android') {
   const splash = ['drawable', 'drawable-v21'].map(d => path.join(res, d)).filter(d => fs.existsSync(d));
   for (const d of splash) { for (const f of ['splash.png', 'launch_background.xml']) fs.rmSync(path.join(d, f), {force: true}); fs.writeFileSync(path.join(d, flutter ? 'launch_background.xml' : 'splash.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/ground"/></layer-list>\n'); }
   change(at('android/app/src/main/AndroidManifest.xml'), /android:label="[^"]*"/, `android:label="${project.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`);
+  // Ark: its own activity, backups shared or opened with it, the internet for sync, and no copy in Google's backup.
+  if (flutter) {
+    const m = at('android/app/src/main/AndroidManifest.xml');
+    fs.copyFileSync(at('tool/MainActivity.kt'), at('android/app/src/main/kotlin/com/dingo/ark/MainActivity.kt'));
+    const takes = (action, extra, types) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/>${extra}${types.map(t => `<data android:mimeType="${t}"/>`).join('')}</intent-filter>`;
+    change(m, '</activity>', takes('SEND', '', ['application/*']) + takes('VIEW', '<data android:scheme="content"/>', ['application/octet-stream', 'application/zip']) + '\n        </activity>');
+    change(m, '<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <application android:allowBackup="false" android:fullBackupContent="false"');
+  }
   // Signing: the private upload key when the build has it, else the public test key (installs, but never for a store).
   const test = {file: at('tool/test-key.bin'), pass: 'test-key', alias: 'test'}, key = process.env.KEYSTORE ? {file: process.env.KEYSTORE, pass: null, alias: process.env.KEYSTORE_ALIAS || 'upload'} : test;
   const pass = key.pass ? JSON.stringify(key.pass) : 'System.getenv("KEYSTORE_PASSWORD")';
