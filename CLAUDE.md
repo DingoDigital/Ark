@@ -44,6 +44,7 @@ This page wins where they differ.
 - Change or move a JW Library highlight or a note's place unless Luca does.
 
 ## Map
+- `docs/STATE.md`: where things stand (read first).
 - `docs/VISION.md`: what it's for. `docs/NOTES.md`: how each area works.
 - `docs/FORMAT.md`: the .jwlibrary format. `docs/ROADBLOCKS.md`: what's in
   the way and what to find out.
