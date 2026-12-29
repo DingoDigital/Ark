@@ -1,1 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><!-- Placeholder: draw this project's own mark, then node tool/icons.mjs --><circle cx="50" cy="50" r="42" fill="none" stroke="#fff" stroke-width="14"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><!-- Ark, first mark (the Look item may replace it): a hull with a house on it --><g fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 58h84l-10 20H18z"/><path d="M30 58V38l20-14 20 14v20"/><path d="M44 58V46h12v12"/></g></svg>

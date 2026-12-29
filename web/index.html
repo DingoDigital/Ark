@@ -19,6 +19,6 @@
 if (self !== top) { const m = document.querySelector('meta[name=theme-color]'), tell = () => parent.postMessage({type: 'page-colour', colour: m.content}, 'https://dingodigital.app'); new MutationObserver(tell).observe(m, {attributes: true}); tell(); }
 </script>
 </head>
-<body><!-- FIRST-FRAME --><div id="ff" aria-hidden="true"><!-- MARK --><!-- /MARK --></div><!-- /FIRST-FRAME -->
+<body><!-- FIRST-FRAME --><div id="ff" aria-hidden="true"><!-- MARK --><svg class="ff-mark" viewBox="0 0 100 100"><g fill="none" stroke="#fff" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 58h84l-10 20H18z"/><path d="M30 58V38l20-14 20 14v20"/><path d="M44 58V46h12v12"/></g></svg><!-- /MARK --></div><!-- /FIRST-FRAME -->
 <script src="flutter_bootstrap.js" async></script></body>
 </html>
