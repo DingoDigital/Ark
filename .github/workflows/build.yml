@@ -118,6 +118,8 @@ jobs:
           sed -i 's/L"ark"/L"Ark"/' windows/runner/main.cpp
           grep -q 'L"Ark"' windows/runner/main.cpp || { echo "::error::Window title not found in main.cpp: the generator changed"; exit 1; }
       - run: flutter build windows --release --build-number="$BUILD"
+        # local_auth_windows still uses what Visual Studio 2026 calls deprecated.
+        env: { CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS }
       - name: Zip it
         shell: pwsh
         run: |
