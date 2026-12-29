@@ -1,0 +1,238 @@
+import 'dart:convert';
+
+import 'package:cryptography/dart.dart';
+
+/// Everything Ark holds is a list of changes, and nothing else is ever
+/// stored or sent. Each says who made it, their how-manieth it is, and what
+/// that device had seen by then. From that alone every device works out the
+/// same result, in any order of arrival, with no server deciding anything.
+class Change {
+  const Change({required this.device, required this.seq, required this.at, required this.kind, required this.id, required this.fields, this.seen = const {}, this.primary = false});
+
+  /// The writer. A JW Library that hands in backups writes as `<ark>.<name>`.
+  final String device;
+
+  /// 1, 2, 3… for each writer, never skipping.
+  final int seq;
+
+  /// Clock time, in ms. Only breaks ties; never decides what came first.
+  final int at;
+  final String kind, id;
+
+  /// Only what changed. `gone: true` is a deletion.
+  final Map<String, Object?> fields;
+
+  /// How many changes of every other writer this one builds on.
+  final Map<String, int> seen;
+
+  /// Made on the primary device (see [Rule.primary]).
+  final bool primary;
+
+  String get key => '$kind/$id';
+
+  /// This one was made knowing [o], so it replaces it.
+  bool covers(Change o) => device == o.device ? seq >= o.seq : (seen[o.device] ?? 0) >= o.seq;
+
+  Map<String, Object?> toJson() => {'d': device, 's': seq, 't': at, 'k': kind, 'i': id, 'f': fields, if (seen.isNotEmpty) 'v': seen, if (primary) 'p': 1};
+
+  factory Change.fromJson(Map<String, Object?> j) => Change(
+        device: j['d']! as String,
+        seq: j['s']! as int,
+        at: j['t']! as int,
+        kind: j['k']! as String,
+        id: j['i']! as String,
+        fields: j['f']! as Map<String, Object?>,
+        seen: ((j['v'] ?? const <String, Object?>{}) as Map).cast<String, int>(),
+        primary: j['p'] == 1,
+      );
+}
+
+/// What happens when two devices change the same thing without knowing of
+/// each other.
+enum Rule {
+  /// Both are kept and Luca picks.
+  ask,
+
+  /// The later one wins (settings; a tag put on or taken off).
+  latest,
+
+  /// Only the primary device's changes count; others wait as suggestions.
+  primary,
+}
+
+const _rules = {
+  'setting': Rule.latest, 'tagged': Rule.latest, //
+  'bookmark': Rule.primary, 'favourite': Rule.primary, 'tagOrder': Rule.primary, 'playlist': Rule.primary, 'field': Rule.primary,
+};
+
+Rule ruleFor(String kind) => _rules[kind] ?? Rule.ask;
+
+/// The same text for the same value, whatever order its keys came in.
+String canonical(Object? v) => switch (v) {
+      Map() => '{${(v.keys.cast<String>().toList()..sort()).map((k) => '${jsonEncode(k)}:${canonical(v[k])}').join(',')}}',
+      List() => '[${v.map(canonical).join(',')}]',
+      _ => jsonEncode(v),
+    };
+
+typedef Held = ({Object? value, Change from});
+
+/// One question for Luca: [field] was set to each of [choices] on devices
+/// that hadn't heard from each other. For `gone` it is delete or keep.
+class Conflict {
+  const Conflict(this.record, this.field, this.choices);
+  final Record record;
+  final String field;
+  final List<Held> choices;
+}
+
+/// One note, highlight, tag… as all the changes so far leave it.
+class Record {
+  Record(this.kind, this.id);
+  final String kind, id;
+  final _fields = <String, List<Held>>{};
+
+  /// Changes another device made to something only the primary decides.
+  final suggestions = <Change>[];
+
+  Rule get rule => ruleFor(kind);
+  Iterable<String> get names => _fields.keys.where((f) => f != 'gone');
+
+  void _apply(Change c) {
+    if (rule == Rule.primary) {
+      if (!c.primary) return suggestions.add(c);
+      suggestions.removeWhere(c.covers);
+    }
+    for (final f in c.fields.entries) {
+      (_fields[f.key] ??= [])
+        ..removeWhere((h) => c.covers(h.from))
+        ..add((value: f.value, from: c));
+    }
+  }
+
+  /// The value to show. While a conflict is open that's the later one.
+  Object? operator [](String field) => _latest(_fields[field])?.value;
+
+  static Held? _latest(List<Held>? all) => all == null || all.isEmpty
+      ? null
+      : all.reduce((a, b) => (a.from.at, a.from.device).compareTo((b.from.at, b.from.device)) >= 0 ? a : b);
+
+  /// Deleted, and nobody disagrees. Something still in question stays in sight.
+  bool get gone => this['gone'] == true && (rule != Rule.ask || _overDeletion.isEmpty);
+
+  /// Edits made without knowing of the deletion. A device that merely still
+  /// has the old, unchanged thing is no disagreement: deleted stays deleted.
+  List<Held> get _overDeletion {
+    final g = _fields['gone'] ?? const [];
+    final deletions = g.where((h) => h.value == true).toList();
+    if (deletions.isEmpty) return const [];
+    return [
+      ...g.where((h) => h.value != true),
+      for (final f in names)
+        for (final h in _fields[f]!)
+          if (deletions.every((d) => !d.from.covers(h.from) && !h.from.covers(d.from)) &&
+              !_fields[f]!.any((old) => canonical(old.value) == canonical(h.value) && deletions.any((d) => d.from.covers(old.from))))
+            h,
+    ];
+  }
+
+  List<Conflict> get conflicts {
+    if (rule != Rule.ask) return const [];
+    final edits = _overDeletion;
+    if (edits.isNotEmpty) return [Conflict(this, 'gone', [_fields['gone']!.firstWhere((h) => h.value == true), ...edits])];
+    if (gone) return const [];
+    return [
+      for (final f in names)
+        if (_fields[f]!.map((h) => canonical(h.value)).toSet().length > 1) Conflict(this, f, _fields[f]!),
+    ];
+  }
+
+  Map<String, Object?> get values => {
+        for (final f in names)
+          if (this[f] != null) f: this[f],
+      };
+
+  String get _state {
+    String held(List<Held> all) => (all.map((h) => '${h.from.device}:${h.from.seq}=${canonical(h.value)}').toList()..sort()).join('|');
+    return '$kind/$id ${(_fields.keys.toList()..sort()).map((f) => '$f:${held(_fields[f]!)}').join(';')} '
+        '${(suggestions.map((c) => '${c.device}:${c.seq}').toList()..sort()).join(',')}';
+  }
+}
+
+extension on (int, String) {
+  int compareTo((int, String) o) => $1 != o.$1 ? $1.compareTo(o.$1) : $2.compareTo(o.$2);
+}
+
+/// All records, built from changes.
+class Records {
+  final _records = <String, Record>{};
+  final _history = <String, List<Change>>{}; // each writer's, in order
+  final _waiting = <(String, int), Change>{};
+
+  /// Two different changes under one number: a device was put back from a copy
+  /// of its files and wrote on. Never settled quietly; see docs/SYNC.md.
+  final clashes = <(Change, Change)>[];
+
+  /// How many changes of each writer are in.
+  Map<String, int> get seen => {for (final e in _history.entries) e.key: e.value.length};
+  int count(String device) => _history[device]?.length ?? 0;
+
+  /// Arrived, but something they build on hasn't.
+  Iterable<Change> get waiting => _waiting.values;
+
+  Iterable<Record> get all => _records.values;
+  Iterable<Record> of(String kind) => all.where((r) => r.kind == kind && !r.gone);
+  Record? operator [](String key) => _records[key];
+  List<Conflict> get conflicts => [for (final r in all) ...r.conflicts];
+
+  /// Every change past [from], each after all it builds on.
+  List<Change> since(Map<String, int> from) {
+    final out = <Change>[], at = {for (final d in _history.keys) d: (from[d] ?? 0).clamp(0, count(d))};
+    var moved = true;
+    while (moved) {
+      moved = false;
+      for (final d in _history.keys) {
+        while (at[d]! < count(d)) {
+          final c = _history[d]![at[d]!];
+          if (c.seen.entries.any((s) => (at[s.key] ?? 0) < s.value)) break;
+          out.add(c);
+          at[d] = at[d]! + 1;
+          moved = true;
+        }
+      }
+    }
+    return out;
+  }
+
+  bool _ready(Change c) => c.seq == count(c.device) + 1 && c.seen.entries.every((s) => count(s.key) >= s.value);
+
+  /// Takes changes in any order, any number of times. Returns the ones that
+  /// took effect now, in the order they did.
+  List<Change> add(Iterable<Change> changes) {
+    for (final c in changes) {
+      if (c.seq <= count(c.device)) {
+        final had = _history[c.device]![c.seq - 1];
+        if (canonical(had.toJson()) != canonical(c.toJson())) clashes.add((had, c));
+      } else {
+        _waiting[(c.device, c.seq)] = c;
+      }
+    }
+    final done = <Change>[];
+    for (var before = -1; before != done.length;) {
+      before = done.length;
+      for (final c in _waiting.values.toList()..sort((a, b) => a.seq.compareTo(b.seq))) {
+        if (!_ready(c)) continue;
+        (_history[c.device] ??= []).add(c);
+        (_records[c.key] ??= Record(c.kind, c.id))._apply(c);
+        _waiting.remove((c.device, c.seq));
+        done.add(c);
+      }
+    }
+    return done;
+  }
+
+  /// The same on two devices that hold the same.
+  String get digest {
+    final text = (_records.values.map((r) => r._state).toList()..sort()).join('\n');
+    return base64Url.encode(const DartSha256().hashSync(utf8.encode(text)).bytes);
+  }
+}

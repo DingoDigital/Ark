@@ -1,0 +1,203 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+
+import 'change.dart';
+import 'keys.dart';
+
+class VaultError implements Exception {
+  const VaultError(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+/// One thing to write; see [Change.fields].
+typedef Edit = ({String kind, String id, Map<String, Object?> fields});
+
+/// Ark's data on one device: a single file that only ever grows, every piece
+/// of it encrypted before it reaches the disk. How it's laid out and why:
+/// docs/SYNC.md.
+class Vault {
+  Vault._(this._path, this._file, this._secret, this._key, this.device);
+
+  final String _path, device;
+  final RandomAccessFile _file;
+  final Secret _secret;
+  final SecretKey _key;
+  final records = Records();
+  final _local = <String, Object?>{};
+  int _pieces = 0;
+  Future<void> _last = Future.value();
+  bool _broken = false;
+
+  /// Bytes at the end that a crash cut short, moved to a file beside it.
+  int cutShort = 0;
+
+  static final _magic = ascii.encode('ARKVAULT1\n');
+  static const _saltSize = 16, _headSize = 10 + _saltSize;
+
+  /// [device] is this installation's own name, kept with the key and not in
+  /// the file: a copied file must not pass for the device it came from.
+  static Future<Vault> open(String path, Secret secret, {required String device}) async {
+    if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(device)) throw ArgumentError.value(device, 'device');
+    final file = await File(path).open(mode: FileMode.append);
+    try {
+      await file.lock();
+    } on FileSystemException {
+      await file.close();
+      throw const VaultError('Ark is already open.');
+    }
+    try {
+      final size = await file.length();
+      if (size < _headSize) {
+        // New, or the very first write never finished: nothing is in it.
+        await file.truncate(0);
+        final salt = randomBytes(_saltSize);
+        final v = Vault._(path, file, secret, await secret.key('file', salt), device);
+        await file.setPosition(0);
+        await file.writeFrom([..._magic, ...salt]);
+        await v._append({'l': <String, Object?>{}});
+        return v;
+      }
+      await file.setPosition(0);
+      final all = await file.read(size);
+      if (!_same(Uint8List.sublistView(all, 0, 10), _magic)) throw const VaultError('This is not an Ark vault.');
+      final v = Vault._(path, file, secret, await secret.key('file', Uint8List.sublistView(all, 10, _headSize)), device);
+      await v._read(all);
+      return v;
+    } catch (_) {
+      await file.close();
+      rethrow;
+    }
+  }
+
+  static bool _same(List<int> a, List<int> b) {
+    for (var i = 0; i < b.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
+
+  static Uint8List _number(int n) => Uint8List(8)..buffer.asByteData().setUint64(0, n);
+
+  Future<void> _read(Uint8List all) async {
+    var at = _headSize;
+    while (at < all.length) {
+      final left = all.length - at;
+      final size = left < 4 ? 0 : ByteData.sublistView(all, at).getUint32(0);
+      final whole = size >= sealRoom && left >= 4 + size;
+      final clear = whole ? await unseal(Uint8List.sublistView(all, at + 4, at + 4 + size), _key, _number(_pieces)) : null;
+      if (clear == null) {
+        if (_pieces == 0) throw const VaultError('That key doesn\'t open this vault.');
+        // A crash can only spoil the last piece. Anything else is damage, and
+        // that is never papered over.
+        final last = !whole || left == 4 + size;
+        if (!last) throw VaultError('The vault is damaged at byte $at of ${all.length}.');
+        cutShort = left;
+        await File('$_path.cut-${DateTime.now().millisecondsSinceEpoch}').writeAsBytes(Uint8List.sublistView(all, at), flush: true);
+        await _file.truncate(at);
+        await _file.flush();
+        break;
+      }
+      _take(jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>);
+      _pieces++;
+      at += 4 + size;
+    }
+    await _file.setPosition(await _file.length());
+  }
+
+  void _take(Map<String, Object?> piece) {
+    if (piece['l'] case final Map<String, Object?> l) _local.addAll(l);
+    if (piece['c'] case final List<Object?> c) records.add(c.map((j) => Change.fromJson(j! as Map<String, Object?>)));
+  }
+
+  /// On the disk for certain before anyone is told it's saved.
+  Future<void> _append(Map<String, Object?> piece) async {
+    if (_broken) throw const VaultError('The last save failed. Close Ark and open it again.');
+    try {
+      final sealed = await seal(gzip.encode(utf8.encode(jsonEncode(piece))), _key, _number(_pieces));
+      await _file.writeFrom([...Uint8List(4)..buffer.asByteData().setUint32(0, sealed.length), ...sealed]);
+      await _file.flush();
+      _pieces++;
+    } catch (_) {
+      _broken = true;
+      rethrow;
+    }
+  }
+
+  /// One write at a time.
+  Future<T> _turn<T>(Future<T> Function() work) {
+    final mine = _last.then((_) => work());
+    _last = mine.then((_) {}, onError: (_) {});
+    return mine;
+  }
+
+  bool get isPrimary => records['setting/primary']?['device'] == device;
+
+  /// Saves [edits] together: all of them, or none if it's interrupted.
+  ///
+  /// [by] and [knowing] are for a JW Library handing in a backup: it writes
+  /// under its own name, knowing only what it had (see intake.dart).
+  Future<List<Change>> write(List<Edit> edits, {String? by, Map<String, int>? knowing, Map<String, Object?> local = const {}}) => _turn(() async {
+        final who = by == null ? device : '$device.$by';
+        final seen = {...(knowing ?? records.seen)}..remove(who);
+        final from = records.count(who), at = DateTime.now().millisecondsSinceEpoch, primary = isPrimary;
+        final changes = [
+          for (final (i, e) in edits.indexed)
+            // Through JSON, so what's in memory is just what a reopened file gives.
+            Change.fromJson(jsonDecode(jsonEncode(Change(device: who, seq: from + i + 1, at: at, kind: e.kind, id: e.id, fields: e.fields, seen: seen, primary: primary))) as Map<String, Object?>),
+        ];
+        if (changes.isEmpty && local.isEmpty) return changes;
+        await _append({if (changes.isNotEmpty) 'c': changes, if (local.isNotEmpty) 'l': local});
+        _local.addAll(local);
+        records.add(changes);
+        return changes;
+      });
+
+  /// Takes in other devices' changes, with [local] saved in the same breath.
+  Future<List<Change>> receive(List<Change> changes, {Map<String, Object?> Function()? local}) => _turn(() async {
+        final done = records.add(changes), l = local?.call() ?? const {};
+        if (done.isEmpty && l.isEmpty) return done;
+        await _append({if (done.isNotEmpty) 'c': done, if (l.isNotEmpty) 'l': l});
+        _local.addAll(l);
+        return done;
+      });
+
+  /// Notes to self that no other device gets, such as how far sync is.
+  Object? local(String name) => _local[name];
+
+  /// Settles a conflict everywhere: [value] is what [Conflict.field] becomes.
+  /// For `gone`: true deletes for good, false keeps it.
+  Future<void> settle(Conflict c, Object? value) => write([(kind: c.record.kind, id: c.record.id, fields: {c.field: value})]);
+
+  // Files: pictures, recordings and each backup as it came. Named by their
+  // contents, so the same file is kept once, under a name that says nothing.
+
+  String _blob(String name) => '$_path.files/$name';
+
+  Future<String> keepFile(List<int> bytes) async {
+    final mac = await Hmac.sha256().calculateMac(bytes, secretKey: await _secret.key('file names'));
+    final name = base64Url.encode(mac.bytes).replaceAll('=', '');
+    final f = File(_blob(name));
+    if (!await f.exists()) {
+      await f.parent.create(recursive: true);
+      final part = File('${f.path}.part');
+      await part.writeAsBytes(await seal(bytes, await _secret.key('files'), utf8.encode(name)), flush: true);
+      await part.rename(f.path);
+    }
+    return name;
+  }
+
+  Future<Uint8List> file(String name) async {
+    final clear = await unseal(await File(_blob(name)).readAsBytes(), await _secret.key('files'), utf8.encode(name));
+    return clear ?? (throw const VaultError('A stored file is damaged.'));
+  }
+
+  Future<void> close() => _turn(() async {
+        _broken = true;
+        await _file.close();
+      });
+}

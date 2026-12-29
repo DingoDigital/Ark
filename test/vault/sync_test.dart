@@ -1,0 +1,343 @@
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:ark/vault/change.dart';
+import 'package:ark/vault/intake.dart';
+import 'package:ark/vault/keys.dart';
+import 'package:ark/vault/sync.dart';
+import 'package:ark/vault/vault.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class Dropped implements Exception {}
+
+/// A mailbox in memory that can misbehave like a real connection.
+class TestBox implements Mailbox {
+  var _epoch = 1;
+  final box = <Uint8List>[];
+  Random? trouble;
+  int? lost; // a number that doesn't come through
+  bool _bad(double p) => (trouble?.nextDouble() ?? 1) < p;
+
+  void wipe() {
+    _epoch++;
+    box.clear();
+  }
+
+  @override
+  Future<Letters> after(int number) async {
+    if (_bad(.1)) throw Dropped();
+    final to = min(box.length, number + 3);
+    return (epoch: '$_epoch', newest: box.length, letters: [for (var i = number; i < to; i++) if (i + 1 != lost) (number: i + 1, sealed: box[i])]);
+  }
+
+  @override
+  Future<String> post(List<Uint8List> sealed) async {
+    if (_bad(.1)) throw Dropped();
+    box.addAll(sealed);
+    if (_bad(.1)) throw Dropped(); // stored, but the answer never came back
+    return '$_epoch';
+  }
+}
+
+void main() {
+  late Directory dir;
+  final secret = Secret(List.generate(20, (i) => i));
+  setUp(() => dir = Directory.systemTemp.createTempSync('ark'));
+  tearDown(() => dir.deleteSync(recursive: true));
+  Future<Vault> open(String device) => Vault.open('${dir.path}/$device', secret, device: device);
+  Edit note(String id, Map<String, Object?> fields) => (kind: 'note', id: id, fields: fields);
+  Future<Round> sync(Vault v, Mailbox b) => Sync(v, b, secret).round();
+  Future<void> level(List<Vault> all, Mailbox b) async {
+    for (var i = 0; i < 2; i++) {
+      for (final v in all) {
+        expect((await sync(v, b)).disagree, isFalse);
+      }
+    }
+  }
+
+  late Vault phone, surface;
+  late TestBox box;
+  Future<void> pair() async {
+    (phone, surface, box) = (await open('phone'), await open('surface'), TestBox());
+  }
+
+  group('two devices', () {
+    setUp(pair);
+    tearDown(() async {
+      await phone.close();
+      await surface.close();
+    });
+
+    test('a note crosses over, and the mailbox can read none of it', () async {
+      await phone.write([note('a', {'title': 'Hidden words', 'text': 'x'})]);
+      await level([phone, surface], box);
+      expect(surface.records['note/a']!['title'], 'Hidden words');
+      for (final l in box.box) {
+        expect(String.fromCharCodes(l), isNot(contains('Hidden')));
+        expect((l.length - sealRoom) % 1024, 0);
+      }
+      final quiet = await sync(phone, box);
+      expect((quiet.sent, quiet.received), (0, 0));
+    });
+
+    test('different parts of one note changed apart: both stay, no question', () async {
+      await phone.write([note('a', {'title': 't', 'text': 'x'})]);
+      await level([phone, surface], box);
+      await phone.write([note('a', {'title': 'new title'})]);
+      await surface.write([note('a', {'text': 'new text'})]);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect(v.records['note/a']!.values, {'title': 'new title', 'text': 'new text'});
+        expect(v.records.conflicts, isEmpty);
+      }
+    });
+
+    test('the same part changed apart: both are offered, one answer settles it everywhere', () async {
+      await phone.write([note('a', {'text': 'x'})]);
+      await level([phone, surface], box);
+      await phone.write([note('a', {'text': 'from phone'})]);
+      await surface.write([note('a', {'text': 'from surface'})]);
+      await level([phone, surface], box);
+      final c = surface.records.conflicts.single;
+      expect(c.choices.map((h) => h.value).toSet(), {'from phone', 'from surface'});
+      await surface.settle(c, 'both, by hand');
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect(v.records.conflicts, isEmpty);
+        expect(v.records['note/a']!['text'], 'both, by hand');
+      }
+    });
+
+    test('deleted here, edited there: stays in sight until answered', () async {
+      for (final keep in [true, false]) {
+        final id = 'note$keep';
+        await phone.write([note(id, {'text': 'x'})]);
+        await level([phone, surface], box);
+        await phone.write([note(id, {'gone': true})]);
+        await surface.write([note(id, {'text': 'better'})]);
+        await level([phone, surface], box);
+        expect(phone.records['note/$id']!.gone, isFalse);
+        final c = phone.records.conflicts.single;
+        expect(c.field, 'gone');
+        await phone.settle(c, !keep);
+        await level([phone, surface], box);
+        for (final v in [phone, surface]) {
+          expect(v.records.conflicts, isEmpty);
+          expect(v.records['note/$id']!.gone, !keep);
+        }
+      }
+    });
+
+    test('only the primary decides bookmarks; the other one suggests', () async {
+      await phone.write([(kind: 'setting', id: 'primary', fields: {'device': 'phone'})]);
+      await phone.write([(kind: 'bookmark', id: 'nwt.3', fields: {'title': 'Ro 12'})]);
+      await level([phone, surface], box);
+      await surface.write([(kind: 'bookmark', id: 'nwt.3', fields: {'title': 'Ps 1'})]);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        final r = v.records['bookmark/nwt.3']!;
+        expect(r['title'], 'Ro 12');
+        expect(r.suggestions.single.fields, {'title': 'Ps 1'});
+      }
+      await phone.write([(kind: 'bookmark', id: 'nwt.3', fields: {'title': 'Ps 1'})]);
+      await level([phone, surface], box);
+      expect(surface.records['bookmark/nwt.3']!['title'], 'Ps 1');
+      expect(surface.records['bookmark/nwt.3']!.suggestions, isEmpty);
+    });
+
+    test('the server is wiped: the devices fill it again, and a new one gets everything', () async {
+      await phone.write([for (var i = 0; i < 450; i++) note('$i', {'text': '$i'})]);
+      await surface.write([note('s', {'text': 's'})]);
+      await level([phone, surface], box);
+      box.wipe();
+      await sync(surface, box);
+      final tablet = await open('tablet');
+      await sync(tablet, box);
+      expect(tablet.records.of('note').length, 451);
+      expect(tablet.records.digest, phone.records.digest);
+      await tablet.close();
+    });
+
+    test('a letter that is not ours is counted, not swallowed', () async {
+      await phone.write([note('a', {'text': 'x'})]);
+      await sync(phone, box);
+      box.box.insert(0, Uint8List(2000));
+      final r = await sync(surface, box);
+      expect(r.unreadable, 1);
+      expect(surface.records['note/a']!['text'], 'x');
+    });
+
+    test('a missing letter holds back only what builds on it, and is fetched again after a restart', () async {
+      await phone.write([note('a', {'text': '1'})]);
+      await sync(phone, box);
+      await phone.write([note('a', {'text': '2'})]);
+      await sync(phone, box);
+      box.lost = 1;
+      final late = await sync(surface, box);
+      expect(late.waiting, 1);
+      expect(surface.records['note/a'], isNull);
+      await surface.close();
+      surface = await open('surface');
+      box.lost = null;
+      expect((await sync(surface, box)).waiting, 0);
+      expect(surface.records['note/a']!['text'], '2');
+    });
+
+    test('a device put back from an old copy is noticed when it wrote on', () async {
+      await phone.write([note('a', {'text': '1'})]);
+      await sync(phone, box);
+      await phone.close();
+      final copy = File('${dir.path}/phone').readAsBytesSync();
+      phone = await open('phone');
+      await phone.write([note('a', {'text': 'later'})]);
+      await sync(phone, box);
+      await phone.close();
+      File('${dir.path}/phone').writeAsBytesSync(copy);
+      phone = await open('phone');
+      // Synced first: it simply gets its own later work back.
+      await sync(phone, box);
+      expect(phone.records['note/a']!['text'], 'later');
+      await phone.close();
+      // Written on first: two different changes with one number.
+      File('${dir.path}/phone').writeAsBytesSync(copy);
+      phone = await open('phone');
+      await phone.write([note('a', {'text': 'something else'})]);
+      expect((await sync(phone, box)).disagree, isTrue);
+    });
+  });
+
+  test('three devices, bad connections, restarts and a wiped server always end the same', () async {
+    final clock = Stopwatch()..start();
+    var runs = 0;
+    for (var seed = 0; seed < 25 && clock.elapsed.inSeconds < 25; seed++, runs++) {
+      final r = Random(seed), box = TestBox()..trouble = Random(seed + 1000);
+      final names = ['p$seed', 's$seed', 't$seed'];
+      final v = [for (final n in names) await open(n)];
+      final written = <String>{};
+      for (var step = 0; step < 60; step++) {
+        final i = r.nextInt(3);
+        switch (r.nextInt(10)) {
+          case < 5:
+            final word = '$seed-$step', id = '${r.nextInt(6)}';
+            await v[i].write([
+              r.nextInt(6) == 0 ? note(id, {'gone': true}) : note(id, {['title', 'text'][r.nextInt(2)]: word}),
+              if (r.nextBool()) (kind: 'bookmark', id: '${r.nextInt(2)}', fields: {'title': word}),
+            ]);
+            written.add(word);
+          case < 9:
+            try {
+              await sync(v[i], box);
+            } on Dropped {
+              // As a real one would: next time.
+            }
+          default:
+            if (r.nextInt(8) == 0) box.wipe();
+            await v[i].close();
+            v[i] = await open(names[i]);
+        }
+      }
+      box.trouble = null;
+      await level(v, box);
+      expect(v.map((x) => x.records.digest).toSet().length, 1, reason: 'seed $seed');
+      expect(v.map((x) => canonical(x.records.seen)).toSet().length, 1);
+      for (final x in v) {
+        expect(x.records.waiting, isEmpty);
+        expect(x.records.clashes, isEmpty);
+        for (final c in [...x.records.conflicts]) {
+          expect(c.choices.length, greaterThan(1));
+        }
+      }
+      // Answer every question on one device; nobody is left with any.
+      while (v[0].records.conflicts.isNotEmpty) {
+        final c = v[0].records.conflicts.first;
+        await v[0].settle(c, c.choices[r.nextInt(c.choices.length)].value is bool ? true : c.field == 'gone' ? false : c.choices.first.value);
+      }
+      await level(v, box);
+      expect(v.expand((x) => x.records.conflicts), isEmpty);
+      expect(v.map((x) => x.records.digest).toSet().length, 1);
+      for (final x in v) {
+        await x.close();
+      }
+    }
+    expect(runs, greaterThanOrEqualTo(10));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  group('backups from JW Library', () {
+    setUp(pair);
+    tearDown(() async {
+      await phone.close();
+      await surface.close();
+    });
+    DateTime day(int d) => DateTime.utc(2027, 1, d);
+    Holding notes(Map<String, String> m) => {for (final e in m.entries) 'note/${e.key}': {'text': e.value}};
+    List<String> ids(Vault v) => v.records.of('note').map((r) => r.id).toList()..sort();
+
+    test('gone from the same device is deleted; only on another device is not', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1', 'b': '2'}));
+      await takeIn(surface, source: 'jw', made: day(1), holding: notes({'b': '2', 'c': '3'}));
+      await level([phone, surface], box);
+      expect(ids(phone), ['a', 'b', 'c']);
+      expect(phone.records.conflicts, isEmpty); // the same note twice is no conflict
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '1'}));
+      expect(i.missing, ['note/b']);
+      await level([phone, surface], box);
+      expect(ids(surface), ['a', 'c']);
+    });
+
+    test('a device that still has a deleted note does not bring it back, but an edit to it asks', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1', 'b': '2'}));
+      await takeIn(phone, source: 'jw', made: day(2), holding: notes({}));
+      await level([phone, surface], box);
+      await takeIn(surface, source: 'jw', made: day(3), holding: notes({'a': '1', 'b': 'edited'}));
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect(v.records['note/a']!.gone, isTrue);
+        expect(v.records.conflicts.single.record.id, 'b');
+      }
+    });
+
+    test('an older backup changes nothing', () async {
+      await takeIn(phone, source: 'jw', made: day(5), holding: notes({'a': '1'}));
+      final i = await takeIn(phone, source: 'jw', made: day(4), holding: notes({'b': '1'}));
+      expect(i.result, IntakeResult.older);
+      expect(ids(phone), ['a']);
+    });
+
+    test('lots missing at once asks first', () async {
+      final many = {for (var i = 0; i < 40; i++) '$i': '$i'};
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes(many));
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: notes({'1': '1'}));
+      expect((i.result, i.missing.length, ids(phone).length), (IntakeResult.askFirst, 39, 40));
+      await takeIn(phone, source: 'jw', made: day(2), holding: notes({'1': '1'}), sure: true);
+      expect(ids(phone), ['1']);
+    });
+
+    test('an edit in Ark and one in JW Library that had not heard of it: asks. After a restore: just an edit', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}));
+      await phone.write([note('a', {'text': 'ark'})]);
+      await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': 'jw'}));
+      await phone.settle(phone.records.conflicts.single, 'settled');
+      await restored(phone, source: 'jw', made: day(3), holding: notes({'a': 'settled'}), knowing: phone.records.seen);
+      await takeIn(phone, source: 'jw', made: day(4), holding: notes({'a': 'settled, then more'}));
+      expect(phone.records.conflicts, isEmpty);
+      expect(phone.records['note/a']!['text'], 'settled, then more');
+    });
+
+    test('a note edited in Ark is not undone by an unchanged backup', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}));
+      await phone.write([note('a', {'text': 'ark'})]);
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '1'}));
+      expect((i.changed, i.added), (0, 0));
+      expect(phone.records['note/a']!['text'], 'ark');
+    });
+
+    test('back after being deleted is reported', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1', 'b': '2'}));
+      await takeIn(phone, source: 'jw', made: day(2), holding: notes({'b': '2'}));
+      final i = await takeIn(phone, source: 'jw', made: day(3), holding: notes({'a': '1', 'b': '2'}));
+      expect(i.cameBack, ['note/a']);
+      expect(ids(phone), ['b']);
+    });
+  });
+}

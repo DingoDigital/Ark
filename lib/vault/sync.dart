@@ -1,0 +1,157 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'change.dart';
+import 'keys.dart';
+import 'vault.dart';
+
+typedef Letters = ({
+  /// Changes if the mailbox was ever emptied or replaced.
+  String epoch,
+  List<({int number, Uint8List sealed})> letters,
+
+  /// The newest number in the box.
+  int newest,
+});
+
+/// Where devices leave sealed letters for each other. It numbers and keeps
+/// them, and can read nothing. The real one will be Dingo's Cloudflare.
+abstract interface class Mailbox {
+  /// Letters numbered above [number], in order, as many as fit one answer.
+  Future<Letters> after(int number);
+
+  /// Returns the epoch, once all of [sealed] is stored for good.
+  Future<String> post(List<Uint8List> sealed);
+}
+
+class Round {
+  int received = 0, sent = 0;
+
+  /// Letters that don't open: not ours, or spoiled.
+  int unreadable = 0;
+
+  /// Changes that build on something the mailbox hasn't delivered yet.
+  int waiting = 0;
+
+  /// Another device holding the same changes came to a different result, or
+  /// two changes share a number. Should never happen; must be shown if it does.
+  bool disagree = false;
+}
+
+/// Brings one vault and the mailbox level. Every step can be cut off anywhere
+/// and simply run again: getting a letter twice changes nothing.
+class Sync {
+  Sync(this.vault, this.mailbox, this.secret, {this.now = DateTime.now});
+  final Vault vault;
+  final Mailbox mailbox;
+  final Secret secret;
+  final DateTime Function() now;
+
+  static final _about = utf8.encode('ark letter 1');
+  static const _perLetter = 200;
+  late final _key = secret.key('letters');
+
+  Future<Round> round() async {
+    final round = Round(), key = await _key;
+    var at = (vault.local('sync') as Map<String, Object?>?) ?? const {'epoch': '', 'upTo': 0, 'has': <String, Object?>{}};
+    var epoch = at['epoch']! as String, upTo = at['upTo']! as int;
+    // What the mailbox is known to have, from anyone.
+    var has = (at['has']! as Map).cast<String, int>();
+
+    final arrived = <(String, int), int>{}; // where a waiting change came from
+    int? gap; // the first number the box skipped
+    Map<String, Object?> save() {
+      // Never move past a letter whose changes aren't in yet: they are only
+      // in memory, and must be fetched again if Ark closes now.
+      final held = [for (final c in vault.records.waiting) arrived[(c.device, c.seq)]].nonNulls.toList();
+      if (held.isNotEmpty && gap != null) held.add(gap!);
+      return {
+        'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has},
+      };
+    }
+
+    while (true) {
+      final got = await mailbox.after(upTo);
+      if (got.epoch != epoch || got.newest < upTo) {
+        // A different or emptied box: read it from the top, and give it
+        // whatever it lacks. Every device holds everything, so nothing is lost.
+        final again = epoch != '' || upTo != 0;
+        epoch = got.epoch;
+        upTo = 0;
+        has = {};
+        if (again) continue;
+      }
+      if (got.letters.isEmpty) break;
+      final changes = <Change>[];
+      for (final l in got.letters) {
+        if (l.number != upTo + 1) gap ??= upTo + 1;
+        upTo = l.number;
+        final body = await _open(l.sealed, key);
+        if (body == null) {
+          round.unreadable++;
+          continue;
+        }
+        for (final j in (body['c'] ?? const []) as List) {
+          final c = Change.fromJson(j as Map<String, Object?>);
+          changes.add(c);
+          arrived[(c.device, c.seq)] = l.number;
+        }
+        if (body['check'] case final Map<String, Object?> check) {
+          round.received += (await _receive(changes, save, () => has)).length;
+          changes.clear();
+          if (canonical(check['seen']) == canonical(vault.records.seen) && check['digest'] != vault.records.digest) round.disagree = true;
+        }
+      }
+      round.received += (await _receive(changes, save, () => has)).length;
+    }
+
+    final missing = vault.records.since(has);
+    for (var i = 0; i < missing.length; i += _perLetter) {
+      final part = missing.sublist(i, min(i + _perLetter, missing.length));
+      final to = await mailbox.post([await _seal({'c': part}, key)]);
+      if (to != epoch) return round..waiting = vault.records.waiting.length; // replaced just now: next round
+      for (final c in part) {
+        has[c.device] = c.seq;
+      }
+      round.sent += part.length;
+      await vault.receive(const [], local: save);
+    }
+
+    // Once a day, say what we came to, so devices notice if they ever differ.
+    final today = now().toUtc().toIso8601String().substring(0, 10);
+    if (vault.local('checked') != '$epoch $today' && vault.records.seen.isNotEmpty) {
+      await mailbox.post([await _seal({'check': {'seen': vault.records.seen, 'digest': vault.records.digest}}, key)]);
+      await vault.receive(const [], local: () => {'checked': '$epoch $today'});
+    }
+    round.waiting = vault.records.waiting.length;
+    if (vault.records.clashes.isNotEmpty) round.disagree = true;
+    return round;
+  }
+
+  Future<List<Change>> _receive(List<Change> changes, Map<String, Object?> Function() save, Map<String, int> Function() has) => vault.receive([...changes], local: () {
+        final h = has();
+        for (final c in changes) {
+          // Only what is in: `has` must not skip over one still waiting.
+          if (c.seq <= vault.records.count(c.device)) h[c.device] = max(h[c.device] ?? 0, c.seq);
+        }
+        return save();
+      });
+
+  /// Rounded up in size, so the length says little about what's inside.
+  static Future<Uint8List> _seal(Map<String, Object?> body, key) async {
+    final small = gzip.encode(utf8.encode(jsonEncode(body)));
+    final padded = Uint8List(((small.length + 4) / 1024).ceil() * 1024)
+      ..buffer.asByteData().setUint32(0, small.length)
+      ..setAll(4, small);
+    return seal(padded, key, _about);
+  }
+
+  static Future<Map<String, Object?>?> _open(Uint8List sealed, key) async {
+    final padded = await unseal(sealed, key, _about);
+    if (padded == null) return null;
+    final size = ByteData.sublistView(padded).getUint32(0);
+    return jsonDecode(utf8.decode(gzip.decode(Uint8List.sublistView(padded, 4, 4 + size)))) as Map<String, Object?>;
+  }
+}
