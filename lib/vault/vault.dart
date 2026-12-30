@@ -129,9 +129,14 @@ class Vault {
   }
 
   /// One write at a time.
+  /// Whether something asked for isn't on the disk yet.
+  bool get busy => _waiting > 0;
+  int _waiting = 0;
+
   Future<T> _turn<T>(Future<T> Function() work) {
+    _waiting++;
     final mine = _last.then((_) => work());
-    _last = mine.then((_) {}, onError: (_) {});
+    _last = mine.then((_) {}, onError: (_) {}).whenComplete(() => _waiting--);
     return mine;
   }
 

@@ -111,12 +111,15 @@ Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = 
   return ark;
 }
 
-/// Lets real saving happen, then draws again.
+/// Lets real saving happen, however slow the disk, then draws again.
 Future<void> settle(WidgetTester t, {bool Function()? until}) async {
-  for (var i = 0; i < 60; i++) {
+  final ark = t.widgetList<App>(find.byType(App)).firstOrNull?.ark;
+  bool saving() => ark != null && ark.stage == Stage.open && ark.vault.busy;
+  for (var i = 0; i < 200; i++) {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await t.pump(const Duration(milliseconds: 25));
-    if (until?.call() ?? i > 3) break;
+    if (!saving() && (until?.call() ?? i > 3)) break;
+    if (until != null && i >= 60 && !saving()) break;
   }
   await t.pumpAndSettle();
 }
