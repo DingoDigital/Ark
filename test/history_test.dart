@@ -188,7 +188,9 @@ void main() {
       await t.runAsync(() => ark.vault.receive([Change(device: 'zz', seq: 1, at: DateTime.now().millisecondsSinceEpoch + 1, kind: 'page', id: 's', fields: const {'text': 'Other words', 'rich': null}, seen: ark.records.seen)]));
       nav.push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('s'))));
       await settle(t);
-      await t.tap(find.byTooltip('Earlier versions').hitTestable());
+      await t.tap(find.byTooltip('More to do').hitTestable().last);
+      await settle(t);
+      await t.tap(find.text('Earlier versions').hitTestable());
       await settle(t);
       await t.tap(find.textContaining('2 words').hitTestable().last);
       await settle(t);

@@ -624,6 +624,7 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   (Study, int, String, Place)? _atFor;
+  final _fold = ValueNotifier(0.0);
   Place _find(Study study) {
     for (final k in [for (final n in study.notes) ?n.at?.key, ...study.elsewhere.keys, ...study.titles.keys]) {
       final p = Place.parse(k);
@@ -651,8 +652,9 @@ class _ArticlePageState extends State<ArticlePage> {
           var hidden = 0;
           final v = _volume, plan = a?.plan, pdf = v?.pdf, looks = plan != null && pdf != null && (pids.isEmpty || ark.pdfAsPage), jw = ark.inJw(_publication);
           final leaf = plan == null ? 0 : v!.contents.indexWhere((c) => c.document == _document);
-          return Scaffold(
-            appBar: AppBar(titleSpacing: 0, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          return Headed(
+            fold: _fold,
+            bar: AppBar(titleSpacing: 0, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
               if (_meeting != null) Text(_week(_meeting!.monday), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).quiet)),
             ]), bottom: _busy && a != null ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null, actions: [Tops([
@@ -670,6 +672,7 @@ class _ArticlePageState extends State<ArticlePage> {
                 : Passages(
                     key: ValueKey((a == null, _document, looks)),
                     ark: ark,
+                    fold: _fold,
                     target: _document == widget.document ? widget.paragraph : null,
                     asides: a?.asides ?? const {},
                     refs: a?.refs ?? const {},

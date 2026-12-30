@@ -38,6 +38,8 @@ void main() {
         await t.pump();
         await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
         await settle(t);
+        await t.ensureVisible(find.text('Sticky note').last);
+        await t.pumpAndSettle();
         await t.tap(find.text('Sticky note').hitTestable().last);
         await settle(t);
       }
@@ -56,7 +58,7 @@ void main() {
       await settle(t);
       expect(find.byType(PinView), findsOneWidget);
       await t.enterText(find.byType(TextField).hitTestable().last, 'Quite new');
-      await t.tap(find.byTooltip('Done').hitTestable());
+      await t.tap(find.byTooltip('Close').hitTestable());
       await settle(t);
       await t.pump(const Duration(seconds: 2));
       await settle(t);
@@ -69,7 +71,7 @@ void main() {
       await pin(c.document.length - 1);
       await t.tap(find.text('A new sticky note').hitTestable());
       await settle(t);
-      await t.tap(find.byTooltip('Done').hitTestable());
+      await t.tap(find.byTooltip('Close').hitTestable());
       await settle(t);
       expect(find.byType(PinView), findsNWidgets(2));
 
@@ -128,7 +130,7 @@ void main() {
       await t.tap(find.byTooltip('List').hitTestable());
       await settle(t);
       expect(Rich.ops(c.document.toDelta().toJson()).lines.first.block['list'], 'bullet');
-      await t.tap(find.byTooltip('Done').hitTestable());
+      await t.tap(find.byTooltip('Close').hitTestable());
       await settle(t);
       await t.pump(const Duration(seconds: 1));
       await settle(t);
@@ -149,7 +151,7 @@ void main() {
     await to(t, 'Notes');
     await t.tap(find.text('Remember this for later').hitTestable().first);
     await settle(t);
-    expect(find.byTooltip('Done').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('Close').hitTestable(), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 }

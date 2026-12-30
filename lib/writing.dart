@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
@@ -162,6 +163,15 @@ class Sheet {
   /// The colour of the note it's in; null for a study.
   final colour = ValueNotifier<int?>(null);
   VoidCallback? onChange, onWrite;
+
+  /// Whether it's kept, for the sign beside the buttons.
+  final saved = ValueNotifier('');
+
+  /// Where the note belongs, as it's said on top of its page.
+  final where = ValueNotifier('');
+
+  /// The height of what stands between the words and the keyboard.
+  double under = 0;
   late final StreamSubscription<void> _news;
   late String _start;
 
@@ -229,8 +239,18 @@ class Sheet {
     scroll.dispose();
     reading.dispose();
     colour.dispose();
+    saved.dispose();
+    where.dispose();
   }
 }
+
+/// Whether the buttons are under the words. On a phone they are unless it was
+/// chosen otherwise: right over the keyboard, and the page keeps its height.
+bool toolsUnder(BuildContext context, Ark ark) => ark.toolsBelow ?? MediaQuery.sizeOf(context).shortestSide < 600;
+
+/// Room after the last line while something's written, so the page can always
+/// go up and the line being written never sits at the very edge.
+double roomBelow(double view) => (view * .45).clamp(60, 420);
 
 /// Puts the cursor in a title where it was tapped. False if [at] is elsewhere.
 bool aimAtTitle(GlobalKey field, TextEditingController words, FocusNode focus, Offset? at) {
@@ -260,12 +280,13 @@ class SheetField extends StatefulWidget {
 
 class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
   Sheet get sheet => widget.sheet;
-  int _at = -1;
+  int _at = -1, _long = 0;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _long = sheet.control.document.length;
     sheet.control.addListener(_moved);
     sheet.words = widget.ark.words;
   }
@@ -278,25 +299,47 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
   }
 
   void _moved() {
+    final long = sheet.control.document.length, typed = long != _long;
+    _long = long;
     if (_at == (_at = sheet.control.selection.extentOffset)) return;
-    _show();
+    _show(typed: typed);
   }
 
-  /// The keyboard came up.
+  Rect? get _caret {
+    final e = mounted ? sheet.editor.currentState?.renderEditor : null;
+    if (e == null || !e.attached || !e.hasSize || !sheet.focus.hasFocus) return null;
+    return e.getLocalRectForCaret(TextPosition(offset: sheet.control.selection.extentOffset.clamp(0, sheet.control.document.length - 1)));
+  }
+
+  /// The keyboard comes up a little with each frame. The page goes with it in
+  /// that same frame, from when it would cover the cursor and never before:
+  /// so the cursor stays put, or rides up on the keyboard, and never jumps.
   @override
-  void didChangeMetrics() => _show();
+  void didChangeMetrics() {
+    final r = _caret, at = Scrollable.maybeOf(context)?.position, e = sheet.editor.currentState?.renderEditor;
+    if (r == null || e == null || at == null || !at.hasPixels) return;
+    final view = View.of(context), height = view.physicalSize.height / view.devicePixelRatio, keys = view.viewInsets.bottom / view.devicePixelRatio;
+    if (keys > 0) {
+      final over = e.localToGlobal(r.bottomLeft).dy + 26 - (height - keys - sheet.under);
+      if (over > 0) at.correctPixels(at.pixels + over);
+    }
+    _show(still: true);
+  }
 
   /// Scrolls the page just as far as the cursor needs, and usually not at all.
-  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
-        final e = mounted ? sheet.editor.currentState?.renderEditor : null;
-        if (e == null || !e.attached || !e.hasSize || !sheet.focus.hasFocus) return;
-        final r = e.getLocalRectForCaret(TextPosition(offset: sheet.control.selection.extentOffset.clamp(0, sheet.control.document.length - 1)));
-        e.showOnScreen(rect: Rect.fromLTRB(0, r.top - 6, 1, r.bottom + 14), duration: const Duration(milliseconds: 90));
+  /// While something's [typed] the page goes up under it: the line being
+  /// written keeps some room below, however long the text gets.
+  void _show({bool typed = false, bool still = false}) => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final r = _caret, e = sheet.editor.currentState?.renderEditor;
+        if (r == null || e == null) return;
+        final view = typed ? Scrollable.maybeOf(context)?.position.viewportDimension ?? 0 : 0.0;
+        e.showOnScreen(rect: Rect.fromLTRB(0, r.top - 6, 1, r.bottom + max(14, min(150, view * .3))), duration: Duration(milliseconds: still ? 0 : typed ? 160 : 90), curve: Curves.easeOutCubic);
       });
 
   @override
   Widget build(BuildContext context) {
-    final style = widget.style, hint = widget.hint, autofocus = widget.autofocus, minHeight = widget.minHeight;
+    // Said out loud: in the editor it wouldn't come from the theme.
+    final style = widget.style.copyWith(leadingDistribution: TextLeadingDistribution.even), hint = widget.hint, autofocus = widget.autofocus, minHeight = widget.minHeight;
     final look = Look.of(context), size = style.fontSize!;
     const none = HorizontalSpacing(0, 0), flat = VerticalSpacing(0, 0);
     DefaultTextBlockStyle block(TextStyle s, [VerticalSpacing v = flat, BoxDecoration? d]) => DefaultTextBlockStyle(s, none, v, flat, d);
@@ -319,6 +362,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         placeholder: hint,
         minHeight: minHeight,
         onTapOutsideEnabled: false,
+        textSpanBuilder: citedSpan,
         embedBuilders: PartBuilder.all(sheet.home),
         unknownEmbedBuilder: const PartBuilder(''),
         customStyleBuilder: (a) => richStyle(a.key, a.value, look, size) ?? const TextStyle(),
@@ -429,7 +473,7 @@ class _Box extends QuillCheckboxBuilder {
 /// it, as wide as its buttons and never wider than the words. Colours take the
 /// buttons' place for as long as one is picked.
 class Tools extends StatefulWidget {
-  const Tools({super.key, required this.sheet, this.full = false, this.inside = false, this.most = 860, this.adds});
+  const Tools({super.key, required this.sheet, this.full = false, this.inside = false, this.most = 860, this.adds, this.ark, this.onClose});
   final Sheet sheet;
   final bool full;
 
@@ -438,6 +482,10 @@ class Tools extends StatefulWidget {
 
   /// As wide as the words get.
   final double most;
+
+  /// Under the words they also say whether it's kept, for [ark], and close it.
+  final Ark? ark;
+  final VoidCallback? onClose;
 
   /// What can be put in besides words.
   final List<(IconData, String, VoidCallback)>? adds;
@@ -616,13 +664,12 @@ class _ToolsState extends State<Tools> {
                     decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(24), border: Border.all(color: look.ink.withValues(alpha: look.dark ? .12 : .06)), boxShadow: look.lifted),
                     child: SizedBox(
                       height: 46,
-                      child: IgnorePointer(
-                        ignoring: off,
-                        child: Material(
+                      child: Material(
                           type: MaterialType.transparency,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Flexible(child: IgnorePointer(ignoring: off, child: Row(mainAxisSize: MainAxisSize.min, children: [
                               if (back)
                                 button(Icons.arrow_back_rounded, 'All the buttons', () => setState(() => _open = ''))
                               else if (ark != null)
@@ -645,10 +692,12 @@ class _ToolsState extends State<Tools> {
                               ),
                               button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
                               if (c.hasRedo) button(Icons.redo_rounded, 'Redo', c.redo),
+                              ]))),
+                              if (widget.ark case final a?) SizedBox(width: 30, child: Center(child: SaveState(saved: widget.sheet.saved, ark: a, colour: look.ink.withValues(alpha: .7)))),
+                              if (widget.onClose case final f?) button(Icons.close_rounded, 'Close', f),
                             ]),
                           ),
                         ),
-                      ),
                     ),
                   ),
                 ),
@@ -661,6 +710,24 @@ class _ToolsState extends State<Tools> {
   }
 
   Future<void> link(BuildContext context) => putLink(context, widget.sheet);
+}
+
+/// Whether it's kept, at the foot of the page, where the buttons don't say it.
+class Foot extends StatelessWidget {
+  const Foot({super.key, required this.sheet, required this.ark});
+  final Sheet sheet;
+  final Ark ark;
+  @override
+  Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 8), child: Center(child: SaveState(saved: sheet.saved, ark: ark)));
+}
+
+/// The buttons under the words, only while there's writing to do.
+class ToolsBelow extends StatelessWidget {
+  const ToolsBelow({super.key, required this.sheet, required this.child});
+  final Sheet sheet;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(valueListenable: sheet.reading, child: child, builder: (context, reading, child) => reading ? const SizedBox.shrink() : child!);
 }
 
 /// Type and pick, right where it is: never a list of everything.
@@ -807,7 +874,7 @@ List<(String, Object?)> placesFor(Ark ark, String typed) {
 /// A JW Library note, written in place. Formatting stays in Ark; JW Library
 /// gets the plain words (docs/NOTES.md).
 class NoteForm extends StatefulWidget {
-  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.low = false, this.onColour, this.cursor, this.onWhole});
+  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.low = false, this.foot = true, this.onColour, this.cursor, this.onWhole});
   final Ark ark;
   final String id;
   final Note? note;
@@ -825,9 +892,12 @@ class NoteForm extends StatefulWidget {
   /// On its own page or pane, not between verses.
   final bool big;
 
-  /// With little height, such as a phone on its side: the words come first,
-  /// everything about them after.
+  /// With little height, such as a phone on its side.
   final bool low;
+
+  /// Says itself whether it's kept, and has the button to close it: false
+  /// where the buttons under the page do.
+  final bool foot;
   final ValueChanged<int>? onColour;
 
   /// Where the writing goes on.
@@ -837,12 +907,17 @@ class NoteForm extends StatefulWidget {
   /// new one goes, and where the cursor was.
   final void Function(Note? now, Put? put, TextSelection cursor)? onWhole;
 
-  static Sheet sheetFor(Note? n, {bool reading = false, Put? put}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading)..colour.value = n?.colour ?? put?.colour ?? 0;
+  static Sheet sheetFor(Note? n, {bool reading = false, Put? put}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading)
+    ..colour.value = n?.colour ?? put?.colour ?? 0
+    ..saved.value = n == null ? '' : 'Saved'
+    ..where.value = put != null ? putName(put) : n?.where ?? 'On its own';
   @override
-  State<NoteForm> createState() => _NoteFormState();
+  State<NoteForm> createState() => NoteFormState();
 }
 
-class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesItself {
+/// What's done from the bar of its page is done here: [delete], [versions],
+/// [move], [openPlace], [whole] and [read].
+class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesItself {
   late bool _fresh = widget.note == null;
   late final _title = TextEditingController(text: widget.note?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
@@ -877,11 +952,12 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     _carried = n != null && n.rich.changed;
     if (_carried) _before = n!.kept;
     if (n != null) saved.value = 'Saved';
+    saved.addListener(() => _sheet.saved.value = saved.value);
     _sheet.colour.value = _colour;
     _sheet
       ..onChange = _typed
       ..onWrite = _write;
-    if ((n != null || widget.cursor != null) && !_sheet.reading.value) _write(widget.tapped);
+    if ((n != null || widget.cursor != null) && !_sheet.reading.value) _write(widget.tapped, true);
   }
 
   void _typed() {
@@ -889,10 +965,13 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   }
 
   /// The words stay where they are; the cursor goes to where it was tapped.
-  void _write([Offset? at]) {
+  /// [inside]: [tap] is said from the corner of the note, not of the screen.
+  void _write([Offset? tap, bool inside = false]) {
     if (_sheet.reading.value) setState(() => _sheet.reading.value = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || aimAtTitle(_titleKey, _title, _titleFocus, at)) return;
+      if (!mounted) return;
+      final at = tap == null || !inside ? tap : (context.findRenderObject()! as RenderBox).localToGlobal(tap);
+      if (aimAtTitle(_titleKey, _title, _titleFocus, at)) return;
       _sheet.aim(at);
       final to = widget.cursor, end = _sheet.control.document.length - 1;
       if (at == null && to != null && to.start >= 0) _sheet.control.updateSelection(TextSelection(baseOffset: to.baseOffset.clamp(0, end), extentOffset: to.extentOffset.clamp(0, end)), ChangeSource.local);
@@ -937,7 +1016,27 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     touched();
   }
 
-  Future<void> _whole() async {
+  String get _where => _put == null ? (widget.note?.where ?? 'On its own') : putName(_put!);
+  bool get placed => (_put == null ? widget.note?.at : _put!.place) != null;
+  bool get _bible => (_put == null ? widget.note?.at : _put!.place)?.isBible ?? false;
+  String get openName => _bible ? 'Open in the Bible' : 'Open the article';
+  void move() => setState(() => _placing = !_placing);
+  void read(bool on) => on ? setState(() => _sheet.reading.value = true) : _write();
+
+  /// Its earlier versions. It closes first: what's brought back is there when
+  /// it's opened again.
+  Future<void> versions() async {
+    final nav = Navigator.of(context);
+    saveNow();
+    await _last;
+    if (!mounted) return;
+    final r = ark.records['note/${widget.id}'];
+    if (r == null) return say(context, 'Nothing is written here yet.');
+    widget.onDone();
+    nav.push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: r))).ignore();
+  }
+
+  Future<void> whole() async {
     saveNow();
     await _last;
     // Not saved: it stays here, where the words are.
@@ -945,7 +1044,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     widget.onWhole!(ark.study.notes.where((n) => n.id == widget.id).firstOrNull, _put, _sheet.control.selection);
   }
 
-  void _delete() {
+  void delete() {
     _deleted = true;
     final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = ark, id = widget.id;
     widget.onDone();
@@ -956,7 +1055,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
       ..showSnackBar(SnackBar(content: const Text('Note deleted.'), duration: const Duration(seconds: 8), persist: false, action: SnackBarAction(label: 'Undo', onPressed: () => a.restore('note', id))));
   }
 
-  void _openPlace() {
+  void openPlace() {
     final n = widget.note, at = _put?.place ?? n?.at, block = _put?.block, go = Go.of(context);
     if (at == null) return;
     if (at.isBible) return go.verse(at.book!, at.chapter ?? 1, block?[1] ?? n?.verse);
@@ -966,10 +1065,9 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), note = widget.note, big = widget.big, reading = _sheet.reading.value;
-    final size = big ? ark.letters : ark.letters * .9;
-    final words = big ? TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0) : noteWords(ark.face, size, look);
-    final head = big ? words.copyWith(fontSize: size * 1.25, height: 1.25, fontWeight: FontWeight.w700) : noteTitle(ark.face, size, look);
-    final has = (_put == null ? note?.at : _put!.place) != null, where = _put == null ? (note?.where ?? 'On its own') : putName(_put!);
+    final size = big ? ark.noteLetters : ark.noteLetters * .9, face = ark.noteFace;
+    final words = big ? TextStyle(fontFamily: face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0) : noteWords(face, size, look);
+    final head = big ? words.copyWith(fontSize: size * 1.25, height: 1.25, fontWeight: FontWeight.w700) : noteTitle(face, size, look);
 
     final placing = TypeAhead(
       hint: 'A verse or article',
@@ -981,22 +1079,21 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
         _put = p! as Put;
         _mark = null;
         _placing = false;
+        _sheet.where.value = _where;
       }),
     );
     final leaves = _placing && note?.mark != null && _mark != null && ark.hasWords(_mark!) ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
-    final delete = IconButton(tooltip: 'Delete note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), done = IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: widget.onDone);
     final dots = Dots(chosen: _colour, none: _mark == null || !ark.hasWords(_mark!), onPick: (c) {
       _set(() => _sheet.colour.value = _colour = c);
       widget.onColour?.call(c);
     });
-    final state = SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75));
     final tags = TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t));
 
     final sheet = [
       if (widget.quote.isNotEmpty)
         ListenableBuilder(
           listenable: _title,
-          builder: (context, _) => Echo.of(_title.text, widget.quote) == Echo.more ? const SizedBox.shrink() : GestureDetector(onTap: _echo && !reading ? _retitle : null, child: Quoted(widget.quote, colour: _colour, size: size, face: ark.face)),
+          builder: (context, _) => Echo.of(_title.text, widget.quote) == Echo.more ? const SizedBox.shrink() : GestureDetector(onTap: _echo && !reading ? _retitle : null, child: Quoted(widget.quote, colour: _colour, size: size, face: face)),
         ),
       if (_titled && !_echo)
         IgnorePointer(
@@ -1038,12 +1135,14 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
               const SizedBox(height: 6),
               dots,
               Row(children: [
-                Expanded(child: state),
-                if (!_titled || _echo) IconButton(tooltip: 'Add a title', icon: const Icon(Icons.title_rounded), onPressed: _retitle),
-                IconButton(tooltip: 'Move to another place', icon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = !_placing)),
-                if (widget.onWhole != null) IconButton(tooltip: 'Write on the whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
-                delete,
-                done,
+                Expanded(child: widget.foot ? SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75)) : const SizedBox.shrink()),
+                if (widget.onWhole != null) IconButton(tooltip: 'Write on the whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: whole),
+                More([
+                  if (!_titled || _echo) (Icons.title_rounded, 'Add a title', _retitle),
+                  (Icons.drive_file_move_outlined, 'Move to another place', move),
+                  (Icons.history_rounded, 'Earlier versions', versions),
+                  (Icons.delete_outline_rounded, 'Delete note', delete),
+                ]),
               ]),
             ])),
           ),
@@ -1051,43 +1150,24 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
       );
     }
 
-    // On its own page the whole page has the note's colour already.
-    final chip = MenuAnchor(
-      builder: (context, menu, _) => Tooltip(message: 'Where it belongs', child: Pill(where, icon: Icons.place_outlined, onTap: () => has ? (menu.isOpen ? menu.close() : menu.open()) : setState(() => _placing = true))),
-      menuChildren: [
-        MenuItemButton(leadingIcon: const Icon(Icons.open_in_browser_rounded), onPressed: _openPlace, child: const Text('Open this place')),
-        MenuItemButton(leadingIcon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = true), child: const Text('Move the note elsewhere')),
-      ],
-    );
-    final buttons = Row(mainAxisSize: MainAxisSize.min, children: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), if (widget.note != null) IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: () async {
-      // It closes first: what's brought back is there when it's opened again.
-      final nav = Navigator.of(context), r = ark.records['note/${widget.id}'];
-      saveNow();
-      await _last;
-      widget.onDone();
-      if (r != null) nav.push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: r))).ignore();
-    }), delete, done]);
-    final about = [
-      Row(children: [Expanded(child: state), buttons]),
-      const SizedBox(height: 4),
-      Align(alignment: Alignment.centerLeft, child: _placing ? placing : chip),
-      ?leaves,
-      const SizedBox(height: 8),
-      tags,
-    ];
+    // On its own page the whole page has the note's colour already. The words
+    // come first; what's about them after.
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        if (!widget.low) ...[...about, const SizedBox(height: 12)],
+        if (_placing) ...[placing, ?leaves, const SizedBox(height: 12)],
         GestureDetector(
           key: const ValueKey('sheet'),
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _write(d.globalPosition),
           child: ConstrainedBox(constraints: BoxConstraints(minHeight: widget.low ? 120 : 240), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sheet)),
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 14),
+        Divider(height: 1, color: look.ink.withValues(alpha: .12)),
+        const SizedBox(height: 12),
+        tags,
+        const SizedBox(height: 8),
         dots,
-        if (widget.low) ...[const SizedBox(height: 10), ...about],
       ]),
     );
   }
@@ -1190,7 +1270,7 @@ Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String ti
 
 /// A study, with everything the note form has and more.
 class PageEditor extends StatefulWidget {
-  const PageEditor({super.key, required this.ark, this.page, this.id, this.under = '', this.folder = '', this.sticky = false, this.onDone, this.onKept});
+  const PageEditor({super.key, required this.ark, this.page, this.id, this.under = '', this.folder = '', this.sticky = false, this.onDone, this.onKept, this.onWhole, this.cursor});
   final Ark ark;
   final Leaf? page;
 
@@ -1205,6 +1285,13 @@ class PageEditor extends StatefulWidget {
 
   /// Beside a list: what to do when it's deleted. Else it closes itself.
   final VoidCallback? onDone;
+
+  /// Beside a list: goes on with the window to itself. Told what's kept so
+  /// far, and where the cursor was if it was being written.
+  final void Function(Leaf? now, String id, TextSelection? cursor)? onWhole;
+
+  /// Where the writing goes on.
+  final TextSelection? cursor;
 
   /// A new one has something in it for the first time.
   final VoidCallback? onKept;
@@ -1228,7 +1315,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late final String _id = widget.page?.id ?? widget.id ?? Ark.newId();
   late final _title = TextEditingController(text: widget.page?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
-  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky, home: _id, onPicture: widget.sticky ? null : _picture)
+  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky && widget.cursor == null, home: _id, onPicture: widget.sticky ? null : _picture)
     ..onChange = _typed
     ..onWrite = _write;
   late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = _section;
@@ -1243,7 +1330,23 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   void initState() {
     super.initState();
     if (!widget.sticky) openScrolls[_id] = _added;
-    if (widget.page != null) saved.value = 'Saved';
+    if (widget.page != null) saved.value = _sheet.saved.value = 'Saved';
+    saved.addListener(() => _sheet.saved.value = saved.value);
+    final to = widget.cursor;
+    if (to == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final end = _sheet.control.document.length - 1;
+      _sheet.aim(null);
+      if (to.start >= 0) _sheet.control.updateSelection(TextSelection(baseOffset: to.baseOffset.clamp(0, end), extentOffset: to.extentOffset.clamp(0, end)), ChangeSource.local);
+    });
+  }
+
+  Future<void> _whole() async {
+    saveNow();
+    await _last;
+    if (!mounted || saved.value == 'Not saved') return;
+    widget.onWhole!(ark.study.page(_id), _id, _sheet.reading.value ? null : _sheet.control.selection);
   }
 
   void _typed() {
@@ -1416,12 +1519,12 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
       );
 
   Widget _sticky(BuildContext context) {
-    final look = Look.of(context), words = noteWords(ark.face, ark.letters * .95, look);
+    final look = Look.of(context), words = noteWords(ark.noteFace, ark.noteLetters * .95, look);
     return Panel(
       colour: Color.alphaBlend(look.paper(_colour), look.card),
       padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _titleField(noteTitle(ark.face, ark.letters, look), false),
+        _titleField(noteTitle(ark.noteFace, ark.noteLetters, look), false),
         const SizedBox(height: 8),
         Flexible(child: SingleChildScrollView(child: SheetField(ark: ark, sheet: _sheet, style: words, minHeight: 90))),
         const SizedBox(height: 10),
@@ -1442,7 +1545,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
           ),
           IconButton(visualDensity: VisualDensity.compact, tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
           IconButton(visualDensity: VisualDensity.compact, tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
-          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: () => Navigator.of(context).pop()),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
         ]),
       ]),
     );
@@ -1469,17 +1572,26 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   @override
   Widget build(BuildContext context) {
     if (widget.sticky) return _sticky(context);
-    final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
+    final look = Look.of(context), size = ark.noteLetters, reading = _sheet.reading.value, below = toolsUnder(context, ark);
+    _sheet.under = below ? Tools.height : 40;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
-    final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
+    final words = TextStyle(fontFamily: ark.noteFace, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
-        title: SaveState(saved: saved, ark: ark),
-        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), Tops([IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: _history), IconButton(tooltip: 'Delete study', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete)])],
+        titleSpacing: widget.onDone == null ? 0 : 16,
+        title: Align(alignment: Alignment.centerLeft, child: Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder)),
+        actions: [
+          ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()),
+          Tops([
+            if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
+            More([(Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
+            if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
+          ]),
+        ],
       ),
       body: SafeArea(
         top: false,
@@ -1495,13 +1607,12 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                     child: LayoutBuilder(
                       builder: (context, box) => Glide(
                         builder: (scroll) => CustomScrollView(controller: scroll, slivers: [
-                          if (!ark.toolsBelow) RibbonTop(sheet: _sheet, child: tools),
+                          if (!below) RibbonTop(sheet: _sheet, child: tools),
                           SliverPadding(
-                          padding: EdgeInsets.fromLTRB(side, 18, side, 28),
+                          padding: EdgeInsets.fromLTRB(side, 18, side, reading ? 28 : roomBelow(box.maxHeight)),
                           sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                               if (up != null) Tooltip(message: 'The study it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
-                              Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder),
                               TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
                             ]),
                             const SizedBox(height: 16),
@@ -1509,7 +1620,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                               behavior: HitTestBehavior.opaque,
                               onTapUp: (d) => _write(d.globalPosition),
                               child: ConstrainedBox(
-                                constraints: BoxConstraints(minHeight: (box.maxHeight - (ark.toolsBelow ? 130 : 130 + Tools.height)).clamp(0, double.infinity)),
+                                constraints: BoxConstraints(minHeight: (box.maxHeight - (below ? 130 : 130 + Tools.height)).clamp(0, double.infinity)),
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
@@ -1529,7 +1640,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
               ),
             ),
           ),
-          if (ark.toolsBelow) tools,
+          below ? ToolsBelow(sheet: _sheet, child: tools) : Foot(sheet: _sheet, ark: ark),
         ]),
       ),
     );

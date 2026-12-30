@@ -4,7 +4,8 @@
 
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
-On the working branch, not pushed: **0.12.0** (with 0.10.1 and 0.11), CHANGELOG 46 to 53.
+**0.13.0** (with 0.10.1, 0.11 and 0.12): CHANGELOG 46 to 58. He wants finished versions
+on `main` so Ark offers them, a word when they're there, and no files sent (2026-12-30).
 
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?

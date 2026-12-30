@@ -144,6 +144,7 @@ void main() {
 
   testWidgets('the buttons go up with the page, then come down and stay', (t) async {
     final ark = await open(t, phone, samples: false);
+    await t.runAsync(() => ark.choose('tools below', false));
     await t.runAsync(() => ark.savePage('long', title: 'Long', text: List.generate(80, (i) => 'Line $i').join('\n')));
     final sheet = GlobalKey();
     t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(key: sheet, ark: ark, page: ark.study.page('long'))));

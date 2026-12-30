@@ -4,6 +4,8 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'ark.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'look.dart';
@@ -275,7 +277,8 @@ class _RichViewState extends State<RichView> {
   @override
   Widget build(BuildContext context) {
     _clear();
-    final look = Look.of(context), style = widget.style, size = style.fontSize!, go = Go.maybeOf(context);
+    // Regular, as it's written: the theme's own letters are a little heavier.
+    final look = Look.of(context), style = widget.style.copyWith(fontWeight: widget.style.fontWeight ?? FontWeight.w400), size = style.fontSize!, go = Go.maybeOf(context);
     var n = 0;
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       for (final l in widget.rich.lines)
@@ -288,6 +291,8 @@ class _RichViewState extends State<RichView> {
           Widget words = Text.rich(
             TextSpan(children: [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')]),
             style: base,
+            // As the editor has it, so not a hair moves when the writing starts.
+            strutStyle: StrutStyle.fromTextStyle(base),
             textAlign: switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null },
           );
           if (head != null) words = Padding(padding: headRoom(head), child: words);
@@ -327,7 +332,7 @@ class _RichViewState extends State<RichView> {
           out.add(TextSpan(text: text, style: style));
         } else {
           _taps.add(TapGestureRecognizer()..onTap = () => go!.open(c.to));
-          out.add(TextSpan(text: text, style: style.merge(TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent.withValues(alpha: .45))), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click));
+          out.add(TextSpan(text: text, style: style.merge(referred(look)), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click));
         }
         i = to;
       }
@@ -372,7 +377,7 @@ class _CitedState extends State<Cited> {
       _taps.add(TapGestureRecognizer()..onTap = () => go!.open(r.to));
       out
         ..add(TextSpan(text: widget.text.substring(at, r.start)))
-        ..add(TextSpan(text: widget.text.substring(r.start, r.end), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click, style: TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent.withValues(alpha: .45))));
+        ..add(TextSpan(text: widget.text.substring(r.start, r.end), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click, style: referred(look)));
       at = r.end;
     }
     out.add(TextSpan(text: widget.text.substring(at)));
@@ -392,41 +397,57 @@ class Cites extends StatefulWidget {
 }
 
 class _CitesState extends State<Cites> {
-  /// Null until it's opened or closed by hand: then a long list starts closed.
-  bool? _open;
+  /// Opened or closed here, it's the same in every note from then on. What was
+  /// tapped stays where it is, whatever changes further up.
+  Future<void> _turn(Ark ark, bool open) async {
+    await ark.openCites(open);
+    if (!mounted) return;
+    double? top() => switch (mounted ? context.findRenderObject() : null) { final RenderBox b when b.attached && b.hasSize => b.localToGlobal(Offset.zero).dy, _ => null };
+    final was = top(), at = Scrollable.maybeOf(context)?.position;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final now = top();
+      if (was == null || now == null || at == null || !at.hasPixels || (now - was).abs() < 1) return;
+      at.jumpTo((at.pixels + now - was).clamp(at.minScrollExtent, at.maxScrollExtent));
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final go = Go.maybeOf(context);
-    if (go == null || !go.ark.bubbles) return const SizedBox.shrink();
+    final ark = Go.maybeOf(context)?.ark;
+    return ark == null ? const SizedBox.shrink() : Follow(to: ark, of: () => (ark.citesOpen, ark.bubbles), builder: (context, _) => _show(context, ark));
+  }
+
+  Widget _show(BuildContext context, Ark ark) {
+    if (!ark.bubbles) return const SizedBox.shrink();
     // Line by line: only one that changed is gone through again.
-    final all = {for (final l in widget.text.split('\n')) for (final r in go.ark.refs(l)) r.to}, open = _open ?? all.length <= 12, look = Look.of(context);
+    final go = Go.of(context), all = {for (final l in widget.text.split('\n')) for (final r in ark.refs(l)) r.to}, open = ark.citesOpen ?? all.length <= 12, look = Look.of(context);
     if (all.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.only(top: widget.top ?? go.ark.letters * 1.3),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (all.length > 3)
+        if (all.length > 3 || ark.citesOpen != null)
           Semantics(
             button: true,
             expanded: open,
             label: open ? 'Hide the references' : 'Show the references',
             excludeSemantics: true,
-            onTap: () => setState(() => _open = !open),
+            onTap: () => _turn(ark, !open),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
-              onTap: () => setState(() => _open = !open),
+              onTap: () => _turn(ark, !open),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(2, 5, 6, 5),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 22, color: look.ink.withValues(alpha: .75)),
                   const SizedBox(width: 4),
-                  Text('${all.length} references', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: look.ink.withValues(alpha: .78))),
+                  Text(all.length == 1 ? '1 reference' : '${all.length} references', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: look.ink.withValues(alpha: .78))),
                 ]),
               ),
             ),
           ),
-        if (open || all.length <= 3)
+        if (open)
           Padding(
-            padding: EdgeInsets.only(top: all.length > 3 ? 4 : 0),
+            padding: EdgeInsets.only(top: all.length > 3 || ark.citesOpen != null ? 4 : 0),
             child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c))]),
           ),
       ]),
@@ -434,8 +455,11 @@ class _CitesState extends State<Cites> {
   }
 }
 
+/// A reference in the words of a note, read or written.
+TextStyle referred(Look look) => TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent.withValues(alpha: .45));
+
 TextStyle noteTitle(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size * 1.12, height: 1.3, fontWeight: FontWeight.w700, color: look.ink, letterSpacing: 0);
-TextStyle noteWords(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size, height: 1.42, color: look.ink, letterSpacing: 0);
+TextStyle noteWords(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size, height: 1.42, fontWeight: FontWeight.w400, color: look.ink, letterSpacing: 0);
 
 /// What a note's title is to the highlighted words it's on.
 enum Echo {
@@ -506,7 +530,7 @@ class NoteText extends StatelessWidget {
     final foot = [for (final t in note.tags) '#$t', if (from) 'from ${note.device}'].join('  ');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (quote.isNotEmpty && heading != Echo.more) Quoted(quote, colour: note.colour, size: size, face: face),
-      if (note.title.isNotEmpty && heading != Echo.same) Text(note.title, style: noteTitle(face, size, look)),
+      if (note.title.isNotEmpty && heading != Echo.same) Text(note.title, style: noteTitle(face, size, look), strutStyle: StrutStyle.fromTextStyle(noteTitle(face, size, look), forceStrutHeight: true)),
       if (note.text.isNotEmpty) lines == null ? RichView(note.rich.rich, style: words) : Text(note.text.replaceAll(RegExp('[☐☑] '), ''), maxLines: lines, overflow: TextOverflow.ellipsis, style: words),
       if (lines == null) Cites('${note.title}\n${note.text}'),
       if (foot.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(foot, style: TextStyle(fontSize: 13, color: look.dark || note.colour > 0 ? look.ink.withValues(alpha: .78) : look.quiet))),

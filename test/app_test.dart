@@ -114,7 +114,7 @@ void main() {
         }
         await go('Settings');
         Finder row(String g) => find.byWidgetPredicate((w) => w is Line && w.title == g && w.icon != null);
-        for (final group in ['Appearance', 'Reading', 'Writing', 'Devices', 'Downloads', 'Security', 'About', 'JW Library']) {
+        for (final group in ['Appearance', 'Reading', 'Notes and writing', 'Devices', 'Downloads', 'Security', 'About', 'JW Library']) {
           final list = find.byType(ListView).hitTestable().first;
           await t.drag(list, const Offset(0, 3000), warnIfMissed: false);
           await settle(t);
@@ -235,7 +235,7 @@ void main() {
       // A tag is typed in its own label.
       await t.enterText(find.widgetWithText(TextField, 'Add a tag'), 'Talks,');
       await settle(t);
-      await t.tap(find.byTooltip('Done'));
+      await t.tap(find.byTooltip('Close'));
       await settle(t);
       expect(ark.study.notes.single.tags, ['Talks']);
       expect(find.byType(NoteForm), findsNothing);
@@ -243,7 +243,9 @@ void main() {
       await press(t, find.text('Made here'));
       await write(t, 'Better words');
       expect(ark.study.notes.single.text, 'Better words');
-      await t.tap(find.byTooltip('Delete note'));
+      await t.tap(find.byTooltip('More to do').hitTestable().last);
+      await settle(t);
+      await t.tap(find.text('Delete note').hitTestable());
       await settle(t);
       expect(ark.bin.single.record['title'], 'Made here');
       await t.tap(find.text('Undo'));
@@ -733,7 +735,7 @@ void main() {
       await write(t, 'About these words');
       final n = ark.study.notes.single;
       expect((n.mark, n.colour, n.text, n.place), (m.id, 4, 'About these words', 'Romans 1:2'));
-      await t.tap(find.byTooltip('Done'));
+      await t.tap(find.byTooltip('Close'));
       await settle(t);
 
       await touch();

@@ -167,3 +167,14 @@
    in the list. The phone's back button closes a floating box first.
 53. [~] 2026-12-30. Sticky notes pinned to a place in a study, new or there already. A tap
    on the pin brings the note up, and the note says where it's pinned.
+54. [~] 2026-12-30. A note written in is the same as the note read: letters, place, size,
+   references. The cursor lands where it was tapped (`test/still_test.dart`).
+55. [~] 2026-12-30. Phone: the keyboard moves the page with it, picture by picture; the top
+   bar folds away, buttons stand above the keys; the page goes up while lines are added.
+56. [~] 2026-12-30. Notes: Saved at the foot, rare things under three dots, X closes, whole
+   screen from the Notes page too. The small Bible sign is gone; tap an underlined
+   reference for "Open".
+57. [~] 2026-12-30. References under notes stay folded or open everywhere, as last left.
+58. [~] 2026-12-30. Settings regrouped: letters and size of notes, size of the boxes
+   (75 to 200 %), buttons above or below. The box of a quote shows its article, with the
+   quoted words marked.

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'boat.dart';
 import 'look.dart';
@@ -501,6 +502,194 @@ String holds(int notes, int marks) {
     if (notes > 0) '$notes ${notes == 1 ? 'note' : 'notes'}',
     if (marks > 0) '$marks ${marks == 1 ? 'highlight' : 'highlights'}',
   ].join(', ');
+}
+
+/// What's seldom needed, behind three dots.
+class More extends StatelessWidget {
+  const More(this.all, {super.key});
+  final List<(IconData, String, VoidCallback)> all;
+  @override
+  Widget build(BuildContext context) => Menu(
+        builder: (context, menu, _) => IconButton(tooltip: 'More to do', icon: const Icon(Icons.more_horiz_rounded), onPressed: () => menu.isOpen ? menu.close() : menu.open()),
+        menuChildren: [for (final (icon, name, act) in all) MenuItemButton(leadingIcon: Icon(icon, size: 21), onPressed: act, child: Text(name))],
+      );
+}
+
+/// A menu that the Back button closes, and only the menu.
+class Menu extends StatefulWidget {
+  const Menu({super.key, required this.builder, required this.menuChildren});
+  final MenuAnchorChildBuilder builder;
+  final List<Widget> menuChildren;
+  @override
+  State<Menu> createState() => _MenuState();
+}
+
+class _MenuState extends State<Menu> {
+  final _menu = MenuController();
+  LocalHistoryEntry? _back;
+  void _drop() {
+    final b = _back;
+    _back = null;
+    b?.remove();
+  }
+
+  @override
+  void dispose() {
+    // The route may be on its way out as well.
+    final b = _back;
+    _back = null;
+    if (b != null) WidgetsBinding.instance.addPostFrameCallback((_) => b.remove());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MenuAnchor(
+        controller: _menu,
+        onOpen: () => ModalRoute.of(context)?.addLocalHistoryEntry(_back = LocalHistoryEntry(
+              impliesAppBarDismissal: false,
+              onRemove: () {
+                if (_back == null) return;
+                _back = null;
+                _menu.close();
+              },
+            )),
+        onClose: _drop,
+        builder: widget.builder,
+        menuChildren: widget.menuChildren,
+      );
+}
+
+/// A page whose bar can fold away to the top: [fold] goes from 0 to 1, and
+/// what's under it gets the room. Whoever turns it keeps the words where they
+/// are (Passages).
+class Headed extends StatelessWidget {
+  const Headed({super.key, required this.fold, required this.bar, this.under, required this.body});
+  final ValueNotifier<double> fold;
+  final AppBar bar;
+
+  /// Goes with the bar.
+  final Widget? under;
+  final Widget body;
+  @override
+  Widget build(BuildContext context) {
+    final top = MediaQuery.paddingOf(context).top;
+    return Scaffold(
+      body: CustomMultiChildLayout(delegate: _HeadFirst(), children: [
+        LayoutId(id: 0, child: _Folding(
+          fold: fold,
+          top: top,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(height: bar.preferredSize.height + top, child: bar),
+            if (under != null) SafeArea(top: false, bottom: false, child: under!),
+          ]),
+        )),
+        LayoutId(id: 1, child: MediaQuery.removePadding(context: context, removeTop: true, child: SafeArea(top: false, child: body))),
+      ]),
+    );
+  }
+}
+
+/// The bar takes what it wants, the page the rest: nothing, if need be, when
+/// the keyboard of a phone on its side leaves less than the bar.
+class _HeadFirst extends MultiChildLayoutDelegate {
+
+  @override
+  void performLayout(Size size) {
+    final h = layoutChild(0, BoxConstraints(minWidth: size.width, maxWidth: size.width, maxHeight: size.height)).height;
+    positionChild(0, Offset.zero);
+    layoutChild(1, BoxConstraints.tight(Size(size.width, size.height - h)));
+    positionChild(1, Offset(0, h));
+  }
+
+  @override
+  bool shouldRelayout(_HeadFirst old) => false;
+}
+
+class _Folding extends SingleChildRenderObjectWidget {
+  const _Folding({required this.fold, required this.top, required super.child});
+  final ValueNotifier<double> fold;
+  final double top;
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderFolding(fold, top);
+  @override
+  void updateRenderObject(BuildContext context, _RenderFolding renderObject) => renderObject.set(fold, top);
+}
+
+class _RenderFolding extends RenderProxyBox {
+  _RenderFolding(this._fold, this._top);
+  ValueNotifier<double> _fold;
+
+  /// The clock's room, which stays.
+  double _top;
+  final _clip = LayerHandle<ClipRectLayer>(), _faded = LayerHandle<OpacityLayer>();
+
+  void set(ValueNotifier<double> fold, double top) {
+    if (fold != _fold) {
+      if (attached) {
+        _fold.removeListener(markNeedsLayout);
+        fold.addListener(markNeedsLayout);
+      }
+      _fold = fold;
+      markNeedsLayout();
+    }
+    if (top == _top) return;
+    _top = top;
+    markNeedsLayout();
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _fold.addListener(markNeedsLayout);
+  }
+
+  @override
+  void detach() {
+    _fold.removeListener(markNeedsLayout);
+    super.detach();
+  }
+
+  double get _up => child!.size.height - size.height;
+
+  @override
+  void performLayout() {
+    child!.layout(constraints.copyWith(minHeight: 0, maxHeight: double.infinity), parentUsesSize: true);
+    final all = child!.size.height;
+    size = constraints.constrain(Size(child!.size.width, all - (all - _top) * _fold.value));
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final f = _fold.value;
+    if (f == 0 && _up == 0) {
+      _clip.layer = null;
+      _faded.layer = null;
+      return context.paintChild(child!, offset);
+    }
+    if (f == 1) return;
+    _clip.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, (c, o) {
+      _faded.layer = c.pushOpacity(o.translate(0, -_up), ((1 - f * 1.5).clamp(0, 1) * 255).round(), (c, o) => c.paintChild(child!, o), oldLayer: _faded.layer);
+    }, oldLayer: _clip.layer);
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => true;
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) => transform.translateByDouble(0, -_up, 0, 1);
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => _fold.value < .5 && result.addWithPaintOffset(offset: Offset(0, -_up), position: position, hitTest: (r, p) => child!.hitTest(r, position: p));
+
+  @override
+  void visitChildrenForSemantics(RenderObjectVisitor visitor) => _fold.value < .5 ? visitor(child!) : null;
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    _faded.layer = null;
+    super.dispose();
+  }
 }
 
 /// The buttons at the top of a page, together on one slip. On a phone they

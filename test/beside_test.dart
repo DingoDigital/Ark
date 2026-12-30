@@ -110,7 +110,7 @@ void main() {
     expect(t.getRect(find.byType(SheetField)).bottom, lessThan(page.bottom + 5));
     // Done: one field again.
     await wheel(right, 500);
-    await t.tap(find.byTooltip('Done').hitTestable().first);
+    await t.tap(find.byTooltip('Close').hitTestable().first);
     await settle(t);
     await t.pumpAndSettle();
     expect(find.byType(NoteForm), findsNothing);
@@ -134,7 +134,7 @@ void main() {
     await settle(t);
     expect(find.byType(NoteForm), findsOneWidget);
     expect(t.getRect(find.bySemanticsLabel('Verse 1, write a note')).left, line.left);
-    await press(t, find.byTooltip('Done'));
+    await press(t, find.byTooltip('Close'));
     await settle(t);
     await press(t, find.byTooltip('Show the notes'));
     await settle(t);
@@ -174,7 +174,7 @@ void main() {
     await settle(t);
     t.widget<SheetField>(find.byType(SheetField).hitTestable()).sheet.control.replaceText(0, 0, 'New', const TextSelection.collapsed(offset: 3));
     await t.pump();
-    await press(t, find.text('Back to the text'));
+    await press(t, find.byTooltip('Close'));
     await settle(t, until: () => ark.study.notes.length == 4);
     final n = ark.study.notes.firstWhere((n) => n.text == 'New');
     expect((n.book, n.chapter, n.verse), (5, 6, 7));

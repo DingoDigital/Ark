@@ -42,7 +42,7 @@ class ChapterPage extends StatefulWidget {
 
 class _ChapterPageState extends State<ChapterPage> {
   late int _chapter = widget.start.chapter;
-  final _tab = GlobalKey();
+  final _tab = GlobalKey(), _fold = ValueNotifier(0.0);
   Timer? _reading;
 
   @override
@@ -112,8 +112,9 @@ class _ChapterPageState extends State<ChapterPage> {
     // Without the text, highlights are drawn to one scale in a chapter.
     final words = held.values.expand((v) => v.marks).fold(32, (n, m) => max(n, m.end + 1)), at = Place.verse(_book, _chapter);
     final empty = text == null && held.isEmpty && pages.isEmpty;
-    return Scaffold(
-      appBar: AppBar(title: Text(_name), actions: [Tops([
+    return Headed(
+      fold: _fold,
+      bar: AppBar(title: Text(_name), actions: [Tops([
         NotesButton(ark: ark),
         BibleButton(ark: ark),
         BookmarkButton(ark: ark, here: Put(at), verses: text == null ? 0 : text.keys.fold(0, max)),
@@ -124,19 +125,15 @@ class _ChapterPageState extends State<ChapterPage> {
         ],
         const SizedBox(width: 10),
       ])]),
-      body: SafeArea(
-        top: false,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (book.chapters > 1) _strip(used, () => SingleChildScrollView(
+      under: book.chapters < 2 ? null : _strip(used, () => SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
               child: Row(children: [
                 for (var c = 1; c <= book.chapters; c++) _ChapterTab(key: c == _chapter ? _tab : null, number: c, on: c == _chapter, used: used.contains(c), onTap: () => _to(c)),
               ]),
             )),
-          Expanded(
-            // The next chapter comes in from the side it's on.
-            child: AnimatedSwitcher(
+      // The next chapter comes in from the side it's on.
+      body: AnimatedSwitcher(
               duration: Duration(milliseconds: still(context) ? 0 : 230),
               reverseDuration: Duration(milliseconds: still(context) ? 0 : 90),
               switchInCurve: Curves.easeOutCubic,
@@ -148,6 +145,7 @@ class _ChapterPageState extends State<ChapterPage> {
               child: Passages(
               key: ValueKey(_chapter),
               ark: ark,
+              fold: _fold,
               canMark: bible?.marks ?? false,
               way: bible?.fromRight ?? false ? TextDirection.rtl : null,
               target: _chapter == widget.start.chapter ? widget.start.verse : null,
@@ -179,9 +177,6 @@ class _ChapterPageState extends State<ChapterPage> {
                   ),
               ],
             )),
-          ),
-        ]),
-      ),
     );
   }
 }

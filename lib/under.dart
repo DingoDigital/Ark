@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart' as q;
@@ -13,6 +14,7 @@ import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
 import 'reader/quote.dart';
+import 'reading.dart' show referred;
 import 'scripture.dart';
 import 'spell.dart';
 import 'writing.dart' show Sheet;
@@ -26,8 +28,8 @@ enum Under { scripture, spelling, grammar }
 typedef Found = ({int from, int to, Under kind, Object what});
 
 /// Draws lines under what's being written, without a hand in the words
-/// themselves: scriptures as they're recognised, spelling in red, grammar in
-/// blue. A tap on one says what can be done.
+/// themselves: spelling in red, grammar in blue. Scriptures have their colour
+/// from [citedSpan]. A tap on one of them says what can be done.
 class Underlined extends StatefulWidget {
   const Underlined({super.key, required this.ark, required this.sheet, required this.child});
   final Ark ark;
@@ -95,15 +97,6 @@ class _UnderlinedState extends State<Underlined> {
     if (me is! RenderBox || !me.attached) return;
     final here = me.globalToLocal(at);
     final lines = _linesOf(sheet, me);
-    if (widget.ark.bibleSigns && Go.maybeOf(context) != null) {
-      for (final l in lines) {
-        for (final f in _find(l.line.toPlainText())) {
-          if (f.kind != Under.scripture || l.rects(f).lastOrNull == null || (_signAt(l.rects(f).last) - here).distance > 12) continue;
-          _close();
-          return Go.of(context).open(f.what);
-        }
-      }
-    }
     for (final l in lines) {
       if (!(l.at & l.box.size).inflate(2).contains(here)) continue;
       final text = l.line.toPlainText();
@@ -187,15 +180,38 @@ class _UnderlinedState extends State<Underlined> {
             child: widget.child,
             builder: (context, child) {
               _turn++;
-              return CustomPaint(key: _box, foregroundPainter: _Lines(this, Look.of(context), _turn, widget.ark.bibleSigns && Go.maybeOf(context) != null), child: child);
+              return CustomPaint(key: _box, foregroundPainter: _Lines(this, Look.of(context), _turn), child: child);
             },
           ),
         ),
       );
 }
 
-/// Where the small Bible stands: at the top right of a scripture.
-Offset _signAt(Rect r) => Offset(r.right + 3, r.top + r.height * .12);
+/// A reference in what's being written looks just as it does when it's read
+/// (RichView), so nothing changes when the writing starts.
+InlineSpan citedSpan(BuildContext context, q.Node node, int offset, String text, TextStyle? style, GestureRecognizer? tap) {
+  final ark = Go.maybeOf(context)?.ark, line = node.parent;
+  // Ticked off, it's greyed and struck through, unless it has a look of its own.
+  if (line is q.Line && line.style.attributes['list']?.value == 'checked') {
+    final own = node.style.attributes;
+    style = (style ?? const TextStyle()).copyWith(color: own.containsKey('color') ? null : Look.of(context).quiet, decoration: own.containsKey('underline') ? null : TextDecoration.lineThrough);
+  }
+  final all = ark == null ? const <({int start, int end, Object to})>[] : ark.refs(line is q.Line ? line.toPlainText() : node.toPlainText());
+  if (all.isEmpty) return TextSpan(text: text, style: style, recognizer: tap);
+  final from = (line is q.Line ? node.offset : 0) + offset, look = Look.of(context), out = <InlineSpan>[];
+  final on = (style ?? const TextStyle()).merge(referred(look));
+  var at = 0;
+  for (final r in all) {
+    final a = (r.start - from).clamp(at, text.length), b = (r.end - from).clamp(at, text.length);
+    if (b <= a) continue;
+    if (a > at) out.add(TextSpan(text: text.substring(at, a), style: style, recognizer: tap));
+    out.add(TextSpan(text: text.substring(a, b), style: on, recognizer: tap));
+    at = b;
+  }
+  if (out.isEmpty) return TextSpan(text: text, style: style, recognizer: tap);
+  if (at < text.length) out.add(TextSpan(text: text.substring(at), style: style, recognizer: tap));
+  return TextSpan(children: out);
+}
 
 class _Under extends SingleChildLayoutDelegate {
   const _Under(this.at);
@@ -256,15 +272,14 @@ RenderParagraph? _first(RenderObject o) {
 }
 
 class _Lines extends CustomPainter {
-  _Lines(this.of, this.look, this.turn, this.signs);
+  _Lines(this.of, this.look, this.turn);
   final _UnderlinedState of;
   final Look look;
   final int turn;
-  final bool signs;
 
   // Where the lines go, until the words or their room change: the cursor
   // blinks twice a second, and nothing else is different then.
-  static final _drawn = Expando<(String, Size, int, bool, List<(Under, Rect, bool)>)>();
+  static final _drawn = Expando<(String, Size, int, bool, List<(Under, Rect)>)>();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -274,38 +289,23 @@ class _Lines extends CustomPainter {
     for (final l in _linesOf(sheet, paper)) {
       if (!seen.isEmpty && !seen.overlaps(l.at & l.box.size)) continue;
       final text = l.line.toPlainText(), cursor = s.isCollapsed && sheet.focus.hasFocus ? s.extentOffset - l.line.documentOffset : -1;
-      final found = of._find(text);
+      final found = of._find(text).where((f) => f.kind != Under.scripture).toList();
       if (found.isEmpty) continue;
       // The word that's being typed isn't wrong yet.
-      final open = found.where((f) => f.kind != Under.scripture && f.to == cursor).firstOrNull;
+      final open = found.where((f) => f.to == cursor).firstOrNull;
       var had = _drawn[l.box];
       if (had == null || had.$1 != text || had.$2 != l.box.size || had.$3 != turn || had.$4 != (open != null) || open != null) {
-        had = (text, l.box.size, turn, open != null, [for (final f in found) if (f != open) for (final (i, r) in l.rects(f).reversed.indexed) (f.kind, r.shift(-l.at), i == 0 && f.kind == Under.scripture)]);
+        had = (text, l.box.size, turn, open != null, [for (final f in found) if (f != open) for (final r in l.rects(f)) (f.kind, r.shift(-l.at))]);
         _drawn[l.box] = had;
       }
-      for (final (kind, r, last) in had.$5) {
+      for (final (kind, r) in had.$5) {
         _line(canvas, kind, r.shift(l.at));
-        if (last && signs) _sign(canvas, _signAt(r.shift(l.at)));
       }
     }
-  }
-
-  static final _book = <Color, TextPainter>{};
-  void _sign(Canvas canvas, Offset at) {
-    const i = Icons.menu_book_rounded;
-    final ink = look.dark ? look.card : Colors.white, p = _book[ink] ??= TextPainter(text: TextSpan(text: String.fromCharCode(i.codePoint), style: TextStyle(fontFamily: i.fontFamily, package: i.fontPackage, fontSize: 10, height: 1, color: ink)), textDirection: TextDirection.ltr)..layout();
-    canvas.drawCircle(at, 7.5, Paint()..color = look.accent);
-    p.paint(canvas, at - Offset(p.width / 2, p.height / 2));
   }
 
   void _line(Canvas canvas, Under kind, Rect r) {
     final y = r.bottom - r.height * .1;
-    if (kind == Under.scripture) {
-      canvas.drawLine(Offset(r.left, y), Offset(r.right, y), Paint()
-        ..color = look.accent
-        ..strokeWidth = 1.6);
-      return;
-    }
     final colour = kind == Under.spelling ? (look.dark ? const Color(0xFFFF8A80) : const Color(0xFFD32F2F)) : (look.dark ? const Color(0xFF82B1FF) : const Color(0xFF1E63D0));
     final wave = Path()..moveTo(r.left, y);
     for (var x = r.left, up = true; x < r.right; x += 3, up = !up) {
@@ -318,5 +318,5 @@ class _Lines extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Lines old) => old.turn != turn || old.look != look || old.signs != signs;
+  bool shouldRepaint(_Lines old) => old.turn != turn || old.look != look;
 }

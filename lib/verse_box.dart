@@ -4,6 +4,7 @@ import 'dart:ui' show BoxHeightStyle;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'ark.dart';
@@ -142,7 +143,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final c = widget.cite, faint = Color.lerp(look.quiet.withValues(alpha: .5), look.ink.withValues(alpha: .8), t);
     return [
       for (final (i, v) in text.entries.indexed) ...[
-        if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t))),
+        if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68 * widget.ark.boxScale, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t))),
         TextSpan(text: '${v.value}${i == text.length - 1 ? '' : v.value.contains('\n') || v.key == 0 ? '\n' : ' '}', style: TextStyle(color: c.has(v.key) ? look.ink : faint, fontStyle: v.key == 0 ? FontStyle.italic : null)),
       ],
     ];
@@ -199,7 +200,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), ark = widget.ark, c = widget.cite, bible = ark.boxBible, text = bible?.chapter(c.book, c.chapter);
-    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95, height: 1.5, color: look.ink, letterSpacing: 0), scale = MediaQuery.textScalerOf(context);
+    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95 * ark.boxScale, height: 1.5, color: look.ink, letterSpacing: 0), scale = MediaQuery.textScalerOf(context);
     final empty = text != null && text.isEmpty;
     if (text != null && !empty) _measure(text, style, scale, look);
     return BoxFrame(
@@ -254,6 +255,45 @@ class _Behind extends CustomPainter {
 
   @override
   bool shouldRepaint(_Behind old) => old.lines != lines || old.colour != colour;
+}
+
+/// The same colour behind some letters of the text in [child], line by line.
+class _Marked extends SingleChildRenderObjectWidget {
+  const _Marked({required this.on, required this.colour, required super.child});
+  final (int, int)? on;
+  final Color colour;
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderMarker(on, colour);
+  @override
+  void updateRenderObject(BuildContext context, _RenderMarker renderObject) => renderObject.set(on, colour);
+}
+
+class _RenderMarker extends RenderProxyBox {
+  _RenderMarker(this._on, this._colour);
+  (int, int)? _on;
+  Color _colour;
+  void set((int, int)? on, Color colour) {
+    if (on == _on && colour == _colour) return;
+    _on = on;
+    _colour = colour;
+    markNeedsPaint();
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    RenderParagraph? text;
+    void look(RenderObject o) => o is RenderParagraph ? text ??= o : o.visitChildren(look);
+    if (child case final c?) look(c);
+    if ((_on, text) case ((final a, final z), final RenderParagraph p)) {
+      final by = MatrixUtils.getAsTranslation(p.getTransformTo(this)) ?? Offset.zero, lines = <Rect>[];
+      for (final b in p.getBoxesForSelection(TextSelection(baseOffset: a, extentOffset: z), boxHeightStyle: BoxHeightStyle.max)) {
+        final r = b.toRect().shift(offset + by);
+        lines.isNotEmpty && (lines.last.center.dy - r.center.dy).abs() < 3 ? lines.last = lines.last.expandToInclude(r) : lines.add(r);
+      }
+      _Behind(lines, _colour).paint(context.canvas, size);
+    }
+    super.paint(context, offset);
+  }
 }
 
 /// The floating window itself: its name on top, where it's dragged by.
@@ -331,7 +371,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    if (widget.cite.words.isEmpty) _get();
+    _get();
   }
 
   @override
@@ -358,13 +398,36 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
       final q = await widget.ark.shelf.find(widget.cite);
       if (mounted) setState(() => _got = q);
     } on ShelfError catch (e) {
+      // What the reference brought along still says it.
+      if (widget.cite.words.isNotEmpty) return;
       if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org has no file of ${publicationName(widget.cite.publication)} that Ark can read. Its website may have it.' : e.message);
     } catch (_) {
-      if (mounted) setState(() => _wrong = 'That couldn\'t be opened.');
+      if (mounted && widget.cite.words.isEmpty) setState(() => _wrong = 'That couldn\'t be opened.');
     }
   }
 
   double? _height;
+
+  /// Which letters of each cited block are meant: all of them, or only those
+  /// the reference brought along.
+  Map<Block, (int, int)> _meant(List<Block> blocks) {
+    String plain(String s) => s.replaceAll(RegExp('[\u00a0\u2009\u202f\\s]'), ' ');
+    final said = [for (final l in widget.cite.words.split('\n')) if (l.trim().length > 3) plain(l.trim())], out = Map<Block, (int, int)>.identity();
+    for (final b in blocks) {
+      final text = plain(b.text);
+      for (final s in said) {
+        final at = text.indexOf(s);
+        if (at >= 0) {
+          final had = out[b];
+          out[b] = had == null ? (at, at + s.length) : (min(had.$1, at), max(had.$2, at + s.length));
+        } else if (text.trim().length > 3 && s.contains(text.trim())) {
+          out[b] = (0, text.length);
+        }
+      }
+    }
+    if (out.isEmpty) out.addAll({for (final b in blocks) b: (0, b.text.length)});
+    return out;
+  }
 
   /// All of the article, opened at what's referred to. That keeps a colour
   /// behind it; the rest is greyed until it's scrolled to.
@@ -372,6 +435,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
     final cited = Set<Block>.identity()..addAll(q.blocks), all = [for (final b in q.article.blocks) if (cited.contains(b) || b.kind != BlockKind.picture && b.kind != BlockKind.answer) if (b.text.trim().isNotEmpty) b];
     final from = all.indexWhere(cited.contains), to = all.lastIndexWhere(cited.contains), some = from >= 0 && (from > 0 || to < all.length - 1);
     if (from < 0) return const SizedBox.shrink();
+    final meant = _meant([for (final b in all) if (cited.contains(b)) b]);
     final before = all.sublist(0, from), here = all.sublist(from, to + 1), after = all.sublist(to + 1);
     // Just high enough for it and a line on each side.
     if (_height == null) {
@@ -403,11 +467,12 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
             SliverList.builder(itemCount: before.length, itemBuilder: (_, i) => rest(before, before.length - 1 - i)),
             SliverToBoxAdapter(
               key: _cited,
-              child: Container(
-                margin: const EdgeInsets.symmetric(horizontal: 8),
-                padding: const EdgeInsets.fromLTRB(BoxFrame.side - 8, 9, BoxFrame.side - 8, 0),
-                decoration: some ? BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(14)) : null,
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in here) words(context, b)]),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: BoxFrame.side),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  for (final b in here)
+                    if (some || meant.values.any((m) => m.$1 > 0) || meant.length < here.length) _Marked(on: meant[b], colour: look.some, child: words(context, b)) else words(context, b),
+                ]),
               ),
             ),
             if (after.isNotEmpty) SliverPadding(padding: const EdgeInsets.only(top: 9), sliver: SliverList.builder(itemCount: after.length, itemBuilder: (_, i) => rest(after, i))),
@@ -421,7 +486,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), ark = widget.ark, c = widget.cite, q = _got, doc = q == null ? c.document : q.loose ? null : q.document;
-    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95, height: 1.5, color: look.ink, letterSpacing: 0);
+    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95 * ark.boxScale, height: 1.5, color: look.ink, letterSpacing: 0);
     final own = isOwnPlace(c.publication), named = q == null ? publicationName(c.publication) : [if (publicationName(c.publication).startsWith('Publication "')) q.publication else publicationName(c.publication), if (q.title.isNotEmpty) q.title].join(', ');
     Widget words(BuildContext context, Block b) {
       final all = ark.refs(b.text);
@@ -430,7 +495,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
         child: MarkedText(
           registrar: SelectionContainer.maybeOf(context),
           block: linked(b, [for (final (i, r) in all.indexed) (start: r.start, end: r.end, link: 'ref-$i')]),
-          style: switch (b.kind) { BlockKind.heading || BlockKind.subheading => style.copyWith(fontWeight: FontWeight.w700), BlockKind.small || BlockKind.caption => style.copyWith(fontSize: ark.letters * .82, color: look.quiet), _ => style },
+          style: switch (b.kind) { BlockKind.heading || BlockKind.subheading => style.copyWith(fontWeight: FontWeight.w700), BlockKind.small || BlockKind.caption => style.copyWith(fontSize: ark.letters * .82 * ark.boxScale, color: look.quiet), _ => style },
           onLink: (l) {
             if (l.startsWith('ref-')) return Go.of(context).open(all[int.parse(l.substring(4))].to);
             if (q?.article.refs[l] case final PubCite r) return Go.of(context).quote(r);

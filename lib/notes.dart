@@ -86,7 +86,19 @@ class NotesPageState extends State<NotesPage> {
     if (page?.sticky ?? false) return go.Go.of(context).sticky(page);
     final it = (kind: isNote ? 'note' : 'page', id: note?.id ?? page?.id ?? Ark.newId(), note: note, page: page);
     if (_wide) return setState(() => _open = it);
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => isNote ? NotePage(ark: ark, id: it.id, note: note) : PageEditor(ark: ark, page: page, folder: _folder ?? '')));
+    final to = go.Go.of(context);
+    isNote ? (note == null ? to.newNote() : to.note(note)) : to.page(page, folder: _folder ?? '');
+  }
+
+  /// What's open beside the list, with the window to itself. Back from there,
+  /// it's beside the list again as it is by then.
+  Future<void> _whole(String id, Widget page, {required bool isNote}) async {
+    final to = go.Go.of(context).whole;
+    if (to == null) return;
+    setState(() => _open = null);
+    await to(page);
+    final note = isNote ? ark.study.notes.where((n) => n.id == id).firstOrNull : null, leaf = isNote ? null : ark.study.page(id);
+    if (mounted && _open == null && (note != null || leaf != null)) setState(() => _open = (kind: isNote ? 'note' : 'page', id: id, note: note, page: leaf));
   }
 
   bool _wide = false, _side = false;
@@ -108,8 +120,8 @@ class NotesPageState extends State<NotesPage> {
                 child: o == null
                     ? const Scaffold(body: Empty('Pick a note or study, or start a new one.', icon: Icons.edit_note_rounded))
                     : o.kind == 'note'
-                        ? NotePage(key: ValueKey(o.id), ark: ark, id: o.id, note: o.note, onDone: () => setState(() => _open = null))
-                        : PageEditor(key: ValueKey(o.id), ark: ark, page: o.page, folder: _folder ?? '', onDone: () => setState(() => _open = null)),
+                        ? NotePage(key: ValueKey(o.id), ark: ark, id: o.id, note: o.note, onDone: () => setState(() => _open = null), onWhole: (page) => _whole(o.id, page, isNote: true))
+                        : PageEditor(key: ValueKey(o.id), ark: ark, page: o.page, id: o.id, folder: _folder ?? '', onDone: () => setState(() => _open = null), onWhole: (now, id, cursor) => _whole(id, PageEditor(ark: ark, page: now, id: id, folder: _folder ?? '', cursor: cursor), isNote: false)),
               ),
             ]);
           },
@@ -268,7 +280,7 @@ class NotesPageState extends State<NotesPage> {
         ]),
           Padding(
             padding: const EdgeInsets.only(right: 14),
-            child: large || folder != null || _side || MediaQuery.sizeOf(context).width < 360
+            child: large || folder != null || _wide || MediaQuery.sizeOf(context).width < 360
                 ? IconButton.filled(tooltip: 'New study', icon: const Icon(Icons.history_edu_rounded), color: Theme.of(context).colorScheme.onPrimary, onPressed: () => open(isNote: false))
                 : FilledButton.icon(onPressed: () => open(isNote: false), icon: const Icon(Icons.history_edu_rounded, size: 19), label: const Text('New study')),
           ),
@@ -332,7 +344,7 @@ class NotesPageState extends State<NotesPage> {
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (first) Padding(padding: EdgeInsets.fromLTRB(22, i == 0 ? 2 : 16, 20, 7), child: Semantics(header: true, child: Text(day, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink)))),
               switch (item) {
-                final Note n => _card(look, n.place, n.colour, () => open(note: n), NoteText(note: n, lines: 2, size: 16, from: false), on: _wide && _open?.id == n.id, top: top, low: low),
+                final Note n => _card(look, n.place, n.colour, () => open(note: n), NoteText(note: n, lines: 2, size: 16, face: ark.noteFace, from: false), on: _wide && _open?.id == n.id, top: top, low: low),
                 final Leaf p when p.sticky => _card(look, p.section.isEmpty || folder != null ? 'Sticky note' : folderName(p.section), 0, () => open(page: p, isNote: false), StickyText(ark: ark, page: p), icon: Icons.push_pin_outlined, back: Color.alphaBlend(look.paper(p.colour), look.card)),
                 final Leaf p => _card(look, study.above(p) != null ? 'In ${study.above(p)!.name}' : p.section.isEmpty || folder != null ? 'Study' : folderName(p.section), null, () => open(page: p, isNote: false), PageText(p, holds: study.within(p.id).length), icon: Icons.history_edu_rounded, on: _wide && _open?.id == p.id, top: top, low: low),
                 _ => const SizedBox.shrink(),
@@ -531,13 +543,19 @@ class PageText extends StatelessWidget {
   }
 }
 
-/// One JW Library note on its own page or pane.
+/// One JW Library note on its own page or pane. Its place is on top, the words
+/// under it, and whether they're kept at the foot, where they're written.
 class NotePage extends StatefulWidget {
-  const NotePage({super.key, required this.ark, required this.id, this.note, this.onDone, this.put, this.quote = '', this.cursor});
+  const NotePage({super.key, required this.ark, required this.id, this.note, this.onDone, this.put, this.quote = '', this.cursor, this.onWhole});
   final Ark ark;
   final String id;
   final Note? note;
+
+  /// Beside a list: closes it there.
   final VoidCallback? onDone;
+
+  /// And gives it the window to itself.
+  final ValueChanged<Widget>? onWhole;
 
   /// Come from between the verses, to go on writing with more room: where a
   /// new one goes, the words it's about, and where the cursor was.
@@ -550,41 +568,63 @@ class NotePage extends StatefulWidget {
 
 class _NotePageState extends State<NotePage> {
   late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0;
-  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null && widget.cursor == null, put: widget.put);
+  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null && widget.cursor == null, put: widget.note == null ? widget.put : null);
+  final _form = GlobalKey<NoteFormState>();
+  NoteFormState? get _it => _form.currentState;
+  void _close() => widget.onDone == null ? Navigator.of(context).maybePop() : widget.onDone!();
 
   @override
   Widget build(BuildContext context) {
-    final n = widget.note, at = n?.at, onDone = widget.onDone, ark = widget.ark, back = Look.of(context).wash(_colour), large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final n = widget.note, pane = widget.onDone != null, ark = widget.ark, back = Look.of(context).wash(_colour);
     // A phone on its side: one row for everything, the rest is for the words.
-    final low = onDone == null && MediaQuery.sizeOf(context).height < 480, below = ark.toolsBelow && !low;
-    final tools = Tools(sheet: _sheet, inside: true, most: ark.sheet);
+    final low = !pane && MediaQuery.sizeOf(context).height < 480, below = toolsUnder(context, ark) && !low;
+    _sheet.under = below ? Tools.height : low ? 0 : 40;
+    final tools = Tools(sheet: _sheet, inside: true, most: ark.sheet, ark: below || low ? ark : null), more = More([
+      (Icons.drive_file_move_outlined, 'Move to another place', () => _it?.move()),
+      (Icons.history_rounded, 'Earlier versions', () => _it?.versions()),
+      (Icons.delete_outline_rounded, 'Delete note', () => _it?.delete()),
+    ]);
+    final turn = ValueListenableBuilder(valueListenable: _sheet.reading, builder: (context, reading, _) => ReadOrWrite(reading: reading, onChanged: (r) => _it?.read(r)));
+    // Tapped, it says what can be done with the place.
+    final place = ValueListenableBuilder(
+      valueListenable: _sheet.where,
+      builder: (context, where, _) => Menu(
+        builder: (context, menu, _) => Tooltip(message: 'Where it belongs', child: Pill(where, icon: Icons.place_outlined, onTap: () => _it?.placed ?? n?.at != null ? (menu.isOpen ? menu.close() : menu.open()) : _it?.move())),
+        menuChildren: [
+          MenuItemButton(leadingIcon: const Icon(Icons.open_in_browser_rounded), onPressed: () => _it?.openPlace(), child: const Text('Open this place')),
+          MenuItemButton(leadingIcon: const Icon(Icons.drive_file_move_outlined), onPressed: () => _it?.move(), child: const Text('Move the note elsewhere')),
+        ],
+      ),
+    );
     final page = Scaffold(
       backgroundColor: back,
-      appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: onDone == null, title: Text(widget.cursor == null ? 'Note' : n?.where ?? putName(widget.put ?? const Put(null)), maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
-        if (widget.cursor != null) MediaQuery.sizeOf(context).width < 480 ? IconButton(tooltip: 'Back to the text', icon: const Icon(Icons.close_fullscreen_rounded), onPressed: () => Navigator.of(context).maybePop()) : TextButton.icon(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close_fullscreen_rounded, size: 19), label: Text(large ? 'Back' : 'Back to the text'))
-        else if (n?.chapter != null) TextButton.icon(onPressed: () => go.Go.of(context).verse(n!.book!, n.chapter!, n.verse), icon: const Icon(Icons.menu_book_rounded, size: 19), label: Text(large ? 'Bible' : 'Open in the Bible')),
-        if (widget.cursor == null && n?.book == null && at?.document != null) TextButton.icon(onPressed: () => go.Go.of(context).document(at!.publication, at.document!, paragraph: n!.paragraph), icon: const Icon(Icons.auto_stories_rounded, size: 19), label: Text(large ? 'Article' : 'Open the article')),
-        const SizedBox(width: 10),
+      appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: !pane && widget.cursor == null, titleSpacing: pane || widget.cursor != null ? 16 : 0, title: Align(alignment: Alignment.centerLeft, child: place), actions: [
+        turn,
+        Tops([
+          if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: () => _it?.whole()),
+          more,
+          if (pane || widget.cursor != null) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close),
+        ]),
       ]),
       body: SafeArea(
         top: low,
         child: Column(children: [
-          if (low) Row(children: [IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).maybePop()), Expanded(child: tools), IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: () => Navigator.of(context).maybePop()), const SizedBox(width: 6)]),
+          if (low) Row(children: [const SizedBox(width: 6), Expanded(child: tools), turn, more, IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close), const SizedBox(width: 6)]),
           Expanded(
-            child: CustomScrollView(slivers: [
+            child: LayoutBuilder(builder: (context, box) => CustomScrollView(slivers: [
               if (!below && !low) RibbonTop(sheet: _sheet, child: tools),
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+                padding: EdgeInsets.fromLTRB(12, 8, 12, roomBelow(box.maxHeight)),
                 sliver: SliverToBoxAdapter(child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: ark.sheet),
-                  child: NoteForm(ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? widget.put ?? const Put(null) : null, quote: widget.quote, cursor: widget.cursor, low: low, big: true, onDone: onDone ?? () => Navigator.of(context).pop()),
+                  child: NoteForm(key: _form, ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? widget.put ?? const Put(null) : null, quote: widget.quote, cursor: widget.cursor, low: low, big: true, onDone: widget.onDone ?? () => Navigator.of(context).pop(), onWhole: (now, put, cursor) => widget.onWhole?.call(NotePage(ark: ark, id: widget.id, note: now, put: put, quote: widget.quote, cursor: _sheet.reading.value ? null : cursor))),
                 ),
               )),
               ),
-            ]),
+            ])),
           ),
-          if (below) tools,
+          if (below) ToolsBelow(sheet: _sheet, child: tools) else if (!low) Foot(sheet: _sheet, ark: ark),
         ]),
       ),
     );

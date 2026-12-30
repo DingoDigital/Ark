@@ -312,7 +312,8 @@ class _RenderNotes extends RenderBox with ContainerRenderObjectMixin<RenderBox, 
       free = max(free, top + c.size.height);
       c = d.nextSibling;
     }
-    end = free == 0 ? 0 : free + RenderBeside.under;
+    // While one is written there's room after the last, so its lines can go up.
+    end = free == 0 ? 0 : free + (_apart && !_joining ? max(RenderBeside.under, _view * .45) : RenderBeside.under);
     size = constraints.constrain(Size(places.maxWidth, _apart ? _view : end));
     final all = max(0.0, max(end, places.text) - _view);
     _offset.applyViewportDimension(_view);

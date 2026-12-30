@@ -93,6 +93,17 @@ How each area works and why. Read the section before changing it.
 - "The whole screen" is `Go.whole`: a `NotePage` in the same tab without Ark's bar.
   Under 480 high everything about the note goes below its words.
 
+## Writing a note without anything moving
+- The editor and the reader share size, weight (400), strut, `referred()` for references and
+  the look of a ticked line (`citedSpan` in `lib/under.dart`). Change one, change both:
+  `test/still_test.dart` measures every word before and after the tap.
+- The tap is kept relative to the note, not the screen: the page may still shift.
+- Keyboard: `SheetField.didChangeMetrics` corrects the scroll in the same picture as the
+  keyboard's step. Don't animate it: that's what made the cursor drift.
+- `Headed` folds the page's bar away while a phone's keyboard is up; Passages scrolls by the
+  same amount. `toolsUnder`: buttons below on phones unless chosen.
+- `Menu` instead of MenuAnchor: Back closes the menu and not the page.
+
 ## Spelling and grammar (`lib/spell.dart`, `lib/under.dart`)
 - `words/english.gz` is made by `tool/words.py` from SCOWL (licence beside it).
 - Learned words are in `words.json` on the device, only from the English Bible and
@@ -118,8 +129,10 @@ How each area works and why. Read the section before changing it.
   behind it; what's around is grey until it's scrolled. Words can be selected.
 - A reference tapped in a box opens one on top, a step lower (`BoxPlace.on`); from
   the page it takes the place of them all. Back and Esc close the one in front.
-- `Cites` (`lib/reading.dart`): the list under a note, folded when over 12. The small
-  Bible while writing is drawn by `lib/under.dart`.
+- `Cites` (`lib/reading.dart`): the list under a note; open or folded as last left
+  anywhere (`Ark.citesOpen`), folded when long until then.
+- What was meant is marked by `_Marked`: whole paragraphs, or only the words the
+  reference brought along. `Ark.boxScale` (0.75 to 2) sizes box and letters.
 
 ## The look (`lib/parts.dart`, `lib/look.dart`)
 - After Apple's Notes, with its own flavour: `Group` (rows in one card, a hair

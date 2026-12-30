@@ -132,6 +132,66 @@ void main() {
       }
 
       await part('home', () => shot(t, '$name-01-home'));
+      // Writing with the keyboard up, in the text and on the note's own page;
+      // the settings that go with it, and a large box.
+      await part('typing', () async {
+        await t.runAsync(() => ark.saveNote('typed', title: 'What this verse says to me', text: 'It starts with how I think. Compare Rom 12:2.\nThen what I do about it.', colour: 3, put: const Put(Place.verse(45, 12), block: [2, 9])));
+        final where = Go.of(t.element(find.byType(Scaffold).last)), note = find.textContaining('Then what I do', findRichText: true);
+        where.verse(45, 12, 9);
+        await settle(t);
+        await Scrollable.ensureVisible(t.element(note.first), alignment: .7);
+        await shot(t, '$name-80-read');
+        await t.tapAt(t.getRect(note.first).centerLeft + const Offset(90, 0));
+        await settle(t);
+        await shot(t, '$name-81-tapped');
+        if (!wide) t.view.viewInsets = FakeViewPadding(bottom: (size.height < 500 ? 200 : 310) * t.view.devicePixelRatio);
+        await shot(t, '$name-82-keyboard');
+        final q = t.widget<SheetField>(find.byType(SheetField)).sheet.control;
+        for (var i = 0; i < 12; i++) {
+          final end = q.document.length - 1;
+          q.replaceText(end, 0, '\nLine ${i + 1} of what I add', TextSelection.collapsed(offset: end + '\nLine ${i + 1} of what I add'.length));
+          await t.pumpAndSettle();
+        }
+        await shot(t, '$name-83-lines');
+        t.view.viewInsets = FakeViewPadding.zero;
+        await settle(t);
+        await t.tap(find.byTooltip('Close').hitTestable().first);
+        await settle(t);
+        await go('Notes');
+        await tab('What this verse says to me');
+        await shot(t, '$name-84-page');
+        if (find.byTooltip('Write').hitTestable().evaluate().isNotEmpty) await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+        if (!wide) t.view.viewInsets = FakeViewPadding(bottom: (size.height < 500 ? 200 : 310) * t.view.devicePixelRatio);
+        await shot(t, '$name-85-page-writing');
+        t.view.viewInsets = FakeViewPadding.zero;
+        await settle(t);
+        await t.tap(find.byTooltip('More to do').hitTestable().first);
+        await shot(t, '$name-86-menu');
+        await back();
+        if (!wide) await back();
+        if (wide) {
+          await tab('What this verse says to me');
+          await t.tap(find.byTooltip('The whole screen').hitTestable());
+          await shot(t, '$name-87-whole');
+          await back();
+        }
+        await tab('A made-up talk');
+        await shot(t, '$name-88-study');
+      });
+      await part('sets', () async {
+        await go('Settings');
+        await shot(t, '$name-90-settings');
+        for (final (i, s) in const ['Reading', 'Notes and writing'].indexed) {
+          await tab(s);
+          await shot(t, '$name-9${i + 1}-$s');
+          if (!wide) await back();
+        }
+        await t.runAsync(() => ark.choose('box scale', 1.6));
+        final where = Go.of(t.element(find.byType(Scaffold).last));
+        where.open(ark.refs('Gen 1:5, 6').single.to);
+        await shot(t, '$name-93-large-box');
+      });
       // Long notes and many of them, beside the text, hidden, and one written on
       // the whole window with mistakes in it.
       await part('beside', () async {

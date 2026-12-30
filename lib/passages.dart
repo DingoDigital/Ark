@@ -74,9 +74,13 @@ class NotesButton extends StatelessWidget {
 /// a note on it, a verse's number writes one at once, and tapping a note
 /// changes it in place: not a letter moves.
 class Passages extends StatefulWidget {
-  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.refs = const {}, this.onPage, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way});
+  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.refs = const {}, this.onPage, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way, this.fold});
   final Ark ark;
   final List<Passage> all;
+
+  /// How far the page's own bar is folded away: on a phone it makes room while
+  /// a note is written ([Headed]).
+  final ValueNotifier<double>? fold;
   final int? target;
   final Map<String, String> asides;
 
@@ -98,7 +102,7 @@ class Passages extends StatefulWidget {
   State<Passages> createState() => _PassagesState();
 }
 
-class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin {
+class _PassagesState extends State<Passages> with TickerProviderStateMixin, WidgetsBindingObserver {
   final _target = GlobalKey();
   ({int at, String id, Note? note, Put? put, String quote, Offset? tapped, Sheet sheet, GlobalKey key})? _open;
 
@@ -113,14 +117,60 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _scroll.addListener(_makeRoom);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final c = _target.currentContext;
       if (c != null) Scrollable.ensureVisible(c, alignment: .12);
     });
   }
 
+  // With the keyboard up a phone has little left. The bar at the top of the
+  // page folds away then, and the page scrolls by just as much, so not a word
+  // moves: there are only more of them.
+  late final _folding = AnimationController(vsync: this)..addListener(_folded);
+  double _head = 0;
+  bool _away = false;
+
+  @override
+  void didChangeMetrics() {
+    _makeRoom();
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _makeRoom() : null);
+  }
+
+  void _makeRoom() {
+    final fold = widget.fold;
+    if (fold == null || !mounted || !_scroll.hasClients) return;
+    final view = View.of(context), want = _open != null && view.viewInsets.bottom > 0 && view.physicalSize.shortestSide / view.devicePixelRatio < 600;
+    if (want == _away) return;
+    if (want) {
+      if (_folding.isAnimating) return;
+      _head = (_topOf(_frame) ?? 0) - view.padding.top / view.devicePixelRatio;
+      // Near the start of the page there's nothing to scroll back by yet.
+      if (_head <= 0 || _scroll.offset < _head || _apart && _side.hasClients && _side.offset < _head) return;
+    }
+    _away = want;
+    _folding.animateTo(want ? 1 : 0, duration: takes(context, 200), curve: Curves.easeOutCubic);
+  }
+
+  void _folded() {
+    final fold = widget.fold!, by = (_folding.value - fold.value) * _head;
+    if (by == 0) return;
+    fold.value = _folding.value;
+    for (final c in [_scroll, if (_apart) _side]) {
+      if (!c.hasClients) continue;
+      final p = c.position;
+      if (p.isScrollingNotifier.value) p.jumpTo(p.pixels);
+      p.correctPixels(max(0, p.pixels - by));
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    final fold = widget.fold;
+    if (fold != null && fold.value > 0) WidgetsBinding.instance.addPostFrameCallback((_) => fold.value = 0);
+    _folding.dispose();
     _toForm?.cancel();
     _back.dispose();
     _side.dispose();
@@ -360,7 +410,7 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
   Passage _now(int i, Passage p) => i < widget.all.length && widget.all[i].id == p.id ? widget.all[i] : p;
 
   double? _topOf(GlobalKey? k) => switch (k?.currentContext?.findRenderObject()) { final RenderBox b when b.attached => b.localToGlobal(Offset.zero).dy, _ => null };
-  bool get _above => !widget.ark.toolsBelow;
+  bool get _above => !toolsUnder(context, widget.ark);
 
   Timer? _toForm;
   void _write(Passage p, [Note? n, Put? put, String? quote]) {
@@ -373,7 +423,9 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
       final more = _above ? Tools.height : 0.0;
       _roomBeside && widget.ark.notesShown ? _part(more) : _scroll.position.correctPixels(_scroll.offset + more);
     }
-    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: n == null ? null : _tap, sheet: NoteForm.sheetFor(n, put: put ?? p.put), key: key));
+    // Where in the note it was tapped, wherever the note comes to stand.
+    final box = slot.currentContext?.findRenderObject(), tap = n == null || _tap == null || box is! RenderBox || !box.attached ? null : box.globalToLocal(_tap!);
+    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: tap, sheet: NoteForm.sheetFor(n, put: put ?? p.put), key: key));
     _tap = null;
     // Another note further up may just have closed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -392,7 +444,8 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
     if (n != null) return;
     _toForm = Timer(const Duration(milliseconds: 260), () {
       final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _frame.currentContext?.findRenderObject() as RenderBox?;
-      if (c == null || b == null || area == null || !_scroll.hasClients) return;
+      // With a keyboard the page already goes along with the cursor.
+      if (c == null || b == null || area == null || !_scroll.hasClients || View.of(c).viewInsets.bottom > 0) return;
       final bar = _apart ? Tools.height : 0.0, top = area.globalToLocal(b.localToGlobal(Offset.zero)).dy - (_above ? bar : 0), over = top + b.size.height + 12 - area.size.height + bar;
       if (over <= 0 && top >= 0) return;
       _by(over > 0 && over < top - 64 ? over : top - 64, glide: !still(context));
@@ -417,6 +470,11 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
   void _done() {
     if (_open == null) return;
     final less = _above ? Tools.height : 0.0;
+    // The two sides glide back by themselves: the bar is there at once.
+    if (_apart && (_away || _folding.isAnimating)) {
+      _away = false;
+      _folding.value = 0;
+    }
     if (_apart && _side.hasClients && _scroll.hasClients) {
       // A long note folds up again: its beginning comes onto the screen.
       final area = _topOf(_frame), top = _topOf(_slots[_open!.id]), off = area == null || top == null ? 0.0 : min(0.0, top - area - 8);
@@ -426,8 +484,23 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
     } else {
       _apart = false;
     }
-    if (_scroll.hasClients && !_apart) _scroll.position.correctPixels(max(0, _scroll.offset - less));
+    if (_scroll.hasClients && !_apart) {
+      _scroll.position.correctPixels(max(0, _scroll.offset - less));
+      _settling = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _settle());
+    }
     setState(() => _open = null);
+    _makeRoom();
+  }
+
+  /// The room there was for writing at the end goes once it's out of sight.
+  bool _settling = false;
+  double _more = 0;
+  Future<void> _settle() async {
+    if (!mounted || !_scroll.hasClients) return;
+    final most = max(0.0, _scroll.position.maxScrollExtent - _more);
+    if (_open == null && _scroll.offset > most) await _scroll.animateTo(most, duration: takes(context, 240) + const Duration(milliseconds: 1), curve: Curves.easeOutCubic);
+    if (mounted) setState(() => _settling = false);
   }
 
   /// The buttons, where they stand over the notes beside the text.
@@ -445,7 +518,9 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
         _roomBeside = box.maxWidth >= 720 && widget.ark.notesBeside;
         final beside = _roomBeside && shown && any, open = _open;
         _gutter = _room;
-        Widget page(double view) => SingleChildScrollView(
+        Widget page(double view) {
+          _more = !beside && (open != null || _settling) ? roomBelow(view) : 0;
+          return SingleChildScrollView(
           controller: _scroll,
           child: Builder(builder: (context) {
             final here = SelectionContainer.maybeOf(context);
@@ -456,7 +531,7 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: beside ? 1320 : 860),
                   child: Padding(
-                    padding: beside ? const EdgeInsets.fromLTRB(6, 0, 24, 0) : const EdgeInsets.fromLTRB(6, 4, 16, 40),
+                    padding: beside ? const EdgeInsets.fromLTRB(6, 0, 24, 0) : EdgeInsets.fromLTRB(6, 4, 16, 40 + _more),
                     child: beside
                         ? _beside(here, view)
                         : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -470,7 +545,10 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
             );
           }),
         );
-        final k = _picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet)), over = beside && _apart && !_joining;
+        }
+
+        open?.sheet.under = _above ? 0 : Tools.height;
+        final k = _picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet, ark: _above ? null : widget.ark, onClose: _done)), over = beside && _apart && !_joining;
         _tools = over ? tools : null;
         return Column(children: [
           if (_above && !over) ?tools,
@@ -580,7 +658,7 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
     Widget slot(String id, Widget child) => RepaintBoundary(key: _slots[id] ??= GlobalKey(), child: Padding(padding: const EdgeInsets.only(bottom: 8), child: child));
     Widget? form;
     if (open != null) {
-      form = _keep('form', [open, look, ark.letters, ark.face, ark.spacing, ark.bible, ark.bubbles, widget.preview], () => NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, onDone: _done, onWhole: widget.preview ? null : _whole));
+      form = _keep('form', [open, look, ark.noteLetters, ark.noteFace, ark.spacing, ark.bible, ark.bubbles, widget.preview, _above], () => NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, foot: _above, onDone: _done, onWhole: widget.preview ? null : _whole));
       if (open.note == null) form = Arrive(unfold: true, child: form);
       form = slot(open.id, form);
     }
@@ -594,7 +672,7 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
         shown = true;
       } else {
         final quote = _quote(p, n.mark), full = _full.contains(n.id);
-        written.add(_keep(n.id, [n, look, ark.letters, ark.face, ark.bible, widget.preview, ark.bubbles, quote, p.id, full], () => slot(
+        written.add(_keep(n.id, [n, look, ark.noteLetters, ark.noteFace, ark.bible, widget.preview, ark.bubbles, quote, p.id, full], () => slot(
           n.id,
           Panel(
             colour: look.paper(n.colour),
@@ -605,8 +683,8 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
               open: full,
               onTurn: () => setState(() => full ? _full.remove(n.id) : _full.add(n.id)),
               colour: look.paper(n.colour),
-              most: ark.letters * 8,
-              child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false, quote: quote),
+              most: ark.noteLetters * 8,
+              child: NoteText(note: n, size: ark.noteLetters * .9, face: ark.noteFace, from: false, quote: quote),
             ),
           ),
         )));

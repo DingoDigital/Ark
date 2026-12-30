@@ -40,7 +40,7 @@ class BookmarkLine extends StatelessWidget {
       title: bookmarkName(mark),
       under: [if (mark.title.isNotEmpty && mark.title != putName(Put(mark.at, block: mark.verse == null ? null : [2, mark.verse!])) && mark.at.isBible) putName(Put(mark.at, block: mark.verse == null ? null : [2, mark.verse!])), if (mark.snippet.isNotEmpty) mark.snippet].join('\n'),
       onTap: onTap ?? () => openBookmark(context, mark),
-      end: MenuAnchor(
+      end: Menu(
         builder: (context, menu, _) => IconButton(tooltip: 'Change ${bookmarkName(mark)}', icon: Icon(Icons.more_vert_rounded, color: look.quiet), onPressed: () => menu.isOpen ? menu.close() : menu.open()),
         menuChildren: [
           if (here != null) MenuItemButton(leadingIcon: const Icon(Icons.pin_drop_outlined), onPressed: () => _move(context, here!), child: Text('Move it to ${putName(here!)}')),

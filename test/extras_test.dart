@@ -1,6 +1,7 @@
 import 'package:ark/ark.dart';
 import 'package:ark/go.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/parts.dart' show Pill;
 import 'package:ark/reader/quote.dart';
 import 'package:ark/reading.dart' show Echo, Quoted;
 import 'package:ark/scripture.dart';
@@ -47,23 +48,51 @@ void main() {
     expect(find.text('21 references'), findsNothing);
   });
 
-  testWidgets('the small Bible opens the verses while a note is written', (t) async {
-    final ark = await note(t, 'Gen 1:5');
+  testWidgets('a scripture offers to open while a note is written, and nothing stands on it', (t) async {
+    await note(t, 'Gen 1:5');
     await t.tap(words('Gen 1:5').hitTestable().first);
     await settle(t);
-    // Every letter of the test's font is as wide as the font is high.
-    final r = t.getRect(find.byType(Underlined)), at = r.topLeft + Offset('Gen 1:5'.length * ark.letters * .9 + 5, 5);
-    await t.runAsync(() => ark.choose('bible signs', false));
-    await settle(t);
-    await t.tapAt(at);
+    await t.tapAt(t.getRect(find.byType(Underlined)).topLeft + const Offset(40, 10));
     await t.pumpAndSettle();
     expect(find.byType(VerseBox), findsNothing);
-    await t.runAsync(() => ark.choose('bible signs', true));
-    await settle(t);
-    await t.pump(const Duration(seconds: 1));
-    await t.tapAt(at);
+    await t.tap(find.textContaining('Open Genesis 1:5').hitTestable());
     await t.pumpAndSettle();
     expect(find.byType(VerseBox), findsOneWidget);
+  });
+
+  testWidgets('the references stay folded or open in every note, as they were left', (t) async {
+    final ark = await open(t, surface, samples: false, bible: true);
+    await t.runAsync(() async {
+      for (final v in [2, 5]) {
+        await ark.saveNote('n$v', title: 'On $v', text: 'Gen 1:1, Gen 1:2, Gen 1:3, Gen 1:4 and Gen 1:$v', put: Put(const Place.verse(45, 12), block: [2, v]));
+      }
+    });
+    final go = Go.of(t.element(find.byType(Scaffold).last));
+    go.verse(45, 12);
+    await settle(t);
+    int chips() => find.widgetWithText(Pill, 'Genesis 1:1').evaluate().length;
+    expect(chips(), 2);
+    final fold = find.bySemanticsLabel('Hide the references').last;
+    await t.ensureVisible(fold);
+    await settle(t);
+    final at = t.getRect(fold);
+    await t.tap(fold);
+    await settle(t, until: () => ark.citesOpen != null);
+    expect((chips(), ark.citesOpen), (0, false));
+    expect((t.getRect(find.bySemanticsLabel('Show the references').last).top - at.top).abs(), lessThan(120));
+    // Also in one that's written, and in one that's opened later.
+    await t.ensureVisible(find.text('On 2'));
+    await settle(t);
+    await t.tap(find.text('On 2').hitTestable());
+    await settle(t);
+    expect(chips(), 0);
+    await t.tap(find.byTooltip('Close').hitTestable());
+    await settle(t);
+    await t.ensureVisible(find.bySemanticsLabel('Show the references').first);
+    await settle(t);
+    await t.tap(find.bySemanticsLabel('Show the references').first);
+    await settle(t, until: () => ark.citesOpen == true);
+    expect((chips(), ark.citesOpen), (2, true));
   });
 
   testWidgets('the boxes show what is around, keep the place in colour, and let words be copied', (t) async {
@@ -95,7 +124,7 @@ void main() {
     final s = t.state<ScrollableState>(find.descendant(of: box, matching: find.byType(Scrollable)).first).position;
     expect((s.minScrollExtent < 0, s.pixels < 0), (true, true));
     expect(find.descendant(of: box, matching: words('In a box')), findsOneWidget);
-    final coloured = find.ancestor(of: cited, matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration));
+    final coloured = find.ancestor(of: cited, matching: find.byWidgetPredicate((w) => '${w.runtimeType}' == '_Marked'));
     expect(coloured, findsOneWidget);
     s.jumpTo(s.minScrollExtent);
     await t.pumpAndSettle();
@@ -225,9 +254,11 @@ void main() {
     expect(t.getRect(quoted).top, closeTo(at.top, 1), reason: 'nothing moves');
     expect(find.widgetWithText(TextField, title), findsNothing);
     // Its own title: the old one is selected, and typing replaces it.
-    await t.ensureVisible(find.byTooltip('Add a title'));
+    await t.ensureVisible(find.byTooltip('More to do'));
     await settle(t);
-    await t.tap(find.byTooltip('Add a title'));
+    await t.tap(find.byTooltip('More to do'));
+    await settle(t);
+    await t.tap(find.text('Add a title'));
     await settle(t);
     final field = find.widgetWithText(TextField, title);
     expect(t.widget<TextField>(field).controller!.selection.textInside(title), title);
@@ -237,9 +268,9 @@ void main() {
     await settle(t);
     expect(quoted, findsOneWidget);
     expect(ark.study.notes.single.title, 'About joy');
-    await t.ensureVisible(find.byTooltip('Done'));
+    await t.ensureVisible(find.byTooltip('Close'));
     await settle(t);
-    await t.tap(find.byTooltip('Done'));
+    await t.tap(find.byTooltip('Close'));
     await settle(t);
     expect((quoted.evaluate().length, find.text('About joy').evaluate().length), (1, 1));
     // Untouched, a title stays exactly as it was.
@@ -247,9 +278,9 @@ void main() {
     await settle(t);
     await t.tap(words('My thought').hitTestable().first);
     await settle(t);
-    await t.ensureVisible(find.byTooltip('Done'));
+    await t.ensureVisible(find.byTooltip('Close'));
     await settle(t);
-    await t.tap(find.byTooltip('Done'));
+    await t.tap(find.byTooltip('Close'));
     await settle(t);
     expect(ark.study.notes.single.title, title);
   });

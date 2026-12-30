@@ -212,8 +212,8 @@ class Ark extends ChangeNotifier {
   void _tellWords() => words.set(
         spelling: choice('spelling', true),
         grammar: choice('grammar', true),
-        fixSpelling: choice('fix spelling', false),
-        fixGrammar: choice('fix grammar', false),
+        fixSpelling: choice('spelling', true) && choice('fix spelling', false),
+        fixGrammar: choice('grammar', true) && choice('fix grammar', false),
         mine: {for (final r in records.of('setting')) if (r.id.startsWith(_mine) && r['on'] == true) r.id.substring(_mine.length)},
       );
 
@@ -1140,6 +1140,13 @@ class Ark extends ChangeNotifier {
   String get tint => choice('tint', 'Purple');
   double get spacing => choice('spacing', 1.5);
   String get face => choice('face', serif);
+
+  /// Notes and studies can have letters of their own.
+  String get noteFace => switch (choice('note face', '')) { '' => face, final f => f };
+  double get noteLetters => letters * choice('note size', 1.0);
+
+  /// How large the floating boxes are, and the words in them.
+  double get boxScale => choice('box scale', 1.0).clamp(.75, 2.0);
   bool get notesBeside => choice('beside', true);
 
   /// Notes in a chapter or article, or only its text.
@@ -1153,8 +1160,10 @@ class Ark extends ChangeNotifier {
   /// Cited scriptures as bubbles under the line, instead of links in it.
   /// The same on every device, unlike the choices above.
   bool get bubbles => records['setting/bubbles']?['on'] as bool? ?? choice('bubbles', true);
-  /// A small Bible at each scripture while it's written in a note.
-  bool get bibleSigns => choice('bible signs', true);
+  /// Whether the references under notes are open, as they were last left by
+  /// hand. Null until then: a long list starts closed.
+  bool? get citesOpen => switch (choice('cites open', 0)) { 1 => true, -1 => false, _ => null };
+  Future<void> openCites(bool on) => choose('cites open', on ? 1 : -1);
   Future<void> setBubbles(bool on) => save([(kind: 'setting', id: 'bubbles', fields: {'on': on})]);
   /// Everything a text refers to, in order: scriptures, and places in other
   /// publications.
@@ -1176,7 +1185,9 @@ class Ark extends ChangeNotifier {
   }
 
   List<Cite> cites(String text) => citesIn(text, last: bible == null ? null : (b, c) => bible!.chapter(b, c).keys.lastOrNull ?? 176);
-  bool get toolsBelow => choice('tools below', false);
+
+  /// Where the formatting buttons are, if that was ever chosen.
+  bool? get toolsBelow => _vault?.local('choice tools below') as bool?;
   int get room => choice('room', 300);
   Future<void> setRoom(int mb) async {
     await choose('room', mb);

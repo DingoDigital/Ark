@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/gestures.dart' show kBackMouseButton;
@@ -64,7 +65,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       case Press.search:
         _go(Tab.notes, search: true);
       case Press.note:
-        _push(NotePage(ark: ark, id: Ark.newId()));
+        _edit(NotePage(ark: ark, id: Ark.newId()));
       case Press.scroll:
         _page(null);
       case Press.back:
@@ -176,13 +177,19 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   /// The tab with a page that has the window to itself.
   Tab? _alone;
-  void _wide(Widget page) {
-    final t = _tab;
-    setState(() => _alone = t);
-    _navs[t]!.currentState!.push(MaterialPageRoute<void>(builder: (_) => page)).then((_) => mounted ? setState(() => _alone = null) : null);
+  Future<void> _wide(Widget page) => _goes(page, _tab);
+
+  /// Anything else, also from a page that's alone, has Ark's bar again.
+  void _push(Widget page) => _goes(page, null);
+  Future<void> _goes(Widget page, Tab? alone) async {
+    final t = _tab, was = _alone;
+    if (alone != was) setState(() => _alone = alone);
+    await _navs[t]!.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+    if (mounted && _alone != was) setState(() => _alone = was);
   }
 
-  void _push(Widget page) => _navs[_tab]!.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+  /// Something to write: on a phone it has all of the screen.
+  void _edit(Widget page) => MediaQuery.sizeOf(context).shortestSide < 600 ? _wide(page) : _push(page);
 
   void _go(Tab t, {bool search = false}) {
     // The tab that's open again: back to its start.
@@ -220,7 +227,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     _push(ChapterPage(ark: ark, start: at));
   }
 
-  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
+  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
   void _sticky(Leaf? p, {String folder = '', String? id, VoidCallback? onKept}) => openSticky(_navs[_tab]!.currentContext!, ark, page: p, folder: folder, id: id, onKept: onKept);
 
   /// The floating boxes, the one in front last. [what] is a [Cite] or a [PubCite].
@@ -247,6 +254,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   /// One box, or all of them.
   void _close([BoxPlace? p]) => setState(() => _going.addAll([for (final b in _boxes) if (p == null || b.place == p) b.place]));
 
+  // As large as it was chosen in Settings, and never larger than the screen.
+  double _boxWide(BoxConstraints box) => (430.0 * ark.boxScale).clamp(200.0, max(200.0, box.maxWidth - 24));
+  double _boxTall(BoxConstraints box) => box.maxHeight * (.42 * ark.boxScale).clamp(.3, .78);
+
   /// Over whatever is open: in the middle, until it's dragged somewhere.
   Widget _box(Object c, BoxPlace place) => LayoutBuilder(
         builder: (context, box) => CustomSingleChildLayout(
@@ -258,8 +269,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ? PubBox(
                       ark: ark,
                       cite: c,
-                      width: (box.maxWidth - 24).clamp(200.0, 430.0),
-                      most: box.maxHeight * .42,
+                      width: _boxWide(box),
+                      most: _boxTall(box),
                       place: place,
                       onOpen: (p, d, at) {
                         _close();
@@ -270,8 +281,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   : VerseBox(
                       ark: ark,
                       cite: c as Cite,
-                      width: (box.maxWidth - 24).clamp(200.0, 430.0),
-                      most: box.maxHeight * .42,
+                      width: _boxWide(box),
+                      most: _boxTall(box),
                       place: place,
                       onOpen: () {
                         _close();
@@ -316,8 +327,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           publication: (p) => _push(VolumePage(ark: ark, publication: p)),
           page: _page,
           sticky: _sticky,
-          note: (n) => _push(NotePage(ark: ark, id: n.id, note: n)),
-          newNote: () => _push(NotePage(ark: ark, id: Ark.newId())),
+          note: (n) => _edit(NotePage(ark: ark, id: n.id, note: n)),
+          newNote: () => _edit(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
           whole: _wide,
           tags: () => _push(TagsPage(ark: ark, onOpen: (t) {
@@ -354,7 +365,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     )),
           ])),
         );
-        final typing = MediaQuery.viewInsetsOf(context).bottom > 0, alone = _alone == _tab, one = MediaQuery.textScalerOf(context).scale(10) > 15;
+        final alone = _alone == _tab, one = MediaQuery.textScalerOf(context).scale(10) > 15;
         return PopScope(
           canPop: _tab == Tab.home && !_boxed && !(_deep[_tab] ?? false),
           onPopInvokedWithResult: (popped, _) {
@@ -441,9 +452,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ),
                 ])),
             ]),
-            bottomNavigationBar: wide || typing || alone
+            // The keyboard comes up over it: were it taken away, the page would
+            // go down first and then up.
+            bottomNavigationBar: wide || alone
                 ? null
-                : Material(
+                : MediaQuery(
+                    data: MediaQuery.of(context).copyWith(padding: MediaQuery.viewPaddingOf(context)),
+                    child: Material(
                     color: look.card,
                     child: Stack(children: [
                       Positioned(
@@ -472,7 +487,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     ],
                   ),
                     ]),
-                  ),
+                  )),
           ),
         );
       });

@@ -11,6 +11,7 @@ import 'desktop.dart';
 import 'history.dart';
 import 'joining.dart';
 import 'follow.dart';
+import 'go.dart' show Go;
 import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
@@ -21,8 +22,9 @@ import 'reader/words.dart';
 import 'reading.dart';
 import 'study.dart' show Mark;
 import 'welcome.dart';
+import 'writing.dart' show toolsUnder;
 
-const appVersion = '0.12.0';
+const appVersion = '0.13.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {
@@ -41,8 +43,8 @@ class _SettingsPageState extends State<SettingsPage> {
     (Icons.devices_rounded, 'Devices', 'Keep them in step, add another', _devices),
     (Icons.history_rounded, 'Backups and history', 'Undo, go back, a backup every day', (_) => Safekeeping(ark: ark)),
     (Icons.palette_outlined, 'Appearance', 'Colours, light and dark, app size', _look),
-    (Icons.menu_book_rounded, 'Reading', 'Letters, spacing, language', _reading),
-    (Icons.edit_note_rounded, 'Writing', 'Scriptures you cite, buttons, width', _editor),
+    (Icons.menu_book_rounded, 'Reading', 'Letters, language, verse boxes', _reading),
+    (Icons.edit_note_rounded, 'Notes and writing', 'Letters, where notes stand, spelling', _editor),
     (Icons.download_rounded, 'Downloads', 'Bibles and publications on this device', (_) => _Kept(ark: ark)),
     (Icons.lock_outline_rounded, 'Security', 'Lock, recovery key', _security),
     (Icons.info_outline_rounded, 'About', 'Version $appVersion', _about),
@@ -183,29 +185,21 @@ class _SettingsPageState extends State<SettingsPage> {
     ]);
   }
 
-  Widget _reading(BuildContext context) {
-    final look = Look.of(context), c = ark.counting;
-    return Narrow(children: [
-      Padding(
+  /// How it will look, right above what changes it.
+  Widget _sample(String words, TextStyle style, {List<Mark> marks = const [], Color? colour}) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: Panel(
-          child: MarkedText(
-            block: const Block(BlockKind.text, runs: [Run('This is how words look while you read, with a highlight on some of them so you can see that too.')]),
-            style: TextStyle(fontFamily: ark.face, fontSize: ark.letters, height: ark.spacing, color: look.ink, letterSpacing: 0),
-            marks: const [Mark(2, 0, 0, 0, 9, 15)],
-            count: Count.usual,
-          ),
-        ),
-      ),
+        child: Panel(colour: colour, child: MarkedText(block: Block(BlockKind.text, runs: [Run(words)]), style: style, marks: marks, count: Count.usual)),
+      );
+
+  Widget _reading(BuildContext context) {
+    final look = Look.of(context), c = ark.counting, box = ark.boxScale;
+    return Narrow(children: [
+      _sample('This is how words look while you read, with a highlight on some of them so you can see that too.', TextStyle(fontFamily: ark.face, fontSize: ark.letters, height: ark.spacing, color: look.ink, letterSpacing: 0), marks: const [Mark(2, 0, 0, 0, 9, 15)]),
       _panel([
-        _Sized(title: 'Size of the text', under: 'The Bible, publications and notes', value: ark.textSize, min: 14, max: 34, steps: 20, show: (v) => '${v.round()}', onEnd: (v) => ark.choose('letters', v)),
+        _Sized(title: 'Size of the text', under: 'The Bible and publications', value: ark.textSize, min: 14, max: 34, steps: 20, show: (v) => '${v.round()}', onEnd: (v) => ark.choose('letters', v)),
         Pick(title: 'Space between lines', chosen: ark.spacing, all: const [(1.35, 'Snug'), (1.5, 'Normal'), (1.75, 'Airy')], onPick: (v) => ark.choose('spacing', v)),
         Pick(title: 'Letters', chosen: ark.face, all: const [(serif, 'Gentium'), (sans, 'Noto'), (round, 'Nunito')], onPick: (v) => ark.choose('face', v)),
-        Pick(title: 'Notes on a verse', under: 'On a wide window', chosen: ark.notesBeside, all: const [(true, 'Beside the text'), (false, 'Under it')], onPick: (v) => ark.choose('beside', v)),
-      ]),
-      _panel([
         Line(icon: Icons.translate_rounded, title: 'Read the Bible in', under: ark.bibleName(ark.bibleCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark)),
-        Line(icon: Icons.chat_bubble_outline_rounded, title: 'Bible in the verse box', under: ark.boxCode.isEmpty ? 'The same as you read in' : ark.bibleName(ark.boxCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark, box: true)),
         if (c.of > 0)
           Line(
             icon: Icons.border_color_rounded,
@@ -213,34 +207,47 @@ class _SettingsPageState extends State<SettingsPage> {
             under: c.placed == c.of ? 'All ${c.of} in the Bible fit its text.' : '${c.placed} of ${c.of} in the Bible fit its text. The rest show as a small bar under the verse.',
           ),
       ]),
+      const Heading('Verse and quote boxes'),
+      _panel([
+        _Sized(title: 'Size of the box', under: 'What opens when you tap a scripture or publication', value: box, min: .75, max: 2, steps: 25, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('box scale', (v * 20).round() / 20)),
+        Line(icon: Icons.chat_bubble_outline_rounded, title: 'Bible in the box', under: ark.boxCode.isEmpty ? 'The same as you read in' : ark.bibleName(ark.boxCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark, box: true)),
+        Line(icon: Icons.open_in_full_rounded, title: 'Try it', under: 'Opens John 3:16', onTap: () => Go.of(context).open(ark.cites('John 3:16').first)),
+      ]),
       if (ark.bible == null) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: BibleOffer(ark: ark)),
     ]);
   }
 
-  Widget _editor(BuildContext context) => Narrow(children: [
-        _panel([
-          Pick(title: 'Width of a study', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
-          Pick(title: 'Formatting buttons', chosen: ark.toolsBelow, all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
-        ]),
-        _panel([
-          SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-            title: Text('References under a note', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.of(context).ink)),
-            subtitle: Text('A list of the scriptures and publications in it. In the words they can be tapped either way. The same on every device.', style: TextStyle(fontSize: 14, height: 1.4, color: Look.of(context).quiet)),
-            value: ark.bubbles,
-            onChanged: ark.setBubbles,
-          ),
-          _switch('A small Bible at each scripture', 'While you write. A tap on it opens the verses.', 'bible signs', true),
-        ]),
-        _panel([
-          _switch('Check spelling', 'A red line. Every English is right: colour and color.', 'spelling', true),
-          _switch('Check grammar', 'A blue line, for a few plain mistakes', 'grammar', true),
-          _switch('Correct spelling by itself', 'Only where there\'s no doubt. Undo puts it back.', 'fix spelling', false),
-          _switch('Correct grammar by itself', 'Such as i to I, and could of to could have', 'fix grammar', false),
-          Line(icon: Icons.spellcheck_rounded, title: 'My dictionary', under: '${ark.words.mine.length == 1 ? '1 word' : '${ark.words.mine.length} words'} of your own, ${ark.words.learned} learned from the Bible and publications', end: Icon(Icons.chevron_right_rounded, color: Look.of(context).quiet), onTap: () => _push(MyWords(ark: ark))),
-        ]),
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 30), child: Text('The size and style of the letters follow Reading.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet))),
-      ]);
+  Widget _editor(BuildContext context) {
+    final look = Look.of(context), own = ark.choice('note face', '');
+    return Narrow(children: [
+      _sample('This is how a note looks beside the text, and how it looks while you write it.', noteWords(ark.noteFace, ark.noteLetters * .9, look), colour: look.paper(3)),
+      _panel([
+        Pick(title: 'Letters of notes', chosen: own, all: const [('', 'As I read'), (serif, 'Gentium'), (sans, 'Noto'), (round, 'Nunito')], onPick: (v) => ark.choose('note face', v)),
+        _Sized(title: 'Size of notes', under: 'Next to the size of the text you read', value: ark.choice('note size', 1.0), min: .8, max: 1.4, steps: 12, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('note size', (v * 20).round() / 20)),
+      ]),
+      const Heading('Where things stand'),
+      _panel([
+        Pick(title: 'Notes on a verse', under: 'On a wide window', chosen: ark.notesBeside, all: const [(true, 'Beside the text'), (false, 'Under it')], onPick: (v) => ark.choose('beside', v)),
+        Pick(title: 'Formatting buttons', chosen: toolsUnder(context, ark), all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
+        Pick(title: 'Width of a study', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
+        SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+          title: Text('References under a note', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
+          subtitle: Text('A list of the scriptures and publications in it. Folded or open, they stay as you last left them.', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
+          value: ark.bubbles,
+          onChanged: ark.setBubbles,
+        ),
+      ]),
+      const Heading('Spelling'),
+      _panel([
+        _switch('Check spelling', 'A red line. Every English is right: colour and color.', 'spelling', true),
+        if (ark.choice('spelling', true)) _switch('Correct it by itself', 'Only where there\'s no doubt. Undo puts it back.', 'fix spelling', false),
+        _switch('Check grammar', 'A blue line, for a few plain mistakes', 'grammar', true),
+        if (ark.choice('grammar', true)) _switch('Correct that by itself too', 'Such as i to I, and could of to could have', 'fix grammar', false),
+        Line(icon: Icons.spellcheck_rounded, title: 'My dictionary', under: '${ark.words.mine.length == 1 ? '1 word' : '${ark.words.mine.length} words'} of your own, ${ark.words.learned} learned from the Bible and publications', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => _push(MyWords(ark: ark))),
+      ]),
+    ]);
+  }
 
   Widget _switch(String title, String under, String name, bool usual) => SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 18),

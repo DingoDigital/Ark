@@ -35,7 +35,7 @@ class Go extends InheritedWidget {
   final VoidCallback tags;
 
   /// A page with the window to itself, without Ark's own bar.
-  final void Function(Widget page)? whole;
+  final Future<void> Function(Widget page)? whole;
 
   /// The same for a sheet or dialog, which stands outside the screen it's from.
   /// In a floating box [open] shows a reference in a box of its own.
