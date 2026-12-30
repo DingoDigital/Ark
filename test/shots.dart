@@ -62,6 +62,10 @@ void main() {
         await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute("update Note set Content = 'Other words' where NoteId = 1"))), ours: false);
       });
       Future<void> tab(String s) async {
+        for (var i = 0; i < 12 && find.text(s).hitTestable().evaluate().isEmpty; i++) {
+          await t.drag(find.byType(CustomScrollView).hitTestable().first, const Offset(0, -150));
+          await settle(t);
+        }
         await t.tap(find.text(s).hitTestable().last);
         await settle(t);
       }
