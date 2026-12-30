@@ -29,6 +29,9 @@ abstract interface class Mailbox {
 class Round {
   int received = 0, sent = 0;
 
+  /// Pictures that came in.
+  int files = 0;
+
   /// Letters that don't open: not ours, or spoiled.
   int unreadable = 0;
 
@@ -62,6 +65,11 @@ class Sync {
 
     final arrived = <(String, int), int>{}; // where a waiting change came from
     int? gap; // the first number the box skipped
+    // Pictures the box has. An Ark from before there were any passed them by:
+    // it reads the box from the top, once.
+    var boxed = (vault.local('sync files') as List?)?.cast<String>().toSet();
+    if (boxed == null) upTo = 0;
+    boxed ??= {};
     Map<String, Object?> save() {
       // Never move past a letter whose changes aren't in yet: they are only
       // in memory, and must be fetched again if Ark closes now.
@@ -69,6 +77,7 @@ class Sync {
       if (held.isNotEmpty && gap != null) held.add(gap);
       return {
         'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has},
+        'sync files': [...boxed!],
       };
     }
 
@@ -81,6 +90,7 @@ class Sync {
         epoch = got.epoch;
         upTo = 0;
         has = {};
+        boxed = {};
         if (again) continue;
       }
       if (got.letters.isEmpty) break;
@@ -98,6 +108,12 @@ class Sync {
           changes.add(c);
           arrived[(c.device, c.seq)] = l.number;
         }
+        if (body['f'] case {'name': final String name, 'data': final String data}) {
+          // Its name is made from what's in it, so a spoiled one isn't it.
+          final kept = await vault.hasFile(name) ? name : await vault.keepFile(base64Decode(data));
+          boxed!.add(kept);
+          round.files++;
+        }
         if (body['check'] case final Map<String, Object?> check) {
           round.received += (await _receive(changes, save, () => has)).length;
           changes.clear();
@@ -105,6 +121,16 @@ class Sync {
         }
       }
       round.received += (await _receive(changes, save, () => has)).length;
+    }
+
+    // Pictures first, so the words that show them never wait long.
+    for (final p in vault.records.of('picture').toList()) {
+      if (boxed!.contains(p.id) || !await vault.hasFile(p.id)) continue;
+      final bytes = await vault.file(p.id);
+      if (bytes.length > 1000000) continue; // more than a letter holds; none is made so big
+      if (await mailbox.post([await _seal({'f': {'name': p.id, 'data': base64Encode(bytes)}}, key)]) != epoch) return round..waiting = vault.records.waiting.length;
+      boxed.add(p.id);
+      await vault.receive(const [], local: save);
     }
 
     final missing = vault.records.since(has);

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import 'go.dart';
+import 'inside.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'parts.dart' show Pill, holds;
@@ -244,8 +245,11 @@ double headSize(Object? level, double size) => size * switch (level) { 1 => 1.5,
 
 /// A formatted note, to read. Scriptures in it open the floating verse box.
 class RichView extends StatefulWidget {
-  const RichView(this.rich, {super.key, required this.style});
+  const RichView(this.rich, {super.key, required this.style, this.home = ''});
   final Rich rich;
+
+  /// The scroll it is, if it's one.
+  final String home;
   final TextStyle style;
   @override
   State<RichView> createState() => _RichViewState();
@@ -277,6 +281,7 @@ class _RichViewState extends State<RichView> {
         () {
           final head = l.block['header'], list = l.block['list'], done = list == 'checked';
           n = list == 'ordered' ? n + 1 : 0;
+          if (l.part case final p?) return PartView(p, style: style, home: widget.home);
           final base = head != null ? style.copyWith(fontSize: headSize(head, size), fontWeight: FontWeight.w700, height: 1.3) : done ? style.copyWith(color: look.quiet, decoration: TextDecoration.lineThrough) : style;
           final cites = go == null ? const <Cite>[] : go.ark.cites(l.words);
           Widget words = Text.rich(

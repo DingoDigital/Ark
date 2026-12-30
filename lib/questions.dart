@@ -47,7 +47,7 @@ class Matter {
 
   String name(Ark ark) {
     final title = '${record['title'] ?? ''}'.trim();
-    if (record.kind == 'page') return title.isEmpty ? 'A page' : title;
+    if (record.kind == 'page') return title.isEmpty ? 'A scroll' : title;
     final at = place(devices.first), words = record['words'], block = record['block'], first = words is List && words.isNotEmpty ? words.first : block;
     final where = at == null ? 'On its own' : putName(Put(at, block: first is List ? [first[0] as int, first[1] as int] : null, title: ark.study.titles[at.key] ?? ''));
     return title.isEmpty ? where : '$title, $where';
@@ -285,7 +285,7 @@ class Bin extends StatelessWidget {
                     for (final (:record, when: day) in all)
                       Line(
                         title: '${record['title'] ?? ''}'.isNotEmpty ? '${record['title']}' : '${record['text'] ?? 'No title'}'.split('\n').first,
-                        under: '${switch (record.kind) { 'page' => record['sticky'] == true ? 'Sticky note' : 'Page', 'audio' => 'Recording', _ => 'Note' }}, deleted ${dayName(day, DateTime.now())}',
+                        under: '${switch (record.kind) { 'page' => record['sticky'] == true ? 'Sticky note' : 'Scroll', 'audio' => 'Recording', _ => 'Note' }}, deleted ${dayName(day, DateTime.now())}',
                         end: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
                           if (record.kind == 'audio')
                             IconButton(tooltip: 'Delete for good', icon: Icon(Icons.delete_forever_outlined, color: Look.of(context).quiet), onPressed: () async {

@@ -37,17 +37,36 @@ class Rich {
   factory Rich.ops(List<Object?> ops) {
     final lines = <RichLine>[];
     var now = <Piece>[];
+    Part? part;
+    // A picture, table or scroll always has a line to itself.
+    void own() {
+      if (part != null) lines.add(RichLine([], const {}, part: part));
+      part = null;
+    }
+
     for (final o in ops) {
-      if (o is! Map || o['insert'] is! String) continue;
+      if (o is! Map) continue;
+      if (Part.from(o['insert']) case final Part p) {
+        own();
+        if (now.isNotEmpty) lines.add(RichLine(now, const {}));
+        now = [];
+        part = p;
+        continue;
+      }
+      if (o['insert'] is! String) continue;
       final a = {...?(o['attributes'] as Map?)?.cast<String, Object?>()}, parts = drawn(o['insert']! as String).split('\n');
       for (final (i, t) in parts.indexed) {
-        if (t.isNotEmpty) now.add(Piece(t, {for (final e in a.entries) if (!_block.contains(e.key)) e.key: e.value}));
+        if (t.isNotEmpty) {
+          own();
+          now.add(Piece(t, {for (final e in a.entries) if (!_block.contains(e.key)) e.key: e.value}));
+        }
         if (i < parts.length - 1) {
-          lines.add(RichLine(now, {for (final e in a.entries) if (_block.contains(e.key)) e.key: e.value}));
+          part != null ? own() : lines.add(RichLine(now, {for (final e in a.entries) if (_block.contains(e.key)) e.key: e.value}));
           now = [];
         }
       }
     }
+    own();
     if (now.isNotEmpty || lines.isEmpty) lines.add(RichLine(now, const {}));
     return Rich(lines);
   }
@@ -96,7 +115,7 @@ class Rich {
   static String tidy(String t) => _tidy(t);
   static bool _same(String a, String b) => _tidy(a) == _tidy(b);
 
-  bool get isPlain => lines.every((l) => l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty));
+  bool get isPlain => lines.every((l) => l.part == null && l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty));
 
   /// The words JW Library gets.
   String get text {
@@ -111,6 +130,7 @@ class Rich {
 
   List<Map<String, Object?>> get ops => [
         for (final l in lines) ...[
+          if (l.part case final p?) {'insert': p.op},
           for (final p in l.pieces) {'insert': p.text, if (p.style.isNotEmpty) 'attributes': p.style},
           {'insert': '\n', if (l.block.isNotEmpty) 'attributes': l.block},
         ],
@@ -253,10 +273,13 @@ class Rich {
 }
 
 class RichLine {
-  RichLine(this.pieces, this.block);
+  RichLine(this.pieces, this.block, {this.part});
   final List<Piece> pieces;
   final Map<String, Object?> block;
-  String get words => pieces.map((p) => p.text).join();
+
+  /// What stands here instead of words.
+  final Part? part;
+  String get words => part?.words ?? pieces.map((p) => p.text).join();
   String sign(int n) => switch (block['list']) { 'bullet' => '• ', 'ordered' => '$n. ', 'unchecked' => '☐ ', 'checked' => '☑ ', _ => '' };
 }
 
@@ -264,4 +287,69 @@ class Piece {
   const Piece(this.text, this.style);
   final String text;
   final Map<String, Object?> style;
+}
+
+/// What a scroll holds besides words: a picture, a table, or another scroll.
+sealed class Part {
+  const Part();
+
+  /// From the editor's own piece; null for what Ark doesn't know.
+  static Part? from(Object? insert) {
+    if (insert is! Map || insert.length != 1) return null;
+    try {
+      final data = insert.values.first as String;
+      switch (insert.keys.first) {
+        case 'picture':
+          final j = jsonDecode(data) as Map<String, Object?>;
+          return Picture(j['file']! as String, (j['w']! as num).toDouble(), (j['h']! as num).toDouble(), size: j['size'] as String? ?? 'full', caption: drawn(j['caption'] as String? ?? '').replaceAll('\n', ' '));
+        case 'table':
+          final j = jsonDecode(data) as Map<String, Object?>;
+          final rows = [for (final r in j['rows']! as List) [for (final c in r as List) drawn('$c')]];
+          return rows.isEmpty || rows.first.isEmpty || rows.any((r) => r.length != rows.first.length) ? null : TablePart(rows, head: j['head'] == true);
+        case 'scroll':
+          return ScrollPart(data);
+      }
+    } catch (_) {} // spoiled: left out, the words stay
+    return null;
+  }
+
+  Map<String, Object?> get op;
+
+  /// What it says, for searching and for the plain text.
+  String get words;
+}
+
+class Picture extends Part {
+  const Picture(this.file, this.w, this.h, {this.size = 'full', this.caption = ''});
+
+  /// Its name in the vault, and how large it is.
+  final String file, size, caption;
+  final double w, h;
+  Picture sized(String size) => Picture(file, w, h, size: size, caption: caption);
+  Picture says(String caption) => Picture(file, w, h, size: size, caption: caption);
+  @override
+  Map<String, Object?> get op => {'picture': jsonEncode({'file': file, 'w': w, 'h': h, if (size != 'full') 'size': size, if (caption.isNotEmpty) 'caption': caption})};
+  @override
+  String get words => caption;
+}
+
+class TablePart extends Part {
+  const TablePart(this.rows, {this.head = true});
+  final List<List<String>> rows;
+
+  /// Whether the first row names the columns.
+  final bool head;
+  @override
+  Map<String, Object?> get op => {'table': jsonEncode({'rows': rows, 'head': head})};
+  @override
+  String get words => rows.map((r) => r.map((c) => c.replaceAll('\n', ' ').trim()).where((c) => c.isNotEmpty).join(', ')).where((r) => r.isNotEmpty).join('; ');
+}
+
+class ScrollPart extends Part {
+  const ScrollPart(this.id);
+  final String id;
+  @override
+  Map<String, Object?> get op => {'scroll': id};
+  @override
+  String get words => '';
 }

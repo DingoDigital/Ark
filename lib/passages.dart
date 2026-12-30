@@ -442,7 +442,7 @@ class _PassagesState extends State<Passages> {
     }
     if (form != null && !shown) written.insert(0, form);
     for (final l in p.pages) {
-      written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill(l.title.isEmpty ? 'A page' : l.title, icon: l.sticky ? Icons.sticky_note_2_outlined : Icons.description_outlined, onTap: () => widget.onPage?.call(l)))));
+      written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill(l.name, icon: l.sticky ? Icons.push_pin_outlined : Icons.history_edu_rounded, onTap: () => widget.onPage?.call(l)))));
     }
     return written;
   }

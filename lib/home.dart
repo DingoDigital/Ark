@@ -111,7 +111,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     _push(ChapterPage(ark: ark, start: at));
   }
 
-  void _page(Leaf? p, {String folder = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder));
+  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
   void _sticky(Leaf? p, {String folder = ''}) => openSticky(context, ark, page: p, folder: folder);
 
   Cite? _cite;
@@ -353,12 +353,12 @@ class Dashboard extends StatelessWidget {
                 final wide = box.maxWidth >= 760, big = MediaQuery.textScalerOf(context).scale(10) > 14, side = wide ? 28.0 : 16.0;
                 const gap = SizedBox(width: 14, height: 14);
                 final title = Text(hello, style: TextStyle(fontSize: wide ? 30 : 26, fontWeight: FontWeight.w800, color: look.ink));
-                final search = SearchPill(hint: 'Search notes, pages and the Bible', onTap: () => go.tab(Tab.notes, search: true));
+                final search = SearchPill(hint: ark.bible == null ? 'Search notes and scrolls' : 'Search notes, scrolls and the Bible', onTap: () => go.tab(Tab.notes, search: true));
                 final tiles = [
                   _tile(look, Icons.menu_book_rounded, 'Bible', () => go.tab(Tab.bible), main: true),
                   _tile(look, Icons.auto_stories_rounded, 'Publications', () => go.tab(Tab.library)),
                   _tile(look, Icons.add_rounded, 'New note', go.newNote),
-                  _tile(look, Icons.edit_rounded, 'New page', () => go.page(null)),
+                  _tile(look, Icons.history_edu_rounded, 'New scroll', () => go.page(null)),
                 ];
                 Widget pair(Widget a, Widget b, {int left = 1, int right = 1}) => wide ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: left, child: a), gap, Expanded(flex: right, child: b)]) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, gap, b]);
                 return ListView(padding: EdgeInsets.fromLTRB(side, wide ? 26 : 16, side, 28), children: [
@@ -491,12 +491,12 @@ class Dashboard extends StatelessWidget {
   }
 
   Widget _pages(BuildContext context, Look look) {
-    final pages = ark.study.pages.take(4).toList(), now = DateTime.now();
+    final pages = ark.study.pages.where((p) => ark.study.above(p) == null).take(4).toList(), now = DateTime.now();
     return Panel(
       padding: const EdgeInsets.fromLTRB(6, 16, 6, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Heading('Pages', flush: true)),
-        if (pages.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: Text('For longer notes: talks, projects, studies. They stay in Ark.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet))),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Heading('Scrolls', flush: true)),
+        if (pages.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: Text('For longer writing: talks, projects, studies. With pictures and tables, and only in Ark.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet))),
         for (final p in pages)
           InkWell(
             borderRadius: BorderRadius.circular(16),
@@ -504,7 +504,7 @@ class Dashboard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(p.title.isNotEmpty ? p.title : p.plain.trim().isEmpty ? 'No title' : glance(p.plain.trim().split('\n').first), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, fontWeight: FontWeight.w700, color: look.ink)),
+                Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, fontWeight: FontWeight.w700, color: look.ink)),
                 Text([if (p.sticky) 'Sticky note', if (p.section.isNotEmpty) folderName(p.section), dayName(p.changed, now)].join(', '), style: TextStyle(fontSize: 13, color: look.quiet)),
               ]),
             ),

@@ -34,7 +34,7 @@ class _SettingsPageState extends State<SettingsPage> {
     (Icons.devices_rounded, 'Devices', 'Keep them in step, add another', _devices),
     (Icons.palette_outlined, 'Appearance', 'Colours, light and dark, app size', _look),
     (Icons.menu_book_rounded, 'Reading', 'Letters, spacing, language', _reading),
-    (Icons.edit_note_rounded, 'Notes', 'Scriptures you cite, buttons, width', _editor),
+    (Icons.edit_note_rounded, 'Writing', 'Scriptures you cite, buttons, width', _editor),
     (Icons.download_rounded, 'Downloads', 'Bibles and publications on this device', (_) => _Kept(ark: ark)),
     (Icons.lock_outline_rounded, 'Security', 'Lock, recovery key', _security),
     (Icons.info_outline_rounded, 'About', 'Version $appVersion', _about),
@@ -206,7 +206,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _editor(BuildContext context) => Narrow(children: [
         _panel([
-          Pick(title: 'Width of a page', under: 'How much of a wide window the page takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
+          Pick(title: 'Width of a scroll', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
           Pick(title: 'Scriptures you cite', under: 'Such as Gen 1:1-5. The same on every device.', chosen: ark.bubbles, all: const [(true, 'Links and bubbles'), (false, 'Links only')], onPick: ark.setBubbles),
           Pick(title: 'Formatting buttons', chosen: ark.toolsBelow, all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
         ]),

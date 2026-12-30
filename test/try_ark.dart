@@ -26,8 +26,10 @@ class TestKeys extends KeyPlace {
 
 class TestNative extends Native {
   TestNative();
-  Uint8List? shared, picked, saved;
+  Uint8List? shared, picked, saved, picture;
   (String, Uint8List)? sound, book;
+  @override
+  Future<Uint8List?> pickPicture() async => picture;
   @override
   Future<(String, Uint8List)?> pickSound() async => sound;
   @override

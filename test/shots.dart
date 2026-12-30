@@ -12,6 +12,7 @@ import 'package:ark/boat.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
+import 'package:ark/writing.dart' show PageEditor;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -19,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'jw/made_up.dart';
+import 'inside_test.dart' show madeUpPicture;
 import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
 
@@ -195,6 +197,43 @@ void main() {
         await shot(t, '$name-15-page-write');
         if (!wide) await back();
       });
+      await part('scroll', () async {
+        late String id;
+        await t.runAsync(() async {
+          final p = await ark.addPicture(madeUpPicture(900, 520));
+          final r = Rich.ops([
+            {'insert': 'The first journey'}, {'insert': '\n', 'attributes': {'header': 2}}, {'insert': 'It began at Antioch, Acts 13:1-3.\n'}, {'insert': p.sized('half').says('A made-up coast').op}, {'insert': '\n'}, //
+            {'insert': const TablePart([['Place', 'What happened', 'Verse'], ['Cyprus', 'They spoke from one end to the other', 'Acts 13:6'], ['Lystra', 'A man stood up and walked', 'Acts 14:10']]).op}, {'insert': '\nMore is in here:\n'}, {'insert': const ScrollPart('second').op}, {'insert': '\n'},
+          ]);
+          await ark.savePage('journeys', title: 'Paul\'s journeys', text: r.text, rich: r.kept, section: 'Talks', add: {'Talks'});
+          await ark.savePage('second', title: 'The second journey', text: 'From Antioch again, over land.', under: 'journeys');
+          await ark.savePage('third', title: 'The third journey', text: 'Ephesus, most of all.', under: 'journeys');
+          await ark.picture(p.file);
+          id = 'journeys';
+        });
+        await go('Notes');
+        await shot(t, '$name-30-notes');
+        await t.enterText(find.byType(TextField).hitTestable().first, 'words stand verse');
+        await shot(t, '$name-31-search');
+        await t.enterText(find.byType(TextField).hitTestable().first, '');
+        await settle(t);
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page(id))));
+        await settle(t);
+        await settle(t);
+        await shot(t, '$name-32-scroll');
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Add a picture, table or scroll').hitTestable());
+        await shot(t, '$name-33-scroll-write');
+        await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -220));
+        await settle(t);
+        await shot(t, '$name-35-ribbon');
+        await t.tap(find.bySemanticsLabel(RegExp('Change the table')).first);
+        await shot(t, '$name-34-table');
+        await t.tap(find.text('Done'));
+        await settle(t);
+        await back();
+      });
       await part('questions', () async {
         await go('Home');
         await tab('1 question for you');
@@ -238,7 +277,7 @@ void main() {
         }
         await go('Settings');
         await shot(t, '$name-16-settings');
-        for (final s in ['JW Library', 'Devices', 'Appearance', 'Reading', 'Notes', 'Downloads', 'Security']) {
+        for (final s in ['JW Library', 'Devices', 'Appearance', 'Reading', 'Writing', 'Downloads', 'Security']) {
           final line = find.byWidgetPredicate((w) => w is Line && w.title == s && w.icon != null);
           await t.ensureVisible(line.first);
           await settle(t);

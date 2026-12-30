@@ -72,7 +72,8 @@ class Bible {
   /// have that book yet.
   Map<int, String> chapter(int book, int chapter) => _text[book - 1].length < chapter ? const {} : _text[book - 1][chapter - 1];
 
-  List<({int book, int chapter, int verse, String text})> find(String words, {int most = 200}) {
+  static const most = 200;
+  List<({int book, int chapter, int verse, String text})> find(String words, {int most = most}) {
     final want = words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final out = <({int book, int chapter, int verse, String text})>[];
     if (want.isEmpty) return out;

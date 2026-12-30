@@ -105,7 +105,7 @@ void main() {
         }
         await go('Settings');
         Finder row(String g) => find.byWidgetPredicate((w) => w is Line && w.title == g && w.icon != null);
-        for (final group in ['Appearance', 'Reading', 'Notes', 'Devices', 'Downloads', 'Security', 'About', 'JW Library']) {
+        for (final group in ['Appearance', 'Reading', 'Writing', 'Devices', 'Downloads', 'Security', 'About', 'JW Library']) {
           final list = find.byType(ListView).hitTestable().first;
           await t.drag(list, const Offset(0, 3000), warnIfMissed: false);
           await settle(t);
@@ -147,7 +147,7 @@ void main() {
     await settle(t);
     await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, 3000));
     await settle(t);
-    await press(t, find.text('Search notes, pages and the Bible'));
+    await press(t, find.text('Search notes and scrolls'));
     await t.enterText(find.byType(TextField).hitTestable(), 'lamp psalms');
     await settle(t);
     expect(find.text('Three parts').hitTestable(), findsNothing);
@@ -410,12 +410,12 @@ void main() {
     });
     await to(t, 'Notes');
     expect(ark.folders, ['Talks', 'Talks/Public']);
-    await press(t, find.text('2 pages').hitTestable());
+    await press(t, find.text('2 inside').hitTestable());
     expect(find.text('Study ideas').hitTestable(), findsOneWidget);
     expect(find.text('A talk').hitTestable(), findsNothing);
     await press(t, find.text('Find a picture').hitTestable());
     expect(ark.study.pages.firstWhere((p) => p.id == 's').rich.lines.first.block['list'], 'checked');
-    await press(t, find.text('1 page').hitTestable());
+    await press(t, find.text('1 inside').hitTestable());
     expect(find.text('A talk').hitTestable(), findsOneWidget);
     await t.binding.handlePopRoute();
     await settle(t);
@@ -670,7 +670,7 @@ void main() {
 
   testWidgets('a page saves itself, formatted, when Ark goes to the background', (t) async {
     final ark = await open(t, phone, samples: false);
-    await press(t, find.text('New page'));
+    await press(t, find.text('New scroll'));
     final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
     c.replaceText(0, 0, 'See Rom. 12:2', const TextSelection(baseOffset: 0, extentOffset: 3));
     await t.pump();
@@ -688,7 +688,7 @@ void main() {
 
   testWidgets('nothing typed, nothing saved', (t) async {
     final ark = await open(t, phone, samples: false);
-    await press(t, find.text('New page'));
+    await press(t, find.text('New scroll'));
     await t.binding.handlePopRoute();
     await settle(t);
     expect(ark.study.pages, isEmpty);

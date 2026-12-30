@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
 import 'ark.dart';
 import 'go.dart';
+import 'inside.dart';
 import 'jw/place.dart' as jw;
 import 'look.dart';
 import 'motion.dart';
@@ -98,11 +102,28 @@ class SaveState extends StatelessWidget {
 
 /// The formatted words being written, and whether they differ from what's kept.
 class Sheet {
-  Sheet(Rich rich, {bool reading = false}) : reading = ValueNotifier(reading), control = QuillController(document: Document.fromJson(rich.ops), selection: const TextSelection.collapsed(offset: 0)) {
+  Sheet(Rich rich, {bool reading = false, this.home = '', this.onPicture}) : reading = ValueNotifier(reading) {
+    control = QuillController(
+      document: Document.fromJson(rich.ops),
+      selection: const TextSelection.collapsed(offset: 0),
+      config: QuillControllerConfig(
+        // ignore: experimental_member_use
+        clipboardConfig: QuillClipboardConfig(onImagePaste: onPicture == null
+            ? null
+            : (bytes) async {
+                await onPicture!(bytes);
+                return null;
+              }),
+      ),
+    );
     _news = control.document.changes.listen((_) => onChange?.call());
     _start = _now;
   }
-  final QuillController control;
+  late final QuillController control;
+
+  /// The scroll this is, and what to do with a picture that's pasted.
+  final String home;
+  final Future<void> Function(Uint8List bytes)? onPicture;
   final focus = FocusNode(), scroll = ScrollController(), editor = GlobalKey<EditorState>();
 
   /// Only read for now; the buttons are there, but start the writing first.
@@ -221,6 +242,8 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         placeholder: hint,
         minHeight: minHeight,
         onTapOutsideEnabled: false,
+        embedBuilders: PartBuilder.all(sheet.home),
+        unknownEmbedBuilder: const PartBuilder(''),
         customStyleBuilder: (a) => richStyle(a.key, a.value, look, size) ?? const TextStyle(),
         customStyles: DefaultStyles(
           paragraph: block(style),
@@ -255,9 +278,15 @@ class _Box extends QuillCheckboxBuilder {
 /// The formatting buttons, on a bar of one height that stays where it is.
 /// Colours take the buttons' place for as long as one is picked.
 class Tools extends StatefulWidget {
-  const Tools({super.key, required this.sheet, this.full = false, this.below = false});
+  const Tools({super.key, required this.sheet, this.full = false, this.below = false, this.inside = false, this.adds});
   final Sheet sheet;
   final bool full, below;
+
+  /// At the top of the page itself, see [RibbonTop].
+  final bool inside;
+
+  /// What can be put in besides words.
+  final List<(IconData, String, VoidCallback)>? adds;
   static const height = 54.0;
   @override
   State<Tools> createState() => _ToolsState();
@@ -302,6 +331,7 @@ class _ToolsState extends State<Tools> {
             button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
             button(Icons.redo_rounded, 'Redo', c.hasRedo ? c.redo : null),
             gap,
+            if (widget.adds != null) opens(Icons.add_photo_alternate_outlined, 'Add a picture, table or scroll', 'add'),
             if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
             set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
             set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
@@ -335,6 +365,13 @@ class _ToolsState extends State<Tools> {
                 ),
               );
           final tray = switch (_open) {
+            'add' => [
+                for (final (icon, name, act) in widget.adds ?? const <(IconData, String, VoidCallback)>[])
+                  Padding(padding: const EdgeInsets.only(right: 6), child: Pill(name, icon: icon, onTap: () {
+                    setState(() => _open = '');
+                    act();
+                  })),
+              ],
             'background' => [dot('background', null, look.card, 'No highlight'), for (final (i, h) in paints.indexed) dot('background', h, look.dot(i + 1), colourNames[i])],
             'color' => [dot('color', null, look.card, 'Usual colour'), for (final (i, h) in inks.indexed) dot('color', h, richStyle('color', h, look, 1)!.color!, const ['Purple', 'Blue', 'Green', 'Rust', 'Rose', 'Grey'][i])],
             'size' => [
@@ -351,7 +388,7 @@ class _ToolsState extends State<Tools> {
               child: Container(
                 height: Tools.height,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: look.card, border: widget.below ? Border(top: edge) : Border(bottom: edge, top: edge)),
+                decoration: BoxDecoration(color: look.card, border: widget.below ? Border(top: edge) : widget.inside ? Border(bottom: edge) : Border(bottom: edge, top: edge)),
                 child: Opacity(
                   opacity: off ? .4 : 1,
                   child: IgnorePointer(
@@ -859,14 +896,17 @@ Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String ti
       ),
     );
 
-/// A page of Ark's own, with everything the note form has and more.
+/// A scroll, with everything the note form has and more.
 class PageEditor extends StatefulWidget {
-  const PageEditor({super.key, required this.ark, this.page, this.folder = '', this.sticky = false, this.onDone});
+  const PageEditor({super.key, required this.ark, this.page, this.id, this.under = '', this.folder = '', this.sticky = false, this.onDone});
   final Ark ark;
   final Leaf? page;
 
-  /// Where a new one goes.
-  final String folder;
+  /// What a new one will be known by, if that's decided already.
+  final String? id;
+
+  /// Where a new one goes: the scroll it's in, and the folder.
+  final String under, folder;
 
   /// A small one: a title, a few points to tick off, and a colour.
   final bool sticky;
@@ -889,10 +929,10 @@ Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folde
 
 class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, SavesItself {
   late bool _fresh = widget.page == null;
-  late final String _id = widget.page?.id ?? Ark.newId();
+  late final String _id = widget.page?.id ?? widget.id ?? Ark.newId();
   late final _title = TextEditingController(text: widget.page?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
-  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky)
+  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky, home: _id, onPicture: widget.sticky ? null : _picture)
     ..onChange = _typed
     ..onWrite = _write;
   late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = _section;
@@ -920,6 +960,44 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     });
   }
 
+  void _add(Part p) {
+    if (_sheet.reading.value) setState(() => _sheet.reading.value = false);
+    insertPart(_sheet.control, p);
+  }
+
+  Future<void> _picture(Uint8List bytes) async {
+    try {
+      final p = await ark.addPicture(bytes);
+      if (mounted) _add(p);
+    } catch (e) {
+      if (mounted) say(context, '$e');
+    }
+  }
+
+  Future<void> _pickPicture() async {
+    try {
+      final b = await ark.native.pickPicture();
+      if (b != null) await _picture(b);
+    } on PlatformException catch (e) {
+      if (mounted) say(context, e.message ?? 'That didn\'t work.');
+    }
+  }
+
+  Future<void> _table() async {
+    final t = await editTable(context, TablePart(List.generate(3, (_) => List.filled(3, ''))), fresh: true);
+    if (t is TablePart && mounted) _add(t);
+  }
+
+  /// A new scroll in this one, open at once. This one is saved first.
+  void _scroll() {
+    final id = Ark.newId();
+    _add(ScrollPart(id));
+    saveNow();
+    _last.then((_) {
+      if (mounted) Go.of(context).page(null, id: id, under: _id, folder: _section);
+    });
+  }
+
   @override
   void dispose() {
     lastSave();
@@ -933,7 +1011,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> Function()? job() {
     if (_deleted) return null;
     final title = _title.text.trim(), rich = _sheet.changed ? _sheet.rich : null, section = _section, fresh = _fresh;
-    if (fresh && title.isEmpty && (rich == null || rich.lines.every((l) => l.words.trim().isEmpty))) return null;
+    if (fresh && title.isEmpty && (rich == null || rich.lines.every((l) => l.part == null && l.words.trim().isEmpty))) return null;
     final add = _tags.difference(_hadTags), drop = _hadTags.difference(_tags);
     if (!fresh && title == _hadTitle && rich == null && section == _hadSection && _colour == _hadColour && add.isEmpty && drop.isEmpty) return null;
     final newTitle = fresh || title != _hadTitle ? title : null, newSection = fresh || section != _hadSection ? section : null, colour = (fresh && widget.sticky) || _colour != _hadColour ? _colour : null;
@@ -943,7 +1021,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     _hadColour = _colour;
     _hadTags = {..._tags};
     if (rich != null) _sheet.settled();
-    return () => ark.savePage(_id, title: newTitle, text: rich?.text, rich: rich?.kept, section: newSection, sticky: fresh && widget.sticky ? true : null, colour: colour, add: add, drop: drop, knowing: _knowing);
+    return () => ark.savePage(_id, title: newTitle, text: rich?.text, rich: rich?.kept, section: newSection, under: fresh && widget.under.isNotEmpty ? widget.under : null, sticky: fresh && widget.sticky ? true : null, colour: colour, add: add, drop: drop, knowing: _knowing);
   }
 
   void _set(VoidCallback f) {
@@ -958,7 +1036,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
 
   void _delete() {
     _deleted = true;
-    final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = ark, id = _id, what = widget.sticky ? 'Sticky note' : 'Page';
+    final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = ark, id = _id, what = widget.sticky ? 'Sticky note' : 'Scroll';
     widget.onDone == null ? Navigator.of(context).pop() : widget.onDone!();
     if (!had) return;
     _last.then((_) => a.delete('page', id));
@@ -1016,17 +1094,18 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow);
-    return Scaffold(
+    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow, inside: true, adds: [(Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Scroll', _scroll)]);
+    final up = ark.study.page(widget.page?.under ?? widget.under);
+    final still = !Platform.isWindows;
+    final page = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
         title: SaveState(saved: saved, ark: ark),
-        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Delete page', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
+        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Delete scroll', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
       ),
       body: SafeArea(
         top: false,
         child: Column(children: [
-          if (!ark.toolsBelow) tools,
           Expanded(
             child: Center(
               child: ConstrainedBox(
@@ -1037,11 +1116,13 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                     padding: EdgeInsets.zero,
                     child: LayoutBuilder(
                       builder: (context, box) => Glide(
-                        builder: (scroll) => SingleChildScrollView(
-                          controller: scroll,
+                        builder: (scroll) => CustomScrollView(controller: scroll, slivers: [
+                          if (!ark.toolsBelow) RibbonTop(sheet: _sheet, child: tools),
+                          SliverPadding(
                           padding: EdgeInsets.fromLTRB(side, 18, side, 28),
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              if (up != null) Tooltip(message: 'The scroll it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
                               Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder),
                               TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
                             ]),
@@ -1050,17 +1131,19 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                               behavior: HitTestBehavior.opaque,
                               onTapUp: (d) => _write(d.globalPosition),
                               child: ConstrainedBox(
-                                constraints: BoxConstraints(minHeight: (box.maxHeight - 130).clamp(0, double.infinity)),
+                                constraints: BoxConstraints(minHeight: (box.maxHeight - (ark.toolsBelow ? 130 : 130 + Tools.height)).clamp(0, double.infinity)),
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
-                                  if (reading) RichView(_sheet.rich, style: words) else SheetField(sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
+                                  if (reading) RichView(_sheet.rich, style: words, home: _id) else SheetField(sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
                                   ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}', top: 14)),
+                                  ListenableBuilder(listenable: Listenable.merge([ark, _sheet.control]), builder: (context, _) => _others(look)),
                                 ]),
                               ),
                             ),
-                          ]),
-                        ),
+                          ])),
+                          ),
+                        ]),
                       ),
                     ),
                   ),
@@ -1072,5 +1155,123 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         ]),
       ),
     );
+    if (still) return page;
+    return DropTarget(
+      onDragDone: (d) async {
+        for (final f in d.files) {
+          if (RegExp(r'\.(png|jpe?g|webp|gif|bmp|heic)$', caseSensitive: false).hasMatch(f.name)) await _picture(await f.readAsBytes());
+        }
+      },
+      child: page,
+    );
   }
+
+  /// Scrolls in this one that no line in it leads to any more.
+  Widget _others(Look look) {
+    final led = {for (final l in _sheet.rich.lines) if (l.part case ScrollPart(:final id)) id}, all = ark.study.within(_id).where((p) => !led.contains(p.id));
+    if (all.isEmpty) return const SizedBox.shrink();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      const Padding(padding: EdgeInsets.only(top: 18), child: Heading('Also in this scroll', flush: true)),
+      for (final p in all) Padding(padding: const EdgeInsets.only(bottom: 8), child: ScrollLink(id: p.id, home: _id)),
+    ]);
+  }
+}
+
+/// The bar with the buttons at the top of what scrolls. It goes up with the
+/// page; once it's out of sight, and there's writing to do, it fades down and
+/// stays. Back at the top it is simply in its own place again.
+class RibbonTop extends StatelessWidget {
+  const RibbonTop({super.key, required this.sheet, required this.child});
+  final Sheet sheet;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => SliverPersistentHeader(pinned: true, delegate: _RibbonPlace(sheet, child));
+}
+
+class _RibbonPlace extends SliverPersistentHeaderDelegate {
+  const _RibbonPlace(this.sheet, this.child);
+  final Sheet sheet;
+  final Widget child;
+  @override
+  double get minExtent => Tools.height;
+  @override
+  double get maxExtent => Tools.height;
+  @override
+  Widget build(BuildContext context, double shrinkOffset, bool overlapsContent) => _Ribbon(sheet: sheet, gone: shrinkOffset, child: child);
+  @override
+  bool shouldRebuild(_RibbonPlace old) => old.sheet != sheet || old.child != child;
+}
+
+class _Ribbon extends StatefulWidget {
+  const _Ribbon({required this.sheet, required this.gone, required this.child});
+  final Sheet sheet;
+
+  /// How far its own place has scrolled up, to its height and no further.
+  final double gone;
+  final Widget child;
+  @override
+  State<_Ribbon> createState() => _RibbonState();
+}
+
+class _RibbonState extends State<_Ribbon> with SingleTickerProviderStateMixin {
+  late final _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 220));
+  late final _down = CurvedAnimation(parent: _c, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+  bool _pinned = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.sheet.reading.addListener(_look);
+  }
+
+  @override
+  void didUpdateWidget(_Ribbon old) {
+    super.didUpdateWidget(old);
+    if (old.sheet != widget.sheet) {
+      old.sheet.reading.removeListener(_look);
+      widget.sheet.reading.addListener(_look);
+    }
+    _look();
+  }
+
+  void _look() {
+    // Between the two it stays as it is, so a small move never makes it blink.
+    final pin = !widget.sheet.reading.value && (widget.gone >= Tools.height || _pinned && widget.gone > 0);
+    if (pin == _pinned) return;
+    _pinned = pin;
+    // At the top both places are one: nothing to show.
+    if (widget.gone == 0) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted && !_pinned ? _c.value = 0 : null);
+      return;
+    }
+    _c.duration = still(context) ? Duration.zero : const Duration(milliseconds: 220);
+    pin ? _c.forward() : _c.reverse();
+  }
+
+  @override
+  void dispose() {
+    widget.sheet.reading.removeListener(_look);
+    _down.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _down,
+        child: widget.child,
+        builder: (context, child) {
+          final home = -widget.gone, down = (_down.value - 1) * Tools.height * .5, own = widget.gone < Tools.height && _down.value == 0;
+          return IgnorePointer(
+            ignoring: !own && _down.value < .5,
+            child: Transform.translate(
+              offset: Offset(0, own ? home : down),
+              child: Opacity(
+                opacity: own || widget.gone == 0 ? 1 : _down.value,
+                child: DecoratedBox(decoration: BoxDecoration(boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: own ? 0 : .10 * _down.value * widget.gone / Tools.height), blurRadius: 14, offset: const Offset(0, 3))]), child: child),
+              ),
+            ),
+          );
+        },
+      );
 }

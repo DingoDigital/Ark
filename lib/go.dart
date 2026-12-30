@@ -16,7 +16,8 @@ class Go extends InheritedWidget {
   /// [publication] as `Place.publication` has it.
   final void Function(String publication, int document, {int? paragraph}) document;
   final void Function(String publication) publication;
-  final void Function(Leaf? page, {String folder}) page, sticky;
+  final void Function(Leaf? page, {String folder, String? id, String under}) page;
+  final void Function(Leaf? page, {String folder}) sticky;
   final void Function(Note note) note;
   final VoidCallback newNote;
   final void Function(Tab tab, {bool search}) tab;

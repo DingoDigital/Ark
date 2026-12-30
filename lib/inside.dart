@@ -1,0 +1,381 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart' show BlockEmbed, ChangeSource, EmbedBuilder, EmbedContext, QuillController;
+
+import 'ark.dart';
+import 'go.dart';
+import 'look.dart';
+import 'parts.dart';
+import 'reading.dart';
+import 'rich.dart';
+
+/// What a scroll holds besides words, to look at and to change: pictures,
+/// tables, and scrolls inside it.
+class PartView extends StatelessWidget {
+  const PartView(this.part, {super.key, required this.style, this.onChange, this.onDrop, this.home = ''});
+  final Part part;
+  final TextStyle style;
+
+  /// While writing: the changed one, or that it goes.
+  final ValueChanged<Part>? onChange;
+  final VoidCallback? onDrop;
+
+  /// The scroll it's in.
+  final String home;
+
+  @override
+  Widget build(BuildContext context) => switch (part) {
+        final Picture p => _PictureView(p, style: style, onChange: onChange, onDrop: onDrop),
+        final TablePart t => _TableView(t, style: style, onChange: onChange, onDrop: onDrop),
+        final ScrollPart s => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: ScrollLink(id: s.id, home: home, onDrop: onDrop)),
+      };
+}
+
+/// The same in the editor.
+class PartBuilder extends EmbedBuilder {
+  const PartBuilder(this.key, {this.home = ''});
+  @override
+  final String key;
+  final String home;
+  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll']) PartBuilder(k, home: home)];
+
+  @override
+  Widget build(BuildContext context, EmbedContext embedContext) {
+    final node = embedContext.node, c = embedContext.controller, part = Part.from({node.value.type: node.value.data});
+    if (part == null) return const NotKept();
+    void put(Object? with_) {
+      final at = node.documentOffset;
+      c.replaceText(at, 1, with_ ?? '', TextSelection.collapsed(offset: at));
+    }
+
+    return PartView(part, style: embedContext.textStyle, home: home, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
+  }
+}
+
+/// A picture from a web page or another program's own thing, pasted along.
+class NotKept extends StatelessWidget {
+  const NotKept({super.key});
+  @override
+  Widget build(BuildContext context) => Text('Something here can\'t be kept. Copy the picture itself and paste it.', style: TextStyle(fontFamily: round, fontSize: 14, color: Look.of(context).quiet));
+}
+
+BlockEmbed blockOf(Part p) => BlockEmbed(p.op.keys.first, p.op.values.first! as String);
+
+/// Puts [p] on a line of its own where the cursor is, and goes on under it.
+void insertPart(QuillController c, Part p) {
+  final sel = c.selection, text = c.document.toPlainText(), at = sel.isValid ? sel.end.clamp(0, c.document.length - 1) : c.document.length - 1;
+  var to = at;
+  if (to > 0 && text[to - 1] != '\n') {
+    c.document.insert(to, '\n');
+    to++;
+  }
+  c.document.insert(to, blockOf(p));
+  if (to + 1 >= c.document.length - 1 || text.substring(at, at + 1) != '\n') c.document.insert(to + 1, '\n');
+  c.updateSelection(TextSelection.collapsed(offset: (to + 2).clamp(0, c.document.length - 1)), ChangeSource.local);
+}
+
+class _PictureView extends StatelessWidget {
+  const _PictureView(this.p, {required this.style, this.onChange, this.onDrop});
+  final Picture p;
+  final TextStyle style;
+  final ValueChanged<Part>? onChange;
+  final VoidCallback? onDrop;
+
+  static const _sizes = {'small': .34, 'half': .62, 'full': 1.0};
+
+  void _look(BuildContext context, Ark ark) => Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.black87,
+        barrierDismissible: true,
+        pageBuilder: (context, _, _) => Stack(children: [
+          Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Center(child: _shown(context, ark, BoxFit.contain)))),
+          SafeArea(child: Align(alignment: Alignment.topRight, child: Padding(padding: const EdgeInsets.all(12), child: IconButton.filledTonal(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded))))),
+        ]),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+      ));
+
+  Widget _shown(BuildContext context, Ark ark, BoxFit fit) => FutureBuilder<Uint8List>(
+        future: ark.picture(p.file),
+        builder: (context, got) {
+          final look = Look.of(context);
+          if (got.data case final Uint8List b) return Image.memory(b, fit: fit, gaplessPlayback: true, semanticLabel: p.caption.isEmpty ? 'Picture' : p.caption);
+          return ColoredBox(color: look.soft, child: got.hasError ? Center(child: Padding(padding: const EdgeInsets.all(12), child: Text('On its way from your other device', textAlign: TextAlign.center, style: TextStyle(fontFamily: round, fontSize: 14, color: look.quiet)))) : null);
+        },
+      );
+
+  Future<void> _change(BuildContext context) async {
+    final did = await showDialog<Object>(
+      context: context,
+      builder: (context) => _PictureSheet(p),
+    );
+    if (did is Picture) onChange!(did);
+    if (did == true) onDrop!();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), ark = Go.maybeOf(context)?.ark;
+    if (ark == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: LayoutBuilder(builder: (context, box) {
+        // Never blown up past its own size, nor taller than a screen.
+        final most = MediaQuery.sizeOf(context).height * .75, w = [box.maxWidth * (_sizes[p.size] ?? 1), p.w, most * p.w / p.h].reduce((a, b) => a < b ? a : b);
+        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Stack(children: [
+            GestureDetector(
+              onTap: () => _look(context, ark),
+              child: ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: w, height: w * p.h / p.w, child: ListenableBuilder(listenable: ark, builder: (context, _) => _shown(context, ark, BoxFit.cover)))),
+            ),
+            if (onChange != null) Positioned(top: 6, right: 6, child: _Change('Change the picture', () => _change(context))),
+          ]),
+          if (p.caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(2, 6, 2, 0), child: Text(p.caption, style: style.copyWith(fontSize: style.fontSize! * .82, fontStyle: FontStyle.italic, color: look.quiet))),
+        ]);
+      }),
+    );
+  }
+}
+
+class _Change extends StatelessWidget {
+  const _Change(this.name, this.tap);
+  final String name;
+  final VoidCallback tap;
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return IconButton(tooltip: name, style: IconButton.styleFrom(backgroundColor: look.card.withValues(alpha: .92), foregroundColor: look.accent), icon: const Icon(Icons.tune_rounded, size: 20), onPressed: tap);
+  }
+}
+
+class _PictureSheet extends StatefulWidget {
+  const _PictureSheet(this.p);
+  final Picture p;
+  @override
+  State<_PictureSheet> createState() => _PictureSheetState();
+}
+
+class _PictureSheetState extends State<_PictureSheet> {
+  late final _words = TextEditingController(text: widget.p.caption);
+  late var _size = widget.p.size;
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Picture'),
+        content: SizedBox(
+          width: 380,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Segments<String>(all: const [('small', 'Small', null), ('half', 'Medium', null), ('full', 'Full', null)], chosen: _size, onPick: (s) => setState(() => _size = s)),
+            const SizedBox(height: 14),
+            TextField(controller: _words, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'Words under it', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, true), child: const Text('Take out')),
+          FilledButton(onPressed: () => Navigator.pop(context, widget.p.sized(_size).says(_words.text.trim())), child: const Text('Done')),
+        ],
+      );
+}
+
+class _TableView extends StatelessWidget {
+  const _TableView(this.t, {required this.style, this.onChange, this.onDrop});
+  final TablePart t;
+  final TextStyle style;
+  final ValueChanged<Part>? onChange;
+  final VoidCallback? onDrop;
+
+  Future<void> _change(BuildContext context) async {
+    final did = await editTable(context, t);
+    if (did is TablePart) onChange!(did);
+    if (did == true) onDrop!();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), size = style.fontSize! * .92, words = style.copyWith(fontSize: size, height: 1.35);
+    final table = LayoutBuilder(builder: (context, box) {
+      final n = t.rows.first.length, least = n * MediaQuery.textScalerOf(context).scale(size) * 6.2, wide = least > box.maxWidth ? least : box.maxWidth;
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: wide,
+          child: Table(
+            border: TableBorder.symmetric(inside: BorderSide(color: look.line)),
+            children: [
+              for (final (i, r) in t.rows.indexed)
+                TableRow(
+                  decoration: BoxDecoration(color: i == 0 && t.head ? look.some : null),
+                  children: [for (final c in r) Padding(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7), child: RichView(Rich.plain(c), style: i == 0 && t.head ? words.copyWith(fontWeight: FontWeight.w700) : words))],
+                ),
+            ],
+          ),
+        ),
+      );
+    });
+    final framed = Container(
+      clipBehavior: Clip.antiAlias,
+      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: look.much)),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
+      child: table,
+    );
+    if (onChange == null) return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: framed);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Semantics(button: true, label: 'Change the table', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _change(context), child: AbsorbPointer(child: framed))),
+    );
+  }
+}
+
+/// Gives back the changed table, true to take it out, or null.
+Future<Object?> editTable(BuildContext context, TablePart t, {bool fresh = false}) => showDialog<Object>(context: context, barrierDismissible: false, builder: (_) => _TableSheet(t, fresh));
+
+class _TableSheet extends StatefulWidget {
+  const _TableSheet(this.t, this.fresh);
+  final TablePart t;
+  final bool fresh;
+  @override
+  State<_TableSheet> createState() => _TableSheetState();
+}
+
+class _TableSheetState extends State<_TableSheet> {
+  late final _cells = [for (final r in widget.t.rows) [for (final c in r) TextEditingController(text: c)]];
+  late bool _head = widget.t.head;
+  final _gone = <TextEditingController>[];
+
+  @override
+  void dispose() {
+    for (final c in [..._cells.expand((r) => r), ..._gone]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  void _row(int? drop) => setState(() => drop == null ? _cells.add([for (final _ in _cells.first) TextEditingController()]) : _gone.addAll(_cells.removeAt(drop)));
+  void _column(int? drop) => setState(() {
+        for (final r in _cells) {
+          drop == null ? r.add(TextEditingController()) : _gone.add(r.removeAt(drop));
+        }
+      });
+  void _move(int from, int to) => setState(() => _cells.insert(to, _cells.removeAt(from)));
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), big = MediaQuery.textScalerOf(context).scale(10) / 10, cell = 132.0 * big;
+    Widget menu(String name, List<(String, VoidCallback?)> all) => PopupMenuButton<VoidCallback>(
+          tooltip: name,
+          icon: Icon(Icons.more_horiz_rounded, size: 18, color: look.quiet),
+          onSelected: (f) => f(),
+          itemBuilder: (_) => [for (final (n, f) in all) if (f != null) PopupMenuItem(value: f, child: Text(n))],
+        );
+    return Dialog(
+      insetPadding: const EdgeInsets.all(14),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 900, maxHeight: 720),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 10, 4),
+            child: Row(children: [
+              Expanded(child: Text('Table', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: look.ink))),
+              if (!widget.fresh) IconButton(tooltip: 'Take the table out', icon: const Icon(Icons.delete_outline_rounded), onPressed: () => Navigator.pop(context, true)),
+              IconButton(tooltip: 'Leave it as it was', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.pop(context)),
+            ]),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    for (var x = 0; x < _cells.first.length; x++) SizedBox(width: cell + 6, child: Align(alignment: Alignment.center, child: menu('Column ${x + 1}', [('Take this column out', _cells.first.length > 1 ? () => _column(x) : null)]))),
+                  ]),
+                  for (final (y, r) in _cells.indexed)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(children: [
+                        for (final (x, c) in r.indexed)
+                          Container(
+                            key: ObjectKey(c),
+                            width: cell,
+                            margin: const EdgeInsets.only(right: 6),
+                            child: TextField(
+                              controller: c,
+                              autofocus: widget.fresh && x == 0 && y == 0,
+                              minLines: 1,
+                              maxLines: 4,
+                              textInputAction: TextInputAction.next,
+                              textCapitalization: TextCapitalization.sentences,
+                              style: TextStyle(fontSize: 15, fontWeight: y == 0 && _head ? FontWeight.w800 : FontWeight.w500, color: look.ink),
+                              decoration: InputDecoration(isDense: true, filled: true, fillColor: y == 0 && _head ? look.some : look.soft, border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none), contentPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10)),
+                            ),
+                          ),
+                        menu('Row ${y + 1}', [('Move up', y > 0 ? () => _move(y, y - 1) : null), ('Move down', y < _cells.length - 1 ? () => _move(y, y + 1) : null), ('Take this row out', _cells.length > 1 ? () => _row(y) : null)]),
+                      ]),
+                    ),
+                ]),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 16, 14),
+            child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 6, children: [
+              Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
+                TextButton.icon(onPressed: _cells.length < 200 ? () => _row(null) : null, icon: const Icon(Icons.table_rows_outlined, size: 18), label: const Text('Add a row')),
+                TextButton.icon(onPressed: _cells.first.length < 12 ? () => _column(null) : null, icon: const Icon(Icons.view_column_outlined, size: 18), label: const Text('Add a column')),
+                TextButton.icon(onPressed: () => setState(() => _head = !_head), icon: Icon(_head ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, size: 18), label: const Text('Names on top')),
+              ]),
+              FilledButton(onPressed: () => Navigator.pop(context, TablePart([for (final r in _cells) [for (final c in r) c.text.trim()]], head: _head)), child: const Text('Done')),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A scroll inside another one: tap it and you're in it.
+class ScrollLink extends StatelessWidget {
+  const ScrollLink({super.key, required this.id, this.home = '', this.onDrop});
+  final String id, home;
+  final VoidCallback? onDrop;
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), go = Go.maybeOf(context);
+    if (go == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: go.ark,
+      builder: (context, _) {
+        final ark = go.ark, p = ark.study.page(id), gone = ark.records['page/$id']?.gone ?? false, n = p == null ? 0 : ark.study.within(id).length;
+        return Material(
+          color: look.soft,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: look.line)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: gone ? () => ark.restore('page', id) : () => go.page(p, id: id, under: home, folder: ark.study.page(home)?.section ?? ''),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              child: Row(children: [
+                Icon(gone ? Icons.delete_outline_rounded : Icons.history_edu_rounded, size: 21, color: gone ? look.quiet : look.accent),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(gone ? 'A deleted scroll' : p?.name ?? 'An empty scroll', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
+                    Text(gone ? 'Tap to bring it back' : p == null ? 'Tap to write in it' : [if (p.title.isNotEmpty && p.plain.trim().isNotEmpty) glance(p.plain), if (n > 0) n == 1 ? '1 scroll in it' : '$n scrolls in it'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet)),
+                  ]),
+                ),
+                if (onDrop != null && (gone || p == null)) IconButton(tooltip: 'Take this line out', icon: const Icon(Icons.close_rounded, size: 18), onPressed: onDrop) else Icon(Icons.chevron_right_rounded, color: look.quiet),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}

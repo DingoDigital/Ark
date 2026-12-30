@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:cryptography/dart.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import 'jw/backup.dart';
@@ -20,6 +22,7 @@ import 'reader/jwpub.dart';
 import 'reader/own.dart';
 import 'reader/shelf.dart';
 import 'reader/words.dart';
+import 'rich.dart' show Picture;
 import 'scripture.dart';
 import 'sound.dart';
 import 'study.dart';
@@ -323,13 +326,67 @@ class Ark extends ChangeNotifier {
     if (knowing != null) await keepBoth();
   }
 
-  Future<void> savePage(String id, {String? title, String? text, String? rich, String? section, bool? sticky, int? colour, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) {
-    final fields = {'title': ?title, 'text': ?text, 'rich': ?rich, 'section': ?section, 'sticky': ?sticky, 'tint': ?colour};
+  Future<void> savePage(String id, {String? title, String? text, String? rich, String? section, String? under, bool? sticky, int? colour, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) {
+    final fields = {'title': ?title, 'text': ?text, 'rich': ?rich, 'section': ?section, 'under': ?under, 'sticky': ?sticky, 'tint': ?colour};
     return _write([
       if (fields.isNotEmpty) (kind: 'page', id: id, fields: {...fields, 'modified': Backup.stamp(DateTime.now())}),
       ..._tagging(id, add, drop),
     ], knowing);
   }
+
+  // Pictures: made small enough to travel, sealed, and sent to the other
+  // devices like the words are.
+
+  final _pictures = <String, Future<Uint8List>>{};
+
+  /// The picture itself. Fails while it hasn't come from another device yet.
+  Future<Uint8List> picture(String file) {
+    if (_pictures.length > 24) _pictures.remove(_pictures.keys.first);
+    return _pictures[file] ??= vault.file(file).catchError((Object e) {
+      _pictures.remove(file);
+      throw e;
+    });
+  }
+
+  /// Keeps a picture. Throws a [VaultError] when it isn't one.
+  Future<Picture> addPicture(Uint8List bytes) async {
+    final ui.Image shown;
+    try {
+      // The device's own reader: it knows the camera's kind, and which way up.
+      final data = await ui.ImmutableBuffer.fromUint8List(bytes), about = await ui.ImageDescriptor.encoded(data);
+      final long = max(about.width, about.height), by = long > 1800 ? 1800 / long : 1.0;
+      final codec = await about.instantiateCodec(targetWidth: max(1, (about.width * by).round()), targetHeight: max(1, (about.height * by).round()));
+      shown = (await codec.getNextFrame()).image;
+    } catch (_) {
+      throw const VaultError('That isn\'t a picture Ark can open.');
+    }
+    final w = shown.width, h = shown.height, raw = (await shown.toByteData(format: ui.ImageByteFormat.rawStraightRgba))!.buffer.asUint8List();
+    shown.dispose();
+    final small = await _pack(raw, w, h), file = await vault.keepFile(small);
+    if (records['picture/$file'] == null) await save([(kind: 'picture', id: file, fields: {'on': true})]);
+    return Picture(file, w.toDouble(), h.toDouble());
+  }
+
+  /// Without what a camera adds, such as where it was taken.
+  static Future<Uint8List> _pack(Uint8List raw, int w, int h) => Isolate.run(() {
+        var p = img.Image.fromBytes(width: w, height: h, bytes: raw.buffer, bytesOffset: raw.offsetInBytes, numChannels: 4);
+        var clear = false;
+        for (var i = 3; i < raw.length && !clear; i += 4) {
+          clear = raw[i] < 255;
+        }
+        for (;;) {
+          if (clear) {
+            final b = img.encodePng(p);
+            if (b.length <= 900000) return b;
+          } else {
+            for (final q in const [86, 74]) {
+              final b = img.encodeJpg(p, quality: q);
+              if (b.length <= 900000) return b;
+            }
+          }
+          p = img.copyResize(p, width: max(1, p.width * 3 ~/ 4), interpolation: img.Interpolation.average);
+        }
+      });
 
   Future<void> delete(String kind, String id) => save([(kind: kind, id: id, fields: {'gone': true})]);
   Future<void> restore(String kind, String id) => save([(kind: kind, id: id, fields: {'gone': false})]);
@@ -370,7 +427,7 @@ class Ark extends ChangeNotifier {
         final mark = records['mark/${r['mark']}'], when = o.values.first.from.at;
         edits.add((kind: r.kind, id: id, fields: {
           'title': title, 'text': text, 'created': r['created'], 'modified': Backup.stamp(DateTime.fromMillisecondsSinceEpoch(when)), //
-          for (final f in const ['rich', 'place', 'block', 'section', 'sticky', 'tint']) f: ?r[f],
+          for (final f in const ['rich', 'place', 'block', 'section', 'under', 'sticky', 'tint']) f: ?r[f],
           if (mark != null && !mark.gone) 'tint': mark['colour'],
         }));
         for (final t in tags) {
@@ -653,12 +710,14 @@ class Ark extends ChangeNotifier {
       return;
     }
     _busy = true;
+    var came = false;
     final before = '${records.seen}';
     if (syncState.isEmpty) syncState = 'Checking…';
     notifyListeners();
     try {
       final relay = _relay ??= await Relay.open(_secret!, host: host ?? Relay.home);
       final r = await Sync(vault, relay, _secret!).round();
+      came = r.files > 0;
       _misses = 0;
       offline = false;
       await keepBoth();
@@ -679,7 +738,7 @@ class Ark extends ChangeNotifier {
     } finally {
       _busy = false;
       // Nothing new: the screens needn't be worked out again.
-      if (!_closed) '${records.seen}' == before ? notifyListeners() : _changed();
+      if (!_closed) '${records.seen}' == before && !came ? notifyListeners() : _changed();
     }
     if (_again) {
       _again = false;

@@ -69,10 +69,14 @@ class Note {
   }
 }
 
-/// A page of Ark's own: not tied to a note, and never sent to JW Library.
+/// A scroll: Ark's own, not tied to a note, and never sent to JW Library. In
+/// the vault it's a `page`, as it was first called.
 class Leaf {
-  Leaf({required this.id, required this.title, required this.text, required this.section, required this.changed, this.kept, this.tags = const [], this.sticky = false, this.colour = 0});
+  Leaf({this.under, required this.id, required this.title, required this.text, required this.section, required this.changed, this.kept, this.tags = const [], this.sticky = false, this.colour = 0});
   final String id, title, text;
+
+  /// The scroll it's in.
+  final String? under;
 
   /// Its folder, "Talks" or "Talks/Public talks"; empty for none.
   final String section;
@@ -86,6 +90,9 @@ class Leaf {
   /// Ark's first pages had signs in them, such as "# ".
   Rich get rich => Rich.on(text, kept, signs: true).rich;
   late final plain = kept == null ? rich.text : text;
+
+  /// The title, or failing that its first words.
+  String get name => title.isNotEmpty ? title : plain.trim().isEmpty ? 'No title' : glance(plain.trim().split('\n').first);
   final DateTime changed;
   late final verses = versesIn('$title\n$plain');
 }
@@ -165,7 +172,7 @@ class Study {
             );
           }(),
       ],
-      pages: [for (final r in records.of('page')) Leaf(id: r.id, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027))]
+      pages: [for (final r in records.of('page')) Leaf(id: r.id, under: r['under'] as String?, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027))]
         ..sort((a, b) => b.changed.compareTo(a.changed)),
       bookmarks: [
         for (final r in records.of('bookmark'))
@@ -174,6 +181,30 @@ class Study {
       ],
     );
   }
+
+  late final Map<String, Leaf> _pages = {for (final p in pages) p.id: p};
+  Leaf? page(String? id) => _pages[id];
+
+  /// The scroll [p] is in. A deleted one holds nothing, and two that were put
+  /// into each other on two devices both stay in sight.
+  Leaf? above(Leaf p) {
+    final up = _pages[p.under], seen = {p.id};
+    for (Leaf? at = up; at != null; at = _pages[at.under]) {
+      if (!seen.add(at.id)) return null;
+    }
+    return up;
+  }
+
+  late final Map<String, List<Leaf>> _within = () {
+    final out = <String, List<Leaf>>{};
+    for (final p in pages) {
+      if (above(p) case final Leaf up) (out[up.id] ??= []).add(p);
+    }
+    return out;
+  }();
+
+  /// The scrolls in one, newest first.
+  List<Leaf> within(String id) => _within[id] ?? const [];
 
   static Place? _place(Object? key) {
     try {

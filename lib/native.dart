@@ -22,6 +22,13 @@ class Native {
     return f?.readAsBytes();
   }
 
+  Future<Uint8List?> pickPicture() async {
+    final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic'], mimeTypes: ['image/*'])]);
+    if (f == null) return null;
+    if (await f.length() > 80000000) throw PlatformException(code: 'big', message: 'That picture is over 80 MB, which is too big.');
+    return f.readAsBytes();
+  }
+
   /// A sound file, and its name.
   Future<(String, Uint8List)?> pickSound() async {
     final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'aac', 'ogg', 'opus', 'flac', 'mp4'], mimeTypes: ['audio/*'])]);
