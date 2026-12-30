@@ -1,22 +1,20 @@
 # Where Ark stands (2026-12-30)
 
-**0.7.0** pushed to `main` on his word. New: his list (CHANGELOG 17 to 25).
+**0.8.0** pushed to `main` on his word. New: CHANGELOG 28 to 33.
 
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
 2. Settings, About on the phone: how many pictures a second. Tell the hub.
 3. A new highlight made in Ark, restored in JW Library: on the same words?
 4. After 2027-01-01: a fresh backup from each device (`tool/inspect_backup.py`).
+5. A restore file through the share menu: is JW Library in the list?
+6. A real playlist from one device to another: does it arrive whole?
 
 Still open from the outset: a note on a whole book; audio on every device;
 changing the recovery key; iPhone. More on the planner.
 
 The app icon is his pick: the paper boat with a written sail, on paper waves at
 sunset (`icon.svg`, `node tool/icons.mjs`).
-
-On the working branch, not on `main` (he says "push"): typed answers merged and
-editable, no stutter after a change, .jwpub on Android, publications through the
-share menu, a restore file straight to JW Library ; playlists merged (CHANGELOG 28 to 33).
 
 # The handover
 
