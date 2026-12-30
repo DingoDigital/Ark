@@ -15,20 +15,20 @@ class Secret {
 
   final Uint8List bytes;
 
-  static const _letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // no I, L, O, U
+  static const letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // no I, L, O, U
 
   static String _write(List<int> bits20) {
     var n = BigInt.zero;
     for (final b in bits20) {
       n = (n << 8) | BigInt.from(b);
     }
-    return [for (var i = 31; i >= 0; i--) _letters[((n >> (5 * i)) & BigInt.from(31)).toInt()]].join();
+    return [for (var i = 31; i >= 0; i--) letters[((n >> (5 * i)) & BigInt.from(31)).toInt()]].join();
   }
 
   static String _check(List<int> bytes) {
     final h = const DartSha256().hashSync([...utf8.encode('ark recovery key'), ...bytes]).bytes;
     final n = h[0] << 12 | h[1] << 4 | h[2] >> 4;
-    return [for (var i = 3; i >= 0; i--) _letters[(n >> (5 * i)) & 31]].join();
+    return [for (var i = 3; i >= 0; i--) letters[(n >> (5 * i)) & 31]].join();
   }
 
   /// Nine groups of four; the last one catches typing mistakes.
@@ -40,10 +40,10 @@ class Secret {
   /// Null if it isn't a recovery key, mistyped ones included.
   static Secret? parse(String typed) {
     final t = typed.toUpperCase().replaceAll(RegExp(r'[\s-]'), '').replaceAll('O', '0').replaceAll(RegExp('[IL]'), '1');
-    if (t.length != 36 || t.split('').any((c) => !_letters.contains(c))) return null;
+    if (t.length != 36 || t.split('').any((c) => !letters.contains(c))) return null;
     var n = BigInt.zero;
     for (final c in t.substring(0, 32).split('')) {
-      n = (n << 5) | BigInt.from(_letters.indexOf(c));
+      n = (n << 5) | BigInt.from(letters.indexOf(c));
     }
     final bytes = [for (var i = 19; i >= 0; i--) ((n >> (8 * i)) & BigInt.from(255)).toInt()];
     return _check(bytes) == t.substring(32) ? Secret(bytes) : null;

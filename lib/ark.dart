@@ -30,6 +30,7 @@ import 'study.dart';
 import 'update.dart';
 import 'vault/change.dart';
 import 'vault/intake.dart';
+import 'vault/join.dart';
 import 'vault/keys.dart';
 import 'vault/relay.dart';
 import 'vault/sync.dart';
@@ -118,10 +119,12 @@ Future<void> saveAll() => Future.wait([for (final w in openWriters.toList()) w()
 
 /// Everything the screens need, on top of the vault.
 class Ark extends ChangeNotifier {
-  Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host, this._shelf, Sound? sound}) : sound = sound ?? Sound();
+  Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host, this._shelf, this._rooms, Sound? sound}) : sound = sound ?? Sound();
 
   final Sound sound;
   late final updates = Updates(this);
+  late final Rooms rooms = _rooms ?? RelayRooms(host: host ?? Relay.home);
+  final Rooms? _rooms;
 
   final KeyPlace keys;
   final Native native;
@@ -1000,6 +1003,7 @@ class Ark extends ChangeNotifier {
   }
 
   Future<void> close() async {
+    if (_closed) return;
     _closed = true;
     _soon?.cancel();
     updates.dispose();

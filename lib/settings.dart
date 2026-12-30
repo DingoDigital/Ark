@@ -7,6 +7,7 @@ import 'backups.dart';
 import 'chapter.dart' show BibleOffer, pickBible;
 import 'audio.dart' show megabytes;
 import 'library.dart' show addFile, dropFile;
+import 'joining.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'speed.dart';
@@ -228,9 +229,9 @@ class _SettingsPageState extends State<SettingsPage> {
           onChanged: ark.setSync,
         ),
         Line(icon: Icons.add_to_home_screen_rounded, title: 'Add a device', onTap: () async {
-          if (ark.lock && !await confirmOwner('Show the key')) return;
+          if (ark.lock && !await confirmOwner('Add a device')) return;
           if (!ark.syncing) await ark.setSync(true);
-          if (mounted) _push(KeyPage(ark: ark, adding: true));
+          if (mounted) _push(AddDevice(ark: ark));
         }),
       ]),
       _panel([

@@ -4,6 +4,7 @@ import 'package:local_auth/local_auth.dart';
 
 import 'ark.dart';
 import 'boat.dart';
+import 'joining.dart';
 import 'look.dart';
 import 'parts.dart';
 
@@ -17,6 +18,7 @@ class Welcome extends StatefulWidget {
 
 class _WelcomeState extends State<Welcome> {
   final _key = TextEditingController();
+  bool _joining = false;
   late bool _typing = widget.ark.stage == Stage.needsKey;
   bool _busy = false;
   String? _wrong;
@@ -50,6 +52,19 @@ class _WelcomeState extends State<Welcome> {
   Widget build(BuildContext context) {
     final look = Look.of(context), ark = widget.ark, failed = ark.stage == Stage.failed, needs = ark.stage == Stage.needsKey;
     final words = TextStyle(fontSize: 16, height: 1.5, color: look.ink);
+    if (_joining && !failed && !needs) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (_, _) => setState(() => _joining = false),
+        child: Scaffold(
+          appBar: AppBar(leading: BackButton(onPressed: () => setState(() => _joining = false)), title: const Text('Join your other device')),
+          body: SafeArea(child: JoinPage(ark: ark, onType: () => setState(() {
+            _joining = false;
+            _typing = true;
+          }))),
+        ),
+      );
+    }
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -67,7 +82,7 @@ class _WelcomeState extends State<Welcome> {
                       : needs
                           ? 'Your notes are here, but this device no longer has the key. Type your recovery key to open them.'
                           : _typing
-                              ? 'On your other device, open Ark, then Settings, Devices and Add a device. Type the key it shows.'
+                              ? 'On your other device, open Ark, then Settings, Devices, Add a device and Show the key. Type it here.'
                               : 'A private home for your study notes. Everything is encrypted on this device.',
                   style: words,
                 ),
@@ -102,7 +117,7 @@ class _WelcomeState extends State<Welcome> {
                     return null;
                   }), child: const Text('Start here')),
                   const SizedBox(height: 8),
-                  OutlinedButton(onPressed: _busy ? null : () => setState(() => _typing = true), child: const Text('I have Ark on another device')),
+                  OutlinedButton(onPressed: _busy ? null : () => setState(() => _joining = true), child: const Text('I have Ark on another device')),
                   if (_wrong != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_wrong!, style: words)),
                 ],
               ]),

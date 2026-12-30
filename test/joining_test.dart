@@ -1,0 +1,123 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:ark/ark.dart';
+import 'package:ark/joining.dart';
+import 'package:ark/vault/join.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'app_test.dart' show phone, surface;
+import 'try_ark.dart';
+import 'vault/join_test.dart' show TestRooms;
+
+/// Time passes both on the screen and for real, until [done].
+Future<void> until(WidgetTester t, bool Function() done) async {
+  for (var i = 0; i < 60 && !done(); i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+    await t.pump(const Duration(milliseconds: 400));
+  }
+  expect(done(), isTrue);
+}
+
+/// Something here always moves, so it never settles.
+Future<void> rest(WidgetTester t) async {
+  for (var i = 0; i < 5; i++) {
+    await t.pump(const Duration(milliseconds: 120));
+  }
+}
+
+void main() {
+  for (final size in [phone, surface, const Size(844, 390), const Size(320, 560)]) {
+    testWidgets('a new device shows its code, is asked about, and gets in (${size.width.toInt()})', (t) async {
+      final rooms = TestRooms(), ark = await open(t, size, rooms: rooms), dir = Directory.systemTemp.createTempSync('ark');
+      final fresh = Ark(folder: dir.path, keys: TestKeys(), native: TestNative(), sound: TestSound(), rooms: rooms, host: 'http://127.0.0.1:9');
+      await t.runAsync(fresh.start);
+      addTearDown(() async {
+        await fresh.close();
+        dir.deleteSync(recursive: true);
+      });
+      void Function(String)? camera;
+      ScanCode.camera = (found) {
+        camera = found;
+        return const SizedBox.expand();
+      };
+      addTearDown(() => ScanCode.camera = null);
+      t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => AddDevice(ark: ark, camera: true)));
+      await settle(t);
+      expect(find.byType(QrCard), findsOneWidget);
+      await t.ensureVisible(find.text('Scan a code'));
+      await t.tap(find.text('Scan a code'));
+      await rest(t);
+      // The new one, kept off the screen; only its code is read.
+      final code = JoinCode.make(fresh: true), j = Joining(code, rooms, every: const Duration(milliseconds: 10));
+      String? number, key;
+      j.enter('A Windows PC', (n) => number = n).then((k) => key = k).ignore();
+      camera!('https://example.com');
+      camera!(JoinCode.make(fresh: false).text);
+      await t.pump();
+      expect(find.textContaining('has notes already'), findsOneWidget);
+      camera!(code.text);
+      await until(t, () => find.text('A Windows PC wants to join').evaluate().isNotEmpty);
+      for (final d in number!.split('')) {
+        expect(find.text(d), findsWidgets);
+      }
+      expect(key, isNull);
+      await t.ensureVisible(find.text('Let it in'));
+      await t.tap(find.text('Let it in'));
+      await until(t, () => key != null);
+      expect(key, ark.recoveryKey);
+      await t.runAsync(j.entered);
+      await until(t, () => find.text('A Windows PC is in').evaluate().isNotEmpty);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('the new device\'s own page: its code, the number, and a no', (t) async {
+    final rooms = TestRooms(), ark = await open(t, surface, rooms: rooms);
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: JoinPage(ark: ark, onType: () {}, scans: false))));
+    await rest(t);
+    final first = t.widget<QrCard>(find.byType(QrCard)).text, code = JoinCode.parse(first)!;
+    expect(code.fresh, isTrue);
+    final has = Joining(code, rooms, every: const Duration(milliseconds: 10));
+    await until(t, () => find.textContaining('asks for this number').evaluate().isNotEmpty);
+    await t.runAsync(() async {
+      await has.knock();
+      await has.refuse();
+    });
+    await until(t, () => find.text('The other device said no.').evaluate().isNotEmpty);
+    await t.tap(find.text('Start again'));
+    await rest(t);
+    expect(t.widget<QrCard>(find.byType(QrCard)).text, isNot(first));
+  });
+
+  testWidgets('the other way: a PC with the notes shows its code and a new phone scans it', (t) async {
+    final rooms = TestRooms(), pc = await open(t, surface, rooms: rooms), dir = Directory.systemTemp.createTempSync('ark');
+    final fresh = Ark(folder: dir.path, keys: TestKeys(), native: TestNative(), sound: TestSound(), rooms: rooms, host: 'http://127.0.0.1:9');
+    await t.runAsync(fresh.start);
+    addTearDown(() async {
+      await fresh.close().timeout(const Duration(seconds: 1), onTimeout: () {});
+      dir.deleteSync(recursive: true);
+    });
+    void Function(String)? camera;
+    ScanCode.camera = (found) {
+      camera = found;
+      return const SizedBox.expand();
+    };
+    addTearDown(() => ScanCode.camera = null);
+    // Both side by side; a PC never offers to scan.
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Row(children: [Expanded(child: AddDevice(ark: pc, camera: false)), Expanded(child: Scaffold(body: JoinPage(ark: fresh, onType: () {}, scans: true)))])));
+    await rest(t);
+    expect(find.text('Scan a code'), findsNothing);
+    camera!(t.widget<QrCard>(find.byType(QrCard)).text);
+    await until(t, () => find.text('Let it in').evaluate().isNotEmpty);
+    expect(find.text('Now say yes there'), findsOneWidget);
+    expect(fresh.stage, Stage.fresh);
+    await t.tap(find.text('Let it in'));
+    await until(t, () => fresh.stage == Stage.open && find.textContaining(' is in').evaluate().isNotEmpty);
+    expect(fresh.recoveryKey, pc.recoveryKey);
+    // There's no mailbox here: it would go on trying.
+    unawaited(fresh.close());
+    await rest(t);
+  });
+}

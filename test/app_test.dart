@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:ark/ark.dart';
 import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/joining.dart';
 import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
 import 'package:ark/player.dart';
@@ -193,7 +194,12 @@ void main() {
 
   testWidgets('first start: begin here, or type the key of another device', (t) async {
     final ark = await open(t, phone, fresh: true);
+    ScanCode.camera = (_) => const SizedBox.expand();
+    addTearDown(() => ScanCode.camera = null);
     await t.tap(find.text('I have Ark on another device'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.text('Type the key instead').hitTestable());
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'ABCD-EFGH');
     await t.tap(find.text('Join'));

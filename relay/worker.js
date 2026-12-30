@@ -2,12 +2,14 @@
 // How devices use it: docs/SYNC.md.   Put live: relay/deploy.sh
 import {DurableObject} from 'cloudflare:workers';
 
-const LETTER = 1.5e6, POST = 8e6, ANSWER = 2e6, BOX = 500e6, BOXES = 20;
+const NOTE = 2048, ROOMS = 200, STAY = 10 * 60e3, LETTER = 1.5e6, POST = 8e6, ANSWER = 2e6, BOX = 500e6, BOXES = 20;
 const no = (status, why) => new Response(why, {status});
 const hash = async t => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))));
 
 export default {
   async fetch(request, env) {
+    const room = new URL(request.url).pathname.match(/^\/v1\/room\/([\w-]{43})\/([abc])$/);
+    if (room) return env.DOOR.get(env.DOOR.idFromName('door')).fetch(request);
     const [, v, box, more] = new URL(request.url).pathname.split('/'), key = request.headers.get('authorization')?.match(/^Bearer ([\w-]{43})$/)?.[1];
     if (v !== 'v1' || !/^[\w-]{43}$/.test(box ?? '') || more !== undefined) return no(404, 'Nothing here.');
     if (!key) return no(401, 'No key.');
@@ -79,12 +81,30 @@ export class Box extends DurableObject {
   webSocketClose(s, code) { try { s.close(code === 1005 || code === 1006 ? 1000 : code); } catch {} }
 }
 
-/** Counts the boxes. */
+/** Counts the boxes, and holds the few sealed notes two devices leave each other while one joins (docs/SYNC.md). */
 export class Door extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    ctx.storage.sql.exec('create table if not exists boxes (id text primary key)');
+    ctx.storage.sql.exec('create table if not exists boxes (id text primary key); create table if not exists rooms (id text primary key, body blob not null, until integer not null)');
   }
+  // Each place in a room is written once; after ten minutes it's gone.
+  async fetch(request) {
+    const [, , , room, slot] = new URL(request.url).pathname.split('/'), id = room + slot, sql = this.ctx.storage.sql, now = Date.now(), head = {'cache-control': 'no-store'};
+    if (request.method === 'GET') {
+      const got = sql.exec('select body from rooms where id = ? and until > ?', id, now).toArray()[0];
+      return got ? new Response(got.body, {headers: {...head, 'content-type': 'application/octet-stream'}}) : no(404, 'Nothing yet.');
+    }
+    if (request.method !== 'PUT') return no(405, 'GET or PUT.');
+    if (Number(request.headers.get('content-length') ?? NOTE + 1) > NOTE) return no(413, 'Too big.');
+    const body = await request.arrayBuffer();
+    if (!body.byteLength || body.byteLength > NOTE) return no(413, 'Too big.');
+    sql.exec('delete from rooms where until <= ?', now);
+    if (sql.exec('select 1 from rooms where id = ?', id).toArray().length) return no(409, 'Taken.');
+    if (sql.exec('select count(*) as n from rooms').one().n >= ROOMS) return no(507, 'Too many at once.');
+    sql.exec('insert into rooms values (?, ?, ?)', id, body, now + STAY);
+    return new Response(null, {status: 204, headers: head});
+  }
+
   admit(id) {
     const q = (s, ...a) => this.ctx.storage.sql.exec(s, ...a).one().n;
     if (q('select count(*) as n from boxes where id = ?', id)) return true;

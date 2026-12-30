@@ -11,7 +11,9 @@ import 'package:ark/page_view.dart';
 import 'package:ark/parts.dart' show Line;
 import 'package:ark/boat.dart';
 import 'package:ark/bubble.dart';
+import 'package:ark/joining.dart';
 import 'package:ark/player.dart';
+import 'package:ark/vault/join.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
@@ -27,6 +29,7 @@ import 'jw/made_up.dart';
 import 'inside_test.dart' show madeUpPicture;
 import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
+import 'vault/join_test.dart' show TestRooms;
 
 /// Pictures of every screen, to look at: `SHOTS=<folder> flutter test test/shots.dart`.
 void main() {
@@ -303,6 +306,32 @@ void main() {
         await ark.player.stop();
         await back();
         await settle(t);
+      });
+      await part('join', () async {
+        final rooms = ark.rooms as TestRooms, nav = t.state<NavigatorState>(find.byType(Navigator).last);
+        await t.runAsync(() => ark.choose('moves', false));
+        ScanCode.camera = (_) => const ColoredBox(color: Color(0xFF39424E));
+        addTearDown(() => ScanCode.camera = null);
+        nav.push(MaterialPageRoute<void>(builder: (_) => AddDevice(ark: ark, camera: !wide)));
+        await settle(t);
+        await shot(t, '$name-45-add');
+        final code = JoinCode.parse(t.widget<QrCard>(find.byType(QrCard)).text)!;
+        File('$to/$name-code.txt').writeAsStringSync(code.text);
+        await t.runAsync(() async {
+          Joining(code, rooms).enter('A phone', (_) {}).ignore();
+          await Future<void>.delayed(const Duration(milliseconds: 1700));
+        });
+        await t.pump(const Duration(seconds: 2));
+        await settle(t);
+        await shot(t, '$name-46-ask');
+        nav.pop();
+        await settle(t);
+        nav.push(MaterialPageRoute<void>(builder: (_) => Scaffold(appBar: AppBar(title: const Text('Join your other device')), body: SafeArea(child: JoinPage(ark: ark, onType: () {}, scans: !wide)))));
+        await settle(t);
+        await shot(t, '$name-47-join');
+        nav.pop();
+        await settle(t);
+        await t.runAsync(() => ark.choose('moves', true));
       });
       await part('quote', () async {
         await t.runAsync(() => ark.save([(kind: 'note', id: 'zz', fields: {'title': 'For the study', 'text': 'Compare w26.01 2 ¶1 with Romans 12:2, and see cl chap. 5.', 'modified': DateTime.now().toUtc().toIso8601String()})]));
