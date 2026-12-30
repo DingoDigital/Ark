@@ -115,6 +115,7 @@ jobs:
           flutter create --org "com.dingo" --project-name "ark" --platforms windows .
           git checkout -- .
           flutter pub get
+          test -f windows/runner/resources/app_icon.ico && cp icons/app.ico windows/runner/resources/app_icon.ico
           sed -i 's/L"ark"/L"Ark"/' windows/runner/main.cpp
           grep -q 'L"Ark"' windows/runner/main.cpp || { echo "::error::Window title not found in main.cpp: the generator changed"; exit 1; }
       - run: flutter build windows --release --build-number="$BUILD"

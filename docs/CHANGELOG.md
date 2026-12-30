@@ -36,3 +36,6 @@
    accents; ten app icons to pick from; the note's colour behind its editor;
    every way of writing a scripture; links or bubbles; read or write; the
    floating verse box. (0.4.0; the icon waits for his pick.)
+11. [~] 2026-12-30. App icon: more in the direction of the paper boat and the
+   ark on the water; then the written sail's boat in the paper waves scene.
+   Windows had the stock icon until now. (0.4.0, build 7.)

@@ -62,3 +62,8 @@ How each area works and why. Read the section before changing it.
 - Pictures of every screen: `SHOTS=<folder> flutter test test/shots.dart`.
 - `flutter test --total-shards 4 --shard-index <0-3> test/app_test.dart`, all
   four at once, is the quick way through the screens.
+
+## The icon
+- `icon.svg` is a whole scene that runs on past its edges: Android cuts its own
+  shape, Windows gets `icons/app.ico` (small sizes come closer to the boat).
+  `node tool/icons.mjs` draws them all; the Windows job copies the `.ico` in.

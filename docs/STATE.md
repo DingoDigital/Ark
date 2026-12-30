@@ -10,9 +10,10 @@ To try first, in this order:
 2. Make a file to restore, and restore it on the device that matters least.
 3. Make a new backup there and bring it in: Ark should say nothing was lost.
 
-Open for Luca: the app icon (ten were drawn; the old hull stays until he picks).
+The app icon is his pick: the paper boat with a written sail, on paper waves at
+sunset (`icon.svg`, `node tool/icons.mjs`).
 
-Next: that icon; a fresh backup from after the 2027-01-01 overhaul (Ark refuses
+Next: a fresh backup from after the 2027-01-01 overhaul (Ark refuses
 unknown formats until it's checked); making highlights in Ark; QR code for
 adding a device; pictures and audio in pages; reading JW Library's folder on
 Windows.
@@ -39,8 +40,6 @@ Moved from the session "JW Library backup automation" to the Ark session.
   zipped; not yet run on a real PC) on Releases. No store; the Play job is a
   no-op without its secret; iPhone only with `[ios]`. Build 3 is the first
   good one. The app itself is still the starter's blank screen.
-- `icon.svg`: a placeholder mark (hull with a house), icons made from it.
-  The Look item replaces it.
 
 ## Luca's decisions
 - Easiest path per device (Android: Backup > Share > Ark; Surface: read JW
