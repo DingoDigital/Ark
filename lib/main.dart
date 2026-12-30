@@ -11,17 +11,11 @@ import 'package:path_provider/path_provider.dart';
 import 'ark.dart';
 import 'home.dart';
 import 'look.dart';
-import 'update.dart';
 import 'window.dart';
 import 'welcome.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
-  // The new Ark, asked by the old one to take its place: nothing is drawn.
-  if (args.length == 2 && args[0] == '--replace') {
-    takePlace(args[1]);
-    return;
-  }
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Gentium Book Plus'], await rootBundle.loadString('fonts/OFL-gentium-book-plus.txt'));
     yield LicenseEntryWithLineBreaks(['Nunito'], await rootBundle.loadString('fonts/OFL-nunito.txt'));

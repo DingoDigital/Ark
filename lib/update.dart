@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive_io.dart';
 import 'package:cryptography/dart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -27,9 +26,11 @@ class Newer {
   /// Null when [release], as GitHub tells it, has nothing newer than [than]
   /// for this kind of device, or isn't whole.
   static Newer? of(Map<String, Object?> release, {required int than, required bool windows}) {
+    final build = int.tryParse(RegExp(r'^build-(\d+)$').firstMatch('${release['tag_name']}')?[1] ?? '');
+    if (build == null || build <= than) return null;
     for (final a in (release['assets'] as List? ?? const []).cast<Map<String, Object?>>()) {
-      final build = int.tryParse(RegExp(windows ? r'^ark-windows-(\d+)\.zip$' : r'^ark-(\d+)\.apk$').firstMatch('${a['name']}')?[1] ?? ''), digest = RegExp(r'^sha256:([0-9a-f]{64})$').firstMatch('${a['digest']}')?[1], size = a['size'], at = '${a['browser_download_url']}';
-      if (build == null || build <= than || digest == null || size is! int || size <= 0 || size > 400000000 || !at.startsWith('$page/download/')) continue;
+      final digest = RegExp(r'^sha256:([0-9a-f]{64})$').firstMatch('${a['digest']}')?[1], size = a['size'], at = '${a['browser_download_url']}';
+      if (a['name'] != (windows ? 'Ark-Windows.exe' : 'Ark-Android.apk') || digest == null || size is! int || size <= 0 || size > 400000000 || !at.startsWith('$page/download/')) continue;
       return Newer(build, '${release['name'] ?? ''}', '${release['body'] ?? ''}'.trim(), Uri.parse(at), size, digest);
     }
     return null;
@@ -88,8 +89,6 @@ class Updates extends ChangeNotifier {
     // What an update left behind is of no more use once this one runs.
     unawaited(Future(() async {
       if (await _place.exists()) await _place.delete(recursive: true);
-      final old = Directory('${File(Platform.resolvedExecutable).parent.path}${Platform.pathSeparator}.old');
-      if (windows && await old.exists()) await old.delete(recursive: true);
     }).onError((_, _) {}));
     if (!ark.choice('updates', true)) return;
     await look(quiet: true);
@@ -125,7 +124,7 @@ class Updates extends ChangeNotifier {
     if (n == null || going != null || ready) return;
     going = 0;
     _say('');
-    final to = File('${_place.path}/${windows ? 'ark.zip' : 'ark.apk'}');
+    final to = File('${_place.path}/${windows ? 'ark.exe' : 'ark.apk'}');
     IOSink? out;
     try {
       await _place.create(recursive: true);
@@ -166,14 +165,10 @@ class Updates extends ChangeNotifier {
     if (f == null) return null;
     try {
       if (!windows) return await ark.native.install(f.path) == 'allow' ? 'Allow Ark to install its updates there, then come back and tap Update again.' : null;
-      final from = Directory('${_place.path}/new'), here = File(Platform.resolvedExecutable);
-      await unpack(f, from);
-      final exe = File('${from.path}/${here.uri.pathSegments.last}');
-      if (!await exe.exists()) return 'The update isn\'t whole. Get it again from the releases page.';
       if (ark.tape.going) return 'A recording is being made. Finish it first.';
       await saveAll();
-      // It waits until this one is gone.
-      await Process.start(exe.path, ['--replace', here.parent.path], mode: ProcessStartMode.detached, workingDirectory: from.path);
+      // The installer waits until this one is gone, and opens the new one.
+      await Process.start(f.path, const ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], mode: ProcessStartMode.detached);
       await ark.close();
       exit(0);
     } on PlatformException catch (e) {
@@ -190,111 +185,6 @@ class Updates extends ChangeNotifier {
         'room' => 'There isn\'t enough room on this phone for the update.',
         _ => 'Android didn\'t take the update.',
       };
-}
-
-/// Takes the .zip at [from] apart into [to]. A name that would lead out of the
-/// folder stops it.
-Future<void> unpack(File from, Directory to) async {
-  if (await to.exists()) await to.delete(recursive: true);
-  await to.create(recursive: true);
-  final all = ZipDecoder().decodeBytes(await from.readAsBytes());
-  for (final f in all.files) {
-    final name = f.name.replaceAll(r'\', '/');
-    if (name.startsWith('/') || name.contains(':') || name.split('/').contains('..')) throw const FormatException('A name in the file leads out of it');
-    if (!f.isFile) continue;
-    final out = File('${to.path}/$name');
-    await out.parent.create(recursive: true);
-    await out.writeAsBytes(f.readBytes()!, flush: true);
-  }
-}
-
-/// The new Ark's first job, run from where it was unpacked: wait until the old
-/// one is gone from [to], take its place, and leave the old one beside it in
-/// `.old`. If anything goes wrong everything is put back. True if it worked.
-Future<bool> replace(Directory from, Directory to, String exe, {Duration patience = const Duration(seconds: 60), void Function(String)? tell}) async {
-  // A virus scanner may hold a new file for a moment: then once more.
-  Future<void> again(Future<Object?> Function() work) async {
-    for (var i = 0;; i++) {
-      try {
-        await work();
-        return;
-      } on FileSystemException {
-        if (i == 20) rethrow;
-        await Future<void>.delayed(Duration(milliseconds: 25 * (i + 1)));
-      }
-    }
-  }
-
-  final end = DateTime.now().add(patience);
-  while (true) {
-    try {
-      // A program that runs can't be opened to write in.
-      final f = await File('${to.path}/$exe').open(mode: FileMode.append);
-      await f.close();
-      break;
-    } on FileSystemException catch (e) {
-      if (DateTime.now().isAfter(end)) {
-        tell?.call('Still running: $e');
-        return false;
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-  }
-  tell?.call('The old one is gone');
-  final old = Directory('${to.path}/.old'), moved = <String>[], put = <String>[];
-  try {
-    if (await old.exists()) await again(() => old.delete(recursive: true));
-    await for (final f in from.list(recursive: true)) {
-      if (f is! File) continue;
-      final name = f.path.substring(from.path.length + 1), here = File('${to.path}/$name');
-      if (await here.exists()) {
-        final aside = File('${old.path}/$name');
-        await aside.parent.create(recursive: true);
-        await again(() => here.rename(aside.path));
-        moved.add(name);
-      }
-      await here.parent.create(recursive: true);
-      put.add(name);
-      await again(() => f.copy(here.path));
-    }
-    tell?.call('Replaced ${moved.length}, put ${put.length}');
-    return true;
-  } on FileSystemException catch (e) {
-    tell?.call('Put back: $e');
-    for (final name in put) {
-      await File('${to.path}/$name').delete().then((_) {}, onError: (_) {});
-    }
-    for (final name in moved) {
-      await File('${old.path}/$name').rename('${to.path}/$name').then((_) {}, onError: (_) {});
-    }
-    return false;
-  }
-}
-
-/// Runs as the new Ark, before anything is drawn.
-Future<Never> takePlace(String where) async {
-  final me = File(Platform.resolvedExecutable), to = Directory(where), exe = me.uri.pathSegments.last;
-  // What happened, beside the new one: only for finding out what went wrong.
-  final log = File('${me.parent.path}.log');
-  void tell(String s) {
-    try {
-      log.writeAsStringSync('${DateTime.now().toIso8601String()} $s\n', mode: FileMode.append, flush: true);
-    } catch (_) {}
-  }
-
-  tell('From ${me.path} to $where');
-  try {
-    await replace(me.parent, to, exe, tell: tell);
-  } catch (e) {
-    tell('Stopped: $e');
-  }
-  try {
-    await Process.start('$where${Platform.pathSeparator}$exe', const [], mode: ProcessStartMode.detached, workingDirectory: where);
-    tell('Started');
-  } catch (e) {
-    tell('Not started: $e');
-  }
-  exit(0);
 }
 
 /// On Home while there's a newer Ark; in Settings always, with the switch.

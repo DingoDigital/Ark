@@ -10,14 +10,15 @@ This page wins where they differ.
   dbf7e6f3-5434-4e99-9097-8fa88ceb38b8). Do a round at the start
   (`docs/method/planner/README.md`).
 - Tests on: Android phone, Surface (Windows).
-- Not on dingodigital.app or the hub yet (Luca, 2026-12-29): no site, no
-  front page, no hub tab until he says so. `"site": ""` in `project.json`.
+- On dingodigital.app with download buttons (Luca, 2026-12-30); the hub makes
+  that page. No site of its own: `"site": ""` in `project.json`.
 - `project.json`: name, app id, address, colour; `"public": false` asks search
   engines to stay away; `"apps": true` starts the phone builds.
 - **"push"** = what's ready goes to `main` (CI checks and, once `"apps": true`,
   builds). No website. Only when Luca says it.
-- Apps are on (`"apps": true`): every push to `main` puts `ark-<n>.apk` and
-  `ark-windows-<n>.zip` on the repo's Releases page. No store (Luca,
+- Apps are on (`"apps": true`): every push to `main` puts `Ark-Android.apk`
+  and `Ark-Windows.exe` on the repo's Releases page (the site and Ark's own updates
+  use these names: never change them). No store (Luca,
   2026-12-29); the Play job does nothing without its secret. iPhone only
   with `[ios]` in the commit message.
 - Versions: `pubspec.yaml`. What's new, in plain words: `whatsnew.txt`.

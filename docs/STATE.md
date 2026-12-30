@@ -1,7 +1,6 @@
 # Where Ark stands (2026-12-30)
 
-**0.7.0** is on the working branch, not on `main`: he hasn't said "push".
-0.6.0 (build 11) is what's on `main`. New: his list (CHANGELOG 17 to 24).
+**0.7.0** pushed to `main` on his word. New: his list (CHANGELOG 17 to 25).
 
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
@@ -32,9 +31,9 @@ Moved from the session "JW Library backup automation" to the Ark session.
 - Planner: https://claude.ai/artifact/UAS6RSEJW2h8yzpzdEoeKq (slug
   `dbf7e6f3-5434-4e99-9097-8fa88ceb38b8`), 25+ items in four groups, its
   link in `CLAUDE.md`. Every decision below is on it too.
-- Builds: `"apps": true`. Every push to `main` makes `ark-<n>.apk` (opened
-  on an emulator in CI) and `ark-windows-<n>.zip` (Flutter Windows desktop,
-  zipped; not yet run on a real PC) on Releases. No store; the Play job is a
+- Builds: `"apps": true`. Every push to `main` makes `Ark-Android.apk` (opened
+  on an emulator in CI) and `Ark-Windows.exe` (an installer,
+  `tool/windows.iss`; CI installs, opens and updates it) on Releases. No store; the Play job is a
   no-op without its secret; iPhone only with `[ios]`. Build 3 is the first
   good one. The app itself is still the starter's blank screen.
 

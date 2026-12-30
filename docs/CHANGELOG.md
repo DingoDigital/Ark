@@ -100,3 +100,6 @@
 22. [x] 2026-12-30. Everything checked in landscape and dark.
 23. [~] 2026-12-30. His own signing key made; all three secrets are in.
 24. [x] 2026-12-30. The QR code both ways, as the desktop has no camera. (0.7.0.)
+25. [~] 2026-12-30. Windows as one .exe (an installer); pushed to `main`; Ark on
+   dingodigital.app with download buttons to the latest release; the hub told
+   about the brainstorm skill.

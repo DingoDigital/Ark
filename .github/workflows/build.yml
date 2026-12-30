@@ -66,7 +66,7 @@ jobs:
           mkdir dist-apps
           flutter build apk --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
           flutter build appbundle --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
-          cp build/app/outputs/flutter-apk/app-release.apk "dist-apps/ark-$BUILD.apk"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist-apps/Ark-Android.apk"
           cp build/app/outputs/bundle/release/app-release.aab "dist-apps/ark-$BUILD.aab"
       - uses: actions/upload-artifact@v4
         with: { name: android, path: dist-apps/ }
@@ -128,37 +128,43 @@ jobs:
       - run: flutter build windows --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
         # local_auth_windows still uses what Visual Studio 2026 calls deprecated.
         env: { CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS }
-      - name: Zip it
+      - name: One .exe that installs it
         shell: pwsh
         run: |
-          New-Item -ItemType Directory dist-apps | Out-Null
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "dist-apps\ark-windows-$env:BUILD.zip"
-      # It must open and stay open; and a newer one must be able to take an older one's place.
-      - name: Start it, and let it replace a copy
+          # What Ark is built with, for a PC that has none of it yet.
+          foreach ($d in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$env:SystemRoot\System32\$d" build\windows\x64\runner\Release }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          $version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version: *([0-9.]+)').Groups[1].Value
+          & $iscc /Qp "/DVersion=$version.$env:BUILD" "/DRoot=$pwd" tool\windows.iss
+          if ($LASTEXITCODE) { throw "The installer wasn't made" }
+      # It must install, open and stay open; and an Ark that's running must be able to update itself.
+      - name: Install it, start it, update it
         shell: pwsh
         run: |
-          $new = "$env:RUNNER_TEMP\new"; $app = "$env:RUNNER_TEMP\app"
-          Expand-Archive "dist-apps\ark-windows-$env:BUILD.zip" $new; Copy-Item $new $app -Recurse
-          Set-Content "$app\data\flutter_assets\version.json" "old"
-          $old = Start-Process "$app\ark.exe" -PassThru; Start-Sleep 12; $old.Refresh()
-          if ($old.HasExited) { throw "Ark closed by itself ($($old.ExitCode))" }
-          if (-not $old.MainWindowTitle) { throw "Ark shows no window" }
+          $setup = "$pwd\dist-apps\Ark-Windows.exe"; $app = "$env:LOCALAPPDATA\Programs\Ark"
+          function Running { @(Get-Process ark -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$app\ark.exe" }) }
+          $s = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', "/LOG=$pwd\setup1.log" -PassThru
+          if (-not $s.WaitForExit(120000) -or $s.ExitCode) { throw "It didn't install ($($s.ExitCode))" }
+          Start-Sleep 12; $old = Running
+          if ($old.Count -ne 1) { throw "Ark didn't open, or closed by itself: $($old.Count)" }
+          if (-not $old[0].MainWindowTitle) { throw "Ark shows no window" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Ark.lnk")) { throw "It isn't in the Start menu" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
           [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\windows.png")
-          Start-Process "$new\ark.exe" -ArgumentList '--replace', $app; Start-Sleep 3
-          Stop-Process $old
-          # Until it says it started the new one, a minute at most.
-          for ($n = 0; $n -lt 60 -and -not ((Test-Path "$new.log") -and (Select-String -Quiet 'tarted' "$new.log")); $n++) { Start-Sleep 1 }
-          Start-Sleep 5; if (Test-Path "$new.log") { Get-Content "$new.log" } else { Write-Host "It wrote nothing" }
-          Get-Process ark -ErrorAction SilentlyContinue | Select-Object Id, Path, MainWindowTitle | Format-List
-          if ((Get-Content "$app\data\flutter_assets\version.json" -Raw).Trim() -eq "old") { throw "The files weren't replaced" }
-          $now = @(Get-Process ark -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$app\ark.exe" })
-          if ($now.Count -ne 1) { throw "The new one didn't start: $($now.Count)" }
+          # The update, the way Ark does it: start the installer, then close.
+          Set-Content "$app\data\left-over.txt" "old"
+          $s = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$pwd\setup2.log" -PassThru
+          Start-Sleep 2; Stop-Process $old[0]
+          if (-not $s.WaitForExit(120000) -or $s.ExitCode) { Get-Content setup2.log -Tail 40; throw "It didn't update ($($s.ExitCode))" }
+          Start-Sleep 8; $now = Running
+          if (Test-Path "$app\data\left-over.txt") { throw "The files weren't replaced" }
+          if ($now.Count -ne 1 -or $now[0].Id -eq $old[0].Id) { throw "The new one didn't open: $($now.Count)" }
           $now | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: windows-launch, path: windows.png, if-no-files-found: ignore }
+        with: { name: windows-launch, path: "windows.png\nsetup1.log\nsetup2.log", if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist-apps/ }
 
@@ -222,7 +228,7 @@ jobs:
         with: { name: android, path: dist }
       - uses: actions/download-artifact@v4
         with: { name: windows, path: dist }
-      - run: rm -f dist/*.aab   # no store for now: the .apk and the Windows zip only
+      - run: rm -f dist/*.aab   # no store for now: the .apk and the Windows .exe only, always under the same names (the website links to them)
       - name: What it's called
         run: |
           echo "NAME=Ark $(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml) (build ${{ github.run_number }})" >> "$GITHUB_ENV"
