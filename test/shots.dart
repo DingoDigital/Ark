@@ -4,7 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:ark/ark.dart';
 import 'package:ark/chapter.dart' show BibleButton;
+import 'package:ark/library.dart' show ArticlePage;
 import 'package:ark/mark_bar.dart';
+import 'package:ark/page_view.dart';
 import 'package:ark/parts.dart' show Line;
 import 'package:ark/boat.dart';
 import 'package:ark/jw/place.dart';
@@ -17,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'jw/made_up.dart';
+import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
 
 /// Pictures of every screen, to look at: `SHOTS=<folder> flutter test test/shots.dart`.
@@ -131,6 +134,35 @@ void main() {
         await tab('A Made-up Article');
         await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
         await shot(t, '$name-07-article');
+      });
+      await part('pdf', () async {
+        final f = Platform.environment['PDF'], key = (await t.runAsync(() => ark.addOwn('A Made-up Booklet.pdf', f == null ? pubs.pdf() : File(f).readAsBytesSync())))!;
+        final own = ark.own.firstWhere((o) => o.key == key), page = own.parts[f == null ? 0 : int.parse(Platform.environment['PAGE'] ?? '2')];
+        final at = Place(symbol: key.split('|').first, language: 0, document: page.document);
+        await t.runAsync(() async {
+          await ark.highlight(Put(at), [[1, 2, 2, 12]], 1);
+          final m = await ark.highlight(Put(at), [[1, 2, 16, 22]], 3);
+          await ark.saveNote('onpdf', title: 'A made-up note', text: 'On words in the PDF itself.', put: Put(at, block: [1, 2]).on(m, 3));
+        });
+        await go('Library');
+        await shot(t, '$name-20-library-own');
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => ArticlePage(ark: ark, publication: key, document: page.document)));
+        await settle(t, until: () => find.byType(LivePage).evaluate().isNotEmpty);
+        for (var i = 0; i < 12; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+          await t.pump(const Duration(milliseconds: 60));
+        }
+        await shot(t, '$name-21-pdf');
+        final box = t.getRect(find.byKey(const ValueKey('paper')));
+        final g = await t.startGesture(box.topLeft + Offset(box.width * .2, box.width * 153 / 612));
+        await t.pump(const Duration(milliseconds: 700));
+        await g.moveTo(box.topLeft + Offset(box.width * .5, box.width * 153 / 612));
+        await t.pump(const Duration(milliseconds: 50));
+        await g.up();
+        await shot(t, '$name-22-pdf-chosen');
+        await t.tap(find.text('Text').hitTestable());
+        await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
+        await shot(t, '$name-23-pdf-text');
       });
       await part('notes', () async {
         await go('Notes');

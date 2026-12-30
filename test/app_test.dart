@@ -6,6 +6,7 @@ import 'package:ark/ark.dart';
 import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/mark_bar.dart';
+import 'package:ark/page_view.dart';
 import 'package:ark/parts.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'jw/made_up.dart';
+import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
 
 const phone = Size(390, 844), surface = Size(1280, 800);
@@ -498,6 +500,56 @@ void main() {
     expect(await t.runAsync(() => ark.vault.hasFile(f.file)), isFalse);
     expect(ark.study.notes.single.id, 'mine');
   });
+
+  for (final size in [phone, surface]) {
+    testWidgets('a PDF is shown as it looks, and its words are marked on it (${size.width.toInt()})', (t) async {
+      final ark = await open(t, size, samples: false);
+      final key = (await t.runAsync(() => ark.addOwn('Booklet.pdf', pubs.pdf())))!;
+      await to(t, 'Library');
+      await press(t, find.text('Booklet'));
+      await settle(t, until: () => find.text('Page 1').evaluate().isNotEmpty);
+      await press(t, find.text('Page 1'));
+      await settle(t, until: () => find.byType(LivePage).evaluate().isNotEmpty);
+      final box = t.getRect(find.byKey(const ValueKey('paper'))), by = box.width / 612;
+      Offset on(double x, double y) => box.topLeft + Offset(x, y) * by;
+      // "Some made-up words", in the first line of its second piece.
+      if (size == surface) {
+        final g = await t.startGesture(on(64, 117), kind: PointerDeviceKind.mouse);
+        await t.pump(const Duration(milliseconds: 50));
+        await g.moveTo(on(140, 117));
+        await t.pump(const Duration(milliseconds: 50));
+        await g.moveTo(on(190, 117));
+        await t.pump(const Duration(milliseconds: 50));
+        await g.up();
+        await g.removePointer();
+      } else {
+        final g = await t.startGesture(on(70, 117));
+        await t.pump(const Duration(milliseconds: 700));
+        await g.moveTo(on(190, 117));
+        await t.pump(const Duration(milliseconds: 50));
+        await g.up();
+      }
+      await settle(t);
+      expect(find.byType(MarkBar), findsOneWidget);
+      await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.bySemanticsLabel('Green')));
+      await settle(t, until: () => ark.study.inDocuments.isNotEmpty);
+      final m = ark.study.inDocuments.values.single.single;
+      expect((m.verse, m.colour, m.start), (2, 2, 0));
+      expect(ark.counting.count.span('Some made-up words stand here', m.start, m.end), (0, 18));
+      // A tap on it brings the bar back, for a note on it.
+      await t.tapAt(on(100, 117));
+      await settle(t);
+      await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.text('Note')));
+      await settle(t);
+      expect(find.byType(NoteForm), findsOneWidget);
+      expect(find.text('Some made-up words'), findsOneWidget);
+      // Its words alone, with the same highlight.
+      await press(t, find.text('Text'));
+      await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
+      expect(t.widgetList<MarkedText>(find.byType(MarkedText)).expand((w) => w.marks).length, 1);
+      expect(ark.isOwn(key), isTrue);
+    });
+  }
 
   testWidgets('highlights sit on the words themselves', (t) async {
     final ark = await open(t, surface, bible: true);

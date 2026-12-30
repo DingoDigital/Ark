@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -11,6 +12,7 @@ import 'look.dart';
 import 'mark_bar.dart';
 import 'marking.dart';
 import 'motion.dart';
+import 'page_view.dart';
 import 'parts.dart';
 import 'reader/article.dart';
 import 'reading.dart';
@@ -52,13 +54,16 @@ typedef _Picked = ({Passage on, List<Words> words, Map<int, List<bool>> solid, S
 /// a note on it, a verse's number writes one at once, and tapping a note
 /// changes it in place: not a letter moves.
 class Passages extends StatefulWidget {
-  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.onPage, this.top = const [], this.canMark = true, this.preview = false, this.way});
+  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.onPage, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way});
   final Ark ark;
   final List<Passage> all;
   final int? target;
   final Map<String, String> asides;
   final ValueChanged<Leaf>? onPage;
-  final List<Widget> top;
+  final List<Widget> top, bottom;
+
+  /// A page that's shown as it looks, instead of its words one after another.
+  final ({PagePlan plan, Future<ui.Image> Function(int width) draw, ValueNotifier<double> zoom})? live;
 
   /// False where Ark can't say which words JW Library would count.
   final bool canMark;
@@ -98,7 +103,7 @@ class _PassagesState extends State<Passages> {
 
   // Highlighting: words are chosen the way this device always does it, and
   // the colours come up beside them.
-  final _scroll = GlideController(), _area = GlobalKey<SelectionAreaState>(), _texts = <int, GlobalKey<MarkedTextState>>{};
+  final _scroll = GlideController(), _area = GlobalKey<SelectionAreaState>(), _frame = GlobalKey(), _live = GlobalKey<LivePageState>(), _texts = <int, GlobalKey<MarkedTextState>>{};
 
   /// By its place in the list: an article can have a paragraph in two parts.
   GlobalKey<MarkedTextState> _text(Passage p) => _texts[widget.all.indexOf(p)] ??= GlobalKey();
@@ -120,7 +125,7 @@ class _PassagesState extends State<Passages> {
   }
 
   /// [r] is where the words are on the screen; kept as on the whole page.
-  Rect _onPage(Rect r) => (_area.currentContext!.findRenderObject()! as RenderBox).globalToLocal(r.topLeft).translate(0, _scroll.offset) & r.size;
+  Rect _onPage(Rect r) => (_frame.currentContext!.findRenderObject()! as RenderBox).globalToLocal(r.topLeft).translate(0, _scroll.offset) & r.size;
 
   void _choose() {
     if (!mounted || _status?.value != SelectableRegionSelectionStatus.finalized) return;
@@ -146,24 +151,42 @@ class _PassagesState extends State<Passages> {
   // away, and a tap elsewhere doesn't leave it behind.
   _Picked? _wasUp;
   Offset? _downAt;
+  void _pickedLive(List<Bit> bits, Rect at) {
+    final on = [for (final b in bits) (bit: b, passage: widget.all.firstWhere((p) => p.id == b.pid))], count = widget.ark.counting.count;
+    setState(() => _picked = (
+          on: on.first.passage,
+          words: [
+            for (final (:bit, :passage) in on)
+              if (count.touched(passage.block!.text, bit.from, bit.to, skip: passage.block!.skip) case final t?) [...passage.put!.block!, t.first, t.last],
+          ],
+          solid: {for (final (bit: _, :passage) in on) passage.id: count.solid(passage.block!.text, skip: passage.block!.skip)},
+          text: [for (final (:bit, :passage) in on) passage.block!.text.substring(bit.from, bit.to)].join('\n'),
+          at: _onPage(at),
+          mark: null,
+        ));
+  }
+
   void _down(PointerDownEvent e) {
     _wasUp = _picked;
     _downAt = e.position;
   }
 
   void _up(PointerUpEvent e) {
-    if (_picked != null && _downAt != null && (e.position - _downAt!).distance <= 8) setState(() => _picked = null);
+    if (_picked != null && _downAt != null && (e.position - _downAt!).distance <= 8) {
+      _live.currentState?.clear();
+      setState(() => _picked = null);
+    }
   }
 
   void _later(VoidCallback f) => WidgetsBinding.instance
     ..addPostFrameCallback((_) => mounted ? f() : null)
     ..ensureVisualUpdate();
 
-  void _tapped(Passage p, Mark m) {
+  void _tapped(Passage p, Mark m, [Rect? where]) {
     final had = _wasUp?.mark?.id == m.id;
     if (!had) {
       _later(() {
-        final t = _text(p).currentState, s = t?.letters(m), r = s == null ? null : t!.place(s.$1, s.$2);
+        final t = _text(p).currentState, s = where == null ? t?.letters(m) : widget.ark.counting.count.span(p.block!.text, m.start, m.end, skip: p.block!.skip), r = where ?? (s == null ? null : t!.place(s.$1, s.$2));
         if (r == null) return;
         setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text.substring(s!.$1, s.$2), at: _onPage(r), mark: m));
       });
@@ -179,6 +202,7 @@ class _PassagesState extends State<Passages> {
 
   void _unpick() {
     _area.currentState?.selectableRegion.clearSelection();
+    _live.currentState?.clear();
     if (mounted) setState(() => _picked = null);
   }
 
@@ -240,7 +264,7 @@ class _PassagesState extends State<Passages> {
     _toForm?.cancel();
     if (n != null) return;
     _toForm = Timer(const Duration(milliseconds: 260), () {
-      final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _area.currentContext?.findRenderObject() as RenderBox?;
+      final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _frame.currentContext?.findRenderObject() as RenderBox?;
       if (c == null || b == null || area == null || !_scroll.hasClients) return;
       final top = area.globalToLocal(b.localToGlobal(Offset.zero)).dy, over = top + b.size.height + 12 - area.size.height;
       if (over <= 0) return;
@@ -276,7 +300,8 @@ class _PassagesState extends State<Passages> {
                     padding: EdgeInsets.fromLTRB(6, 4, beside ? 24 : 16, open == null ? 40 : box.maxHeight * .6),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                       ...widget.top,
-                      ...beside ? _beside(here) : [for (final p in widget.all) _row(p, here)],
+                      if (widget.live != null) ..._asItLooks(beside) else ...beside ? _beside(here) : [for (final p in widget.all) _row(p, here)],
+                      ...widget.bottom,
                     ]),
                   ),
                 ),
@@ -289,7 +314,7 @@ class _PassagesState extends State<Passages> {
           if (_above) ?tools,
           Expanded(
             child: Stack(children: [
-              Positioned.fill(child: Listener(onPointerDown: _down, onPointerUp: _up, child: widget.preview ? page : SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page))),
+              Positioned.fill(child: Listener(onPointerDown: _down, onPointerUp: _up, child: KeyedSubtree(key: _frame, child: widget.preview || widget.live != null ? page : SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page)))),
               if (k != null)
                 Positioned.fill(
                   child: MarkBar(
@@ -320,6 +345,45 @@ class _PassagesState extends State<Passages> {
           if (!_above) ?tools,
         ]);
       });
+
+  /// The page as it looks, and all of its notes beside or under it.
+  List<Widget> _asItLooks(bool beside) {
+    final live = widget.live!, by = {for (final p in widget.all) p.id: p};
+    final page = LivePage(
+      key: _live,
+      blocks: [for (final p in widget.all) if (p.block?.pid != null) p.block!],
+      plan: live.plan,
+      draw: live.draw,
+      zoom: live.zoom,
+      scroll: _scroll,
+      marks: [for (final p in widget.all) ...p.marks],
+      count: widget.ark.counting.count,
+      onStart: () => _picked == null ? null : setState(() => _picked = null),
+      onPick: _pickedLive,
+      onMark: (m, at) => _tapped(by[m.verse]!, m, at),
+      onLine: (pid, at) => _line(by[pid]!, at),
+    );
+    final notes = [
+      for (final p in widget.all) ...[
+        if (p.addLabel != null && _open?.at != p.id) Padding(padding: const EdgeInsets.only(bottom: 10), child: Align(alignment: Alignment.centerLeft, child: Pill(p.addLabel!, icon: Icons.add_rounded, onTap: () => _write(p)))),
+        ..._written(p),
+      ],
+    ];
+    return [
+      if (beside)
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          const SizedBox(width: 10),
+          Expanded(flex: 6, child: page),
+          const SizedBox(width: 24),
+          Expanded(flex: 4, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: notes)),
+        ])
+      else ...[
+        Padding(padding: const EdgeInsets.only(left: 10), child: page),
+        const SizedBox(height: 14),
+        Padding(padding: const EdgeInsets.only(left: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: notes)),
+      ],
+    ];
+  }
 
   /// A verse's notes stand beside it, and the verses after it go on next to
   /// them, so a verse with many notes leaves no hole in the text.

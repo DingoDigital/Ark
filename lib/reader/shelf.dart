@@ -9,6 +9,7 @@ import 'package:archive/archive.dart';
 import '../jw/place.dart';
 import 'article.dart';
 import 'own.dart';
+import 'pdf.dart';
 
 /// Publications from jw.org's public EPUB files, opened a page at a time: only
 /// the part of the file that's being read crosses the network, and it's kept
@@ -27,8 +28,24 @@ class Shelf {
 
   /// Opens what was opened before afresh, after a file came or went.
   void forget(String publication) {
-    _open.remove(publication);
+    _let(publication);
     _pages.removeWhere((k, _) => k.startsWith('$publication '));
+  }
+
+  /// The files of one's own that are open: whole in memory, so only a few.
+  final _held = <String>[];
+  void _hold(String publication) {
+    _held
+      ..remove(publication)
+      ..add(publication);
+    while (_held.length > 2) {
+      _let(_held.first);
+    }
+  }
+
+  void _let(String publication) {
+    _held.remove(publication);
+    _open.remove(publication)?.then((v) => v._inside?.close()).ignore();
   }
 
   /// How much may be kept, in MB.
@@ -69,8 +86,9 @@ class Shelf {
   /// [publication] as [Place.publication] writes it: `w|20251200`.
   Future<Volume> open(String publication) => _once(_open, publication, () async {
         if (own[publication] case final OwnFile f) {
-          final bytes = await ownBytes!(f.file);
-          return Volume._own(f, OwnPages(f.type, bytes));
+          final v = await _own(f);
+          _hold(publication);
+          return v;
         }
         if (publication.startsWith('own-')) throw const ShelfError('This file isn\'t on this device. Add it here in the Library, and what you marked shows on it again.');
         final dir = _dir(publication), kept = File('$dir/index.json');
@@ -98,6 +116,20 @@ class Shelf {
         return Volume._(publication, v);
       });
 
+  Future<Volume> _own(OwnFile f) async => Volume._own(f, OwnPages(f.type, await ownBytes!(f.file)));
+
+  /// The front of [publication], without keeping a whole file open for it.
+  Future<Uint8List> front(String publication) async {
+    final f = own[publication];
+    if (f == null || _open.containsKey(publication)) return cover(await open(publication));
+    final v = await _own(f);
+    try {
+      return await cover(v);
+    } finally {
+      v._inside!.close();
+    }
+  }
+
   static String _plain(String s) => s.replaceAll(RegExp('<[^>]*>'), '').replaceAll('&amp;', '&').replaceAll('&nbsp;', ' ').replaceAll('\u200b', '').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   Future<T> _once<T>(Map<String, Future<T>> open, String key, Future<T> Function() make) {
@@ -119,7 +151,7 @@ class Shelf {
   static Future<Article> _read(int id, Uint8List bytes) => Isolate.run(() => Article.read(id, utf8.decode(bytes)));
 
   Future<Uint8List> picture(Volume v, String src) => v._inside != null ? _file(v, '', src) : _file(v, src.split('/').last, 'OEBPS/$src');
-  Future<Uint8List> cover(Volume v) => v.cover == null ? throw const NotOffered() : _file(v, 'cover.jpg', v.cover!);
+  Future<Uint8List> cover(Volume v) => v._inside?.pdf != null ? v._inside!.pdf!.front() : v.cover == null ? throw const NotOffered() : _file(v, 'cover.jpg', v.cover!);
 
   /// Whether this page was read before, so it opens without a connection.
   bool has(Volume v, int id) => v._inside != null || File('${_dir(v.key)}/$id.xhtml').existsSync();
@@ -296,6 +328,7 @@ class Volume {
         cover = v['cover'] as String?,
         _inside = null,
         _paths = const {},
+        language = 0,
         _url = Uri.parse(v['url']! as String),
         _size = v['size']! as int,
         _parts = {for (final e in (v['parts']! as Map<String, Object?>).entries) e.key: (e.value! as List).cast<int>()},
@@ -304,14 +337,19 @@ class Volume {
       : key = f.key,
         name = f.name,
         cover = f.cover,
+        language = f.language,
         _url = Uri(),
         _size = 0,
         _parts = const {},
         _paths = {for (final p in f.parts) p.document: p.path},
         contents = [for (final p in f.parts) (document: p.document, title: p.title)];
   final String key, name;
+  final int language;
   final String? cover;
   final OwnPages? _inside;
+
+  /// For a PDF, whose pages are shown as they look.
+  PdfPages? get pdf => _inside?.pdf;
   final Map<int, String> _paths;
 
   /// Whether it's a file of one's own.
@@ -324,6 +362,6 @@ class Volume {
   /// Where a note on one of its pages belongs, as JW Library writes it.
   Place place(int document) {
     final [symbol, issue] = key.split('|');
-    return Place(symbol: symbol, issue: int.parse(issue), language: 0, document: document);
+    return Place(symbol: symbol, issue: int.parse(issue), language: language, document: document);
   }
 }

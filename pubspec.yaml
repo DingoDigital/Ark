@@ -17,6 +17,7 @@ dependencies:
   html: ^0.15.8
   local_auth: ^3.0.4
   path_provider: ^2.1.7
+  pdfrx_engine: ^0.9.3
   record: ^7.2.0
   sqlite3: ^3.9.4
   typed_data: ^1.4.0

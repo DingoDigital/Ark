@@ -1,3 +1,5 @@
+import 'dart:ui' show Rect;
+
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
@@ -41,12 +43,23 @@ class Block {
   }
 }
 
+/// A page of a PDF: how big it is, and where each letter of each piece of text
+/// is on it. A space between two lines is nowhere.
+class PagePlan {
+  const PagePlan(this.width, this.height, this.letters);
+  final double width, height;
+  final Map<int, List<Rect?>> letters;
+}
+
 /// One article or chapter, read from a page of a jw.org EPUB.
 class Article {
-  const Article(this.id, this.blocks, this.asides);
+  const Article(this.id, this.blocks, this.asides, {this.plan});
   final int id;
   final List<Block> blocks;
   final Map<String, String> asides;
+
+  /// For a page that's shown just as it looks, where its words are.
+  final PagePlan? plan;
 
   String get title => blocks.where((b) => b.kind == BlockKind.heading).firstOrNull?.text ?? '';
 
@@ -156,7 +169,7 @@ class Article {
         final href = n.localName == 'a' ? n.attributes['href'] ?? '' : '', at = href.indexOf('#');
         for (final x in n.nodes) {
           go(x, bold || n.localName == 'strong' || n.localName == 'b', italic || n.localName == 'em' || n.localName == 'i', raised || n.localName == 'sup',
-              at == 0 && (href.startsWith('#citation') || href.startsWith('#footnote')) ? href.substring(1) : link);
+              at == 0 && (href.startsWith('#citation') || href.startsWith('#footnote') || href.startsWith('#extract')) ? href.substring(1) : link);
         }
       }
     }

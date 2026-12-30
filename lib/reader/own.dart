@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,13 +7,15 @@ import 'package:cryptography/dart.dart';
 import 'package:xml/xml.dart';
 
 import 'article.dart';
+import 'jwpub.dart';
+import 'pdf.dart';
 import 'shelf.dart' show ShelfError;
 
 /// A file someone added themselves. It's encrypted on this device and goes
 /// nowhere: neither the file nor its name is ever sent to another device
 /// (docs/READER.md).
 class OwnFile {
-  const OwnFile({required this.key, required this.name, required this.type, required this.size, required this.parts, this.file = '', this.cover});
+  const OwnFile({required this.key, required this.name, required this.type, required this.size, required this.parts, this.file = '', this.cover, this.language = 0});
   OwnFile.fromJson(Map<String, Object?> j)
       : key = j['key']! as String,
         name = j['name']! as String,
@@ -20,6 +23,7 @@ class OwnFile {
         file = j['file']! as String,
         size = j['size']! as int,
         cover = j['cover'] as String?,
+        language = j['language'] as int? ?? 0,
         parts = [for (final p in j['parts']! as List) (document: (p as List)[0] as int, title: p[1] as String, path: p[2] as String)];
 
   /// As `Place.publication` writes it. JW Library's own name for it where that
@@ -31,6 +35,9 @@ class OwnFile {
   /// Its name in the vault.
   final String file;
   final int size;
+
+  /// JW Library's number for its language; English is 0.
+  final int language;
   final String? cover;
   final List<({int document, String title, String path})> parts;
 
@@ -38,17 +45,17 @@ class OwnFile {
   bool get jw => parts.isNotEmpty && parts.first.document < _first;
   static const _first = 10000000000;
 
-  Map<String, Object?> toJson() => {'key': key, 'name': name, 'type': type, 'file': file, 'size': size, 'cover': cover, 'parts': [for (final p in parts) [p.document, p.title, p.path]]};
-  OwnFile filed(String key, String file) => OwnFile(key: key, name: name, type: type, size: size, parts: parts, file: file, cover: cover);
+  Map<String, Object?> toJson() => {'key': key, 'name': name, 'type': type, 'file': file, 'size': size, 'cover': cover, if (language != 0) 'language': language, 'parts': [for (final p in parts) [p.document, p.title, p.path]]};
+  OwnFile filed(String key, String file) => OwnFile(key: key, name: name, type: type, size: size, parts: parts, file: file, cover: cover, language: language);
 
   /// Looks through a file that's being added. Says in plain words what's wrong
   /// if Ark can't show it.
-  static OwnFile read(String called, Uint8List bytes) {
+  static Future<OwnFile> read(String called, Uint8List bytes, {String? print}) async {
     final dot = called.lastIndexOf('.'), type = dot < 0 ? '' : called.substring(dot + 1).toLowerCase(), stem = dot < 1 ? called : called.substring(0, dot);
-    final print = [for (final b in const DartSha256().hashSync(bytes).bytes) b.toRadixString(16).padLeft(2, '0')].join();
+    print ??= printOf(bytes);
     final key = 'own-${print.substring(0, 12)}|0', base = _first + int.parse(print.substring(0, 9), radix: 16) * 10000;
-    OwnFile whole() {
-      final pages = OwnPages(type, bytes), a = pages.article(base + 1, '');
+    Future<OwnFile> whole() async {
+      final a = await OwnPages(type, bytes).article(base + 1, '');
       if (a.blocks.every((b) => b.text.trim().isEmpty)) throw const ShelfError('There are no words in this file that Ark can show.');
       return OwnFile(key: key, name: stem, type: type, size: bytes.length, parts: [(document: base + 1, title: a.title.isEmpty ? stem : a.title, path: '')]);
     }
@@ -59,15 +66,25 @@ class OwnFile {
       case 'epub':
         return _epub(stem, bytes, key, base);
       case 'pdf':
-        throw const ShelfError('Ark can\'t open PDFs yet. If you can get it as EPUB or Word, that works.');
+        final pdf = PdfPages(bytes);
+        try {
+          final titles = await pdf.titles();
+          return OwnFile(key: key, name: stem, type: type, size: bytes.length, parts: [for (final (i, t) in titles.indexed) (document: base + i + 1, title: t, path: '$i')], cover: 'front');
+        } finally {
+          await pdf.close();
+        }
       case 'jwpub':
-        throw const ShelfError('A .jwpub file is locked to JW Library, so Ark can\'t open it. If you can get it as EPUB or Word, that works.');
+        final a = JwPub(bytes).about();
+        return OwnFile(key: '${a.symbol}|${a.issue}', name: a.name, type: type, size: bytes.length, parts: [for (final p in a.parts) (document: p.document, title: p.title, path: '')], cover: a.cover, language: a.language);
       default:
-        throw const ShelfError('Ark opens EPUB, Word (.docx), text and web page (.html) files.');
+        throw const ShelfError('Ark opens PDF, .jwpub, EPUB, Word (.docx), text and web page (.html) files.');
     }
   }
 
-  static OwnFile _epub(String stem, Uint8List bytes, String key, int base) {
+  /// The same on every device, whatever the file is called.
+  static String printOf(Uint8List bytes) => [for (final b in const DartSha256().hashSync(bytes).bytes) b.toRadixString(16).padLeft(2, '0')].join();
+
+  static Future<OwnFile> _epub(String stem, Uint8List bytes, String key, int base) async {
     final zip = OwnPages('epub', bytes);
     if ((zip.text('META-INF/encryption.xml') ?? '').contains(RegExp(r'\.x?html?["#]'))) throw const ShelfError('This file is locked by its maker, so Ark can\'t open it.');
     final all = zip.names;
@@ -103,7 +120,7 @@ class OwnFile {
         for (final (i, r) in opf.findAllElements('itemref', namespaceUri: '*').indexed) {
           final item = items[r.getAttribute('idref')], href = item?.getAttribute('href');
           if (href == null || !all.contains(to(href)) || (item!.getAttribute('properties') ?? '').split(' ').contains('nav')) continue;
-          final a = zip.article(base + i + 1, to(href)), words = a.blocks.where((b) => b.text.trim().isNotEmpty).firstOrNull;
+          final a = await zip.article(base + i + 1, to(href)), words = a.blocks.where((b) => b.text.trim().isNotEmpty).firstOrNull;
           if (words == null) continue; // only a cover
           final t = titles[to(href)] ?? '', start = words.text.trim();
           parts.add((document: base + i + 1, title: t.isNotEmpty ? t : a.title.isNotEmpty ? a.title : start.length > 60 ? '${start.substring(0, 60)}…' : start, path: to(href)));
@@ -126,6 +143,8 @@ class OwnFile {
 /// What's inside such a file, held in memory only while it's open.
 class OwnPages {
   OwnPages(this.type, this._bytes) {
+    if (type == 'pdf') pdf = PdfPages(_bytes);
+    if (type == 'jwpub') _in.addAll((_pub = JwPub(_bytes)).files);
     if (type != 'epub' && type != 'docx') return;
     try {
       for (final f in ZipDecoder().decodeBytes(_bytes)) {
@@ -138,6 +157,11 @@ class OwnPages {
   final String type;
   final Uint8List _bytes;
   final _in = <String, ArchiveFile>{};
+  PdfPages? pdf;
+  JwPub? _pub;
+
+  /// Lets go of what's held outside Dart.
+  void close() => pdf?.close().ignore();
   Set<String> get names => _in.keys.toSet();
 
   Uint8List? part(String path) {
@@ -160,7 +184,9 @@ class OwnPages {
     }
   }
 
-  Article article(int id, String path) => switch (type) {
+  Future<Article> article(int id, String path) async => switch (type) {
+        'pdf' => await pdf!.article(id, int.parse(path)),
+        'jwpub' => Article.read(id, await _pub!.page(id), from: ''),
         'epub' => Article.read(id, text(path) ?? (throw const ShelfError('That part isn\'t in the file.')), from: path),
         'docx' => Article.read(id, _docx(), from: ''),
         'txt' => Article.read(id, _plain(_words(_bytes)), from: ''),

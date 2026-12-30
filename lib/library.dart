@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:async';
 import 'dart:typed_data';
 
@@ -39,7 +40,7 @@ class _CoverState extends State<Cover> {
 
   Future<void> _get() async {
     try {
-      Cover._kept[_key] = await widget.shelf.cover(await widget.shelf.open(_key));
+      Cover._kept[_key] = await widget.shelf.front(_key);
       if (Cover._kept.length > 60) Cover._kept.remove(Cover._kept.keys.first);
       if (mounted) setState(() {});
     } catch (_) {} // its name stands in for it
@@ -341,7 +342,7 @@ Widget addFileButton(BuildContext context, Ark ark) => MediaQuery.sizeOf(context
 
 /// Adds a file of one's own, and opens it.
 Future<void> addFile(BuildContext context, Ark ark) async {
-  if (!await ask(context, 'Add a file of your own', 'For what jw.org doesn\'t offer. Ark opens EPUB, Word (.docx), text and .html files.\n\nThe file is encrypted and stays on this device: it\'s never sent anywhere, and never cleared to make room. Add it on each device you want to read it on. Your highlights and notes go to your other devices as always.', yes: 'Choose a file')) return;
+  if (!await ask(context, 'Add a file of your own', 'For what jw.org doesn\'t offer. Ark opens PDF, .jwpub, EPUB, Word (.docx), text and .html files.\n\nThe file is encrypted and stays on this device: it\'s never sent anywhere, and never cleared to make room. Add it on each device you want to read it on. Your highlights and notes go to your other devices as always.', yes: 'Choose a file')) return;
   String? key, wrong;
   try {
     final got = await ark.native.pickBook();
@@ -496,6 +497,13 @@ class _ArticlePageState extends State<ArticlePage> {
   late int _document = widget.document;
   Meeting? _meeting;
   bool _busy = true;
+  final _zoom = ValueNotifier(1.0);
+
+  @override
+  void dispose() {
+    _zoom.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -574,7 +582,7 @@ class _ArticlePageState extends State<ArticlePage> {
       if (p.document == _document) return p;
     }
     final [symbol, issue] = _publication.split('|');
-    return Place(symbol: symbol, issue: int.parse(issue), language: 0, document: _document);
+    return Place(symbol: symbol, issue: int.parse(issue), language: _volume?.language ?? 0, document: _document);
   }
 
   String get _title => _volume?.contents.where((c) => c.document == _document).firstOrNull?.title ?? _article?.title ?? widget.ark.study.titles[_at.key] ?? publicationName(_publication);
@@ -593,7 +601,8 @@ class _ArticlePageState extends State<ArticlePage> {
           final pids = {for (final b in a?.blocks ?? const <Block>[]) ?b.pid};
           Put put(int? pid) => Put(at, block: pid == null ? null : [1, pid], title: title);
           var hidden = 0;
-          final v = _volume;
+          final v = _volume, plan = a?.plan, pdf = v?.pdf, looks = plan != null && pdf != null && (pids.isEmpty || ark.pdfAsPage), jw = ark.inJw(_publication);
+          final leaf = plan == null ? 0 : v!.contents.indexWhere((c) => c.document == _document);
           return Scaffold(
             appBar: AppBar(titleSpacing: 0, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
@@ -603,18 +612,20 @@ class _ArticlePageState extends State<ArticlePage> {
                 IconButton(tooltip: _meeting == null ? 'Part before' : 'Week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _can(-1) ? () => _step(-1) : null),
                 IconButton(tooltip: _meeting == null ? 'Next part' : 'Next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: _can(1) ? () => _step(1) : null),
               ],
-              if (!ark.isOwn(_publication)) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),
+              if (jw) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),
               const SizedBox(width: 10),
             ]),
             body: a == null && _wrong == null
                 ? const Empty('Opening…')
                 : Passages(
-                    key: ValueKey((a == null, _document)),
+                    key: ValueKey((a == null, _document, looks)),
                     ark: ark,
                     target: _document == widget.document ? widget.paragraph : null,
                     asides: a?.asides ?? const {},
                     onPage: (p) => Go.of(context).page(p),
+                    live: looks ? (plan: plan, draw: (w) => pdf.picture(leaf, w), zoom: _zoom) : null,
                     top: [
+                      if (plan != null) _PdfBar(looks: looks, words: pids.isNotEmpty, zoom: _zoom, onLooks: (v) => ark.choose('pdf page', v)),
                       if (_wrong != null)
                         Padding(
                           padding: const EdgeInsets.fromLTRB(12, 4, 0, 14),
@@ -622,15 +633,18 @@ class _ArticlePageState extends State<ArticlePage> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(_wrong!, style: const TextStyle(fontSize: 15, height: 1.45)),
                               const SizedBox(height: 12),
-                              Wrap(spacing: 8, runSpacing: 8, children: [if (!ark.isOwn(_publication)) FilledButton(onPressed: () => ark.native.document(_document), child: const Text('Open in JW Library')), OutlinedButton(onPressed: _get, child: const Text('Try again'))]),
+                              Wrap(spacing: 8, runSpacing: 8, children: [if (jw) FilledButton(onPressed: () => ark.native.document(_document), child: const Text('Open in JW Library')), OutlinedButton(onPressed: _get, child: const Text('Try again'))]),
                             ]),
                           ),
                         ),
                     ],
+                    bottom: [
+                      if (plan != null && _can(1)) Padding(padding: const EdgeInsets.fromLTRB(10, 14, 0, 0), child: Align(alignment: Alignment.centerLeft, child: Pill('Next page', icon: Icons.arrow_forward_rounded, onTap: () => _step(1)))),
+                    ],
                     all: [
                       Passage(
                         id: 0,
-                        addLabel: 'Note on this article',
+                        addLabel: plan == null ? 'Note on this article' : 'Note on this page',
                         put: put(null),
                         // With the text here, notes on a part it doesn't have still show.
                         notes: [for (final n in notes) if (n.paragraph == null || (a != null && !pids.contains(n.paragraph))) n],
@@ -647,7 +661,7 @@ class _ArticlePageState extends State<ArticlePage> {
                             name: b.number == null ? 'This part' : 'Paragraph ${b.number}',
                             put: b.pid == null ? null : put(b.pid),
                             marks: marks.where((m) => m.verse == b.pid).toList(),
-                            onOpen: b.pid == null || ark.isOwn(_publication) ? null : () => ark.native.document(_document),
+                            onOpen: b.pid == null || !jw ? null : () => ark.native.document(_document),
                             notes: b.pid == null ? const [] : notes.where((n) => n.paragraph == b.pid).toList(),
                             picture: b.picture == null || v == null ? null : _Picture(shelf: ark.shelf, volume: v, src: b.picture!, about: b.about),
                           ),
@@ -655,6 +669,34 @@ class _ArticlePageState extends State<ArticlePage> {
                   ),
           );
         },
+      );
+}
+
+/// Over a page of a PDF: as it looks or only its words, and how close.
+class _PdfBar extends StatelessWidget {
+  const _PdfBar({required this.looks, required this.words, required this.zoom, required this.onLooks});
+  final bool looks, words;
+  final ValueNotifier<double> zoom;
+  final ValueChanged<bool> onLooks;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.fromLTRB(10, 2, 0, 10),
+        child: Row(children: [
+          if (words)
+            SegmentedButton(showSelectedIcon: false, segments: const [ButtonSegment(value: true, label: Text('Page')), ButtonSegment(value: false, label: Text('Text'))], selected: {looks}, onSelectionChanged: (s) => onLooks(s.first))
+          else
+            Expanded(child: Text('This page has no words Ark can read, so notes go on the whole page.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet))),
+          if (words) const Spacer(),
+          if (looks)
+            ValueListenableBuilder(
+              valueListenable: zoom,
+              builder: (_, z, _) => Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(tooltip: 'Smaller', icon: const Icon(Icons.zoom_out_rounded), onPressed: z <= 1 ? null : () => zoom.value = max(1, z / 1.3)),
+                IconButton(tooltip: 'Bigger', icon: const Icon(Icons.zoom_in_rounded), onPressed: z >= 5 ? null : () => zoom.value = min(5, z * 1.3)),
+              ]),
+            ),
+        ]),
       );
 }
 

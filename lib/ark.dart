@@ -16,6 +16,7 @@ import 'marking.dart';
 import 'look.dart' show serif;
 import 'native.dart';
 import 'reader/bible.dart';
+import 'reader/jwpub.dart';
 import 'reader/own.dart';
 import 'reader/shelf.dart';
 import 'reader/words.dart';
@@ -501,6 +502,8 @@ class Ark extends ChangeNotifier {
 
   List<OwnFile> get own => _own ??= _vault == null ? const [] : [for (final j in (vault.local('own files') as List?) ?? const []) OwnFile.fromJson(j as Map<String, Object?>)];
   List<OwnFile>? _own;
+  /// Whether JW Library can open it: jw.org's own, also as a file of one's own.
+  bool inJw(String publication) => !isOwn(publication) || !isOwnPlace(publication) && own.any((o) => o.key == publication && o.jw);
   bool isOwn(String publication) => isOwnPlace(publication) || ownNames.containsKey(publication);
 
   void _ownChanged() {
@@ -518,10 +521,15 @@ class Ark extends ChangeNotifier {
     notifyListeners();
   }
 
+  static Future<String> _printOf(Uint8List b) => Isolate.run(() => OwnFile.printOf(b));
+  static Future<OwnFile> _readOwn(String name, Uint8List b) => Isolate.run(() => OwnFile.read(name, b));
+
   /// Adds a file. Gives back what it is called on the shelf; a [ShelfError]
   /// says why it can't be.
   Future<String> addOwn(String name, Uint8List bytes) async {
-    final f = await Isolate.run(() => OwnFile.read(name, bytes)), file = await vault.keepFile(bytes);
+    if (name.toLowerCase().endsWith('.jwpub') && !JwPub.can) throw const ShelfError('This copy of Ark can\'t read .jwpub files.');
+    // A PDF has a thread of its own, which must be the one that shows it later.
+    final f = name.toLowerCase().endsWith('.pdf') ? await OwnFile.read(name, bytes, print: await _printOf(bytes)) : await _readOwn(name, bytes), file = await vault.keepFile(bytes);
     if (own.where((o) => o.file == file).firstOrNull case final OwnFile o) return o.key;
     var key = f.key;
     if (f.jw) {
@@ -710,6 +718,9 @@ class Ark extends ChangeNotifier {
   double get spacing => choice('spacing', 1.5);
   String get face => choice('face', serif);
   bool get notesBeside => choice('beside', true);
+
+  /// A PDF as it looks, or only its words.
+  bool get pdfAsPage => choice('pdf page', true);
 
   /// How wide the editor may get.
   double get sheet => const {'Full': double.infinity, 'Medium': 900.0, 'Narrow': 680.0}[choice('sheet', 'Full')] ?? double.infinity;
