@@ -62,6 +62,11 @@ Things worth knowing:
   it back as only a colour. A note with no place at all stays plain there. Seen: notes with no place at all (standalone),
   notes on a whole document, on a paragraph (BlockType 1) and on a verse
   (BlockType 2). Two notes can share one highlight.
+- A note on a Bible chapter with BlockType 0 isn't shown at the chapter in JW
+  Library (Luca, 2026-12-30). One he put on a whole chapter in Ark goes into the
+  file on verse 1 (`_onFirst`); in Ark it stays on the chapter. One JW Library
+  made that way itself isn't touched. Notes on a whole document stay without a
+  block: JW Library makes those itself.
 - Bible locations: KeySymbol `nwtsty` / `nwt`, BookNumber 1–66,
   ChapterNumber, MepsLanguage 0 = English.
 - Timestamps come in two styles in the same table (`…+00:00` and `…Z`):

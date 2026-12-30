@@ -316,7 +316,7 @@ class Backup {
       }
       final modified = r['modified'] ?? stamp(now);
       if (id == null) {
-        final block = r['block'] as List?, at = r['place'] as String?;
+        final block = _block(r), at = r['place'] as String?;
         db.execute('insert into Note (Guid, UserMarkId, LocationId, Title, Content, LastModified, Created, BlockType, BlockIdentifier) values (?,?,?,?,?,?,?,?,?)',
             [r.id, marks[r['mark']] ?? tinted(r), at == null ? null : place(at), r['title'] ?? '', r['text'] ?? '', modified, r['created'] ?? modified, block?[0] ?? 0, block?[1]]);
         notes[r.id] = db.lastInsertRowId;
@@ -327,10 +327,12 @@ class Backup {
         }
         // Only a note that was given another place in Ark goes there. Its
         // highlight stays where it was.
-        if (r['moved'] == true && (was['place'] != r['place'] || canonical(was['block']) != canonical(r['block']))) {
-          final block = r['block'] as List?, at = r['place'] as String?;
+        if (r['moved'] == true && (was['place'] != r['place'] || canonical(was['block']) != canonical(_block(r)))) {
+          final block = _block(r), at = r['place'] as String?;
           db.execute('update Note set LocationId = ?, UserMarkId = null, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), block?[0] ?? 0, block?[1], modified, id]);
         }
+        // One that an earlier file left without a verse gets it now.
+        if (_onFirst(r) && was['block'] == null && was['place'] == r['place']) db.execute('update Note set BlockType = 2, BlockIdentifier = 1 where NoteId = ?', [id]);
         if (_tint(r, records) != null) db.execute('update Note set UserMarkId = ?, LastModified = ? where NoteId = ?', [tinted(r), modified, id]);
       }
     }
@@ -417,6 +419,20 @@ class Backup {
         );
       }).$1;
 
+  /// A note Luca put on a whole chapter in Ark. JW Library shows a note in the
+  /// Bible only with a verse, so in its file it's on the first one. What JW
+  /// Library made itself stays as it is.
+  static bool _onFirst(Record r) {
+    if (r.kind != 'note' || r.gone || r['block'] != null || r['place'] == null || isOwnPlace(r['place'])) return false;
+    final at = Place.parse(r['place']! as String);
+    if (!at.isBible || at.chapter == null) return false;
+    // A JW Library writes as `device.source`, Ark as its device alone.
+    final first = r.writers.entries.reduce((a, b) => b.value < a.value ? b : a).key;
+    return r['moved'] == true || !first.contains('.');
+  }
+
+  static List? _block(Record r) => _onFirst(r) ? const [2, 1] : r['block'] as List?;
+
   /// The highlight without words that a coloured note needs, and its colour.
   /// The same on every device. Null: it has a highlight, no colour or no place.
   static (String, int)? _tint(Record r, Records records) {
@@ -452,7 +468,9 @@ class Backup {
       final tint = r.kind == 'note' ? _tint(r, records) : null;
       if (tint != null && (now['mark'] != tint.$1 || holds['mark/${tint.$1}']?['colour'] != tint.$2 || canonical(holds['mark/${tint.$1}']!['words']) != '[]')) doubt('a note\'s colour');
       if (tint == null && r['moved'] == true && now['mark'] != null && now['mark'] != r['mark']) doubt('a note on a highlight it left');
+      if (_onFirst(r) && canonical(now['block']) != '[2,1]') doubt('a note on a chapter');
       for (final f in r.names.where(checked.contains)) {
+        if (f == 'block' && _onFirst(r)) continue; // proven above
         if (f == 'mark' && tint != null) continue; // proven above
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
         if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
@@ -477,6 +495,7 @@ class Backup {
         for (final f in const ['place', 'block', 'words', 'created']) {
           if (f == 'words' && r?['resized'] == true) continue; // proven above, on purpose
           if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && r?['moved'] == true) continue; // proven above, on purpose
+          if (f == 'block' && e.value[f] == null && r != null && _onFirst(r)) continue; // proven above, on purpose
           if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
         }
       } else if (e.key.startsWith('bookmark/') && r?['chosen'] != true && canonical(e.value) != canonical(now)) {

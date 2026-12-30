@@ -113,6 +113,29 @@ void main() {
     expect((plain['note/A']!['mark'], plain['mark/$mark']), (null, null));
   });
 
+  test('a note on a whole chapter stands at its first verse in JW Library, and on the chapter in Ark', () async {
+    // N-1 is JW Library's own: without a verse it's left that way.
+    final b = await take(madeUp(also: (db) => db.execute('update Note set BlockType = 0, BlockIdentifier = null where NoteId = 1')));
+    const chapter = Place.verse(40, 5), article = Place(symbol: 'w', issue: 20260100, language: 0, document: 555);
+    Map<String, Object?> made(Place p, [int? tint]) => {'title': 'Made in Ark', 'text': 'x', 'place': p.key, 'block': null, 'tint': ?tint, 'created': '2026-12-30T00:00:00Z', 'modified': '2026-12-30T00:00:00Z'};
+    await vault.write([(kind: 'note', id: 'A', fields: made(chapter)), (kind: 'note', id: 'B', fields: made(chapter, 3)), (kind: 'note', id: 'C', fields: made(article))]);
+    final (out, _) = b.merged(vault.records, now);
+    final h = Backup.open(out).read();
+    expect(([h['note/A']!['block'], h['note/B']!['block']].toString(), h['note/B']!['place'], h['note/C']!['block'], h['note/N-1']!['block']), ('[[2, 1], [2, 1]]', chapter.key, null, null));
+    expect(h['mark/${h['note/B']!['mark']}']!['colour'], 3);
+    // And a file from it again is the same.
+    expect(rows(Backup.open(Backup.open(out).merged(vault.records, now).$1))..remove('LastModified'), rows(Backup.open(out))..remove('LastModified'));
+    // Restored before this was known: without a verse there, it gets one.
+    final old = Backup.open(madeUp(also: (db) => db.execute('''
+insert into Location values (60,40,5,null,null,0,'nwtsty',0,0,'Matthew 5');
+insert into Note values (60,'A',null,60,'Made in Ark','x','2026-12-30T00:00:00Z','2026-12-30T00:00:00Z',0,null);''')));
+    expect('${Backup.open(old.merged(vault.records, now).$1).read()['note/A']!['block']}', '[2, 1]');
+    // Restored there and taken in again, it is still on the chapter in Ark.
+    await handed(vault, source: 'phone', holding: h, knowing: vault.records.seen);
+    expect((await takeIn(vault, source: 'phone', made: now.add(const Duration(days: 9)), holding: h)).changed, 0);
+    expect(Study.from(vault.records).notes.firstWhere((n) => n.id == 'A').verse, isNull);
+  });
+
   test('two devices: each gets the union, and keeps what is its own', () async {
     final one = await take(madeUp());
     final two = await take(source: 'other', madeUp(device: 'Other', also: (db) => db.execute('''

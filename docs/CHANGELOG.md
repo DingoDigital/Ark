@@ -161,3 +161,5 @@
    publications, by title, date, issue, page and paragraph, books and Insight.
 50. [~] 2026-12-30. Ctrl+Right at the end of a text with several paragraphs went to the
    top of the page. It stays at the end.
+51. [~] 2026-12-30. A note on a whole chapter wasn't at the chapter in JW Library. In
+   Ark's file it's on the first verse now, also those restored before.
