@@ -45,8 +45,8 @@ Luca compared Ark's highlights with JW Library's and found them right
 (2026-12-30), so Ark makes them too, counted the same way.
 - Words are chosen the device's own way (drag, or long press); whole words are
   taken. One highlight can run over several verses, one range each.
-- JW Library never has two highlights on one word: the new one takes its words
-  from the old. The old keeps its first part (and its notes), what's after the
+- Ark never puts a highlight over another: whether JW Library takes two on one
+  word isn't known, so the new one takes its words from the old. The old keeps its first part (and its notes), what's after the
   new one becomes a highlight of its own, and one that's covered whole becomes
   the new one. `resized` marks those, so the file for JW Library may change
   their words; no other highlight's words ever change.

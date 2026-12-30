@@ -6,8 +6,8 @@ import 'vault/vault.dart' show Edit;
 /// paragraph or 2 for a verse, its number, first word, last word].
 typedef Words = List<Object?>;
 
-/// What a new highlight changes. JW Library never has two highlights on one
-/// word, so the new one takes its words from the old: those keep the rest, and
+/// What a new highlight changes. Whether JW Library takes two highlights on one
+/// word isn't known, so the new one takes its words from the old: those keep the rest, and
 /// one that's covered whole becomes the new one, with its notes still on it.
 ///
 /// [solid] tells for each word of a verse or paragraph whether it has letters:
