@@ -165,9 +165,9 @@ update InputField set Value = 'Another answer';''')));
       await take(with_(other, device: 'Other'), source: 'other');
       // Not looked at again yet: no file rather than one without it.
       expect(() => b.merged(vault.records, now), throwsA(isA<BackupError>()));
-      await takeAnswers(vault, source: 'jw', holding: b.read());
+      await takeLater(vault, source: 'jw', holding: b.read());
       expect(vault.records.conflicts.single.record.key, box);
-      await takeAnswers(vault, source: 'jw', holding: const {});
+      await takeLater(vault, source: 'jw', holding: const {});
       await vault.settle(vault.records.conflicts.single, 'A typed answer');
       expect(inFile(b), 'A typed answer');
       // And the next backup is compared with it.

@@ -16,7 +16,7 @@ sunset (`icon.svg`, `node tool/icons.mjs`).
 
 On the working branch, not on `main` (he says "push"): typed answers merged and
 editable, no stutter after a change, .jwpub on Android, publications through the
-share menu, a restore file straight to JW Library (CHANGELOG 28 to 31).
+share menu, a restore file straight to JW Library ; playlists merged (CHANGELOG 28 to 33).
 
 # The handover
 
@@ -52,7 +52,8 @@ Moved from the session "JW Library backup automation" to the Ark session.
 - Proper conflict handling; deleted stays deleted.
 - Sync on Dingo's Cloudflare, if well encrypted and reliable.
 - One primary device (the phone, for now) decides what can't be merged:
-  bookmarks, Favourites, tag order, playlists. Typed answers (InputField) are
+  bookmarks, Favourites, tag order. Playlists are merged too since 2026-12-30
+  (item by item, nothing to ask). Typed answers (InputField) are
   merged since 2026-12-30: two different ones are a question, never newest wins.
 - Native bookmarks in Ark.
 - First version: core first (import, vault, Library tab, merge, export),

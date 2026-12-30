@@ -8,7 +8,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 /// A made-up backup with the oddities real ones have. The tables follow
 /// docs/FORMAT.md; every word in them is invented.
-Uint8List madeUp({String device = 'Test phone', DateTime? made, int schema = 16, void Function(Database db)? also}) {
+Uint8List madeUp({String device = 'Test phone', DateTime? made, int schema = 16, void Function(Database db)? also, Map<String, List<int>> files = const {}}) {
   final dir = Directory.systemTemp.createTempSync('made-up'), path = '${dir.path}/userData.db';
   final db = sqlite3.open(path);
   db.execute('''
@@ -23,7 +23,13 @@ create table BlockRange (BlockRangeId integer not null primary key, BlockType in
 create table Note (NoteId integer not null primary key, Guid text not null unique, UserMarkId integer references UserMark, LocationId integer references Location, Title text, Content text, LastModified text not null default (strftime('%Y-%m-%dT%H:%M:%SZ','now')), Created text not null default (strftime('%Y-%m-%dT%H:%M:%SZ','now')), BlockType integer not null default 0, BlockIdentifier integer,
   check ((BlockType = 0 and BlockIdentifier is null) or (BlockType in (1,2) and BlockIdentifier is not null)));
 create table IndependentMedia (IndependentMediaId integer not null primary key, OriginalFilename text not null, FilePath text not null unique, MimeType text not null, Hash text not null);
-create table PlaylistItem (PlaylistItemId integer not null primary key, Label text not null, ThumbnailFilePath text references IndependentMedia (FilePath));
+create table PlaylistItemAccuracy (PlaylistItemAccuracyId integer not null primary key, Description text not null unique); insert into PlaylistItemAccuracy values (1,'Accurate'),(2,'NeedsUserVerification');
+create table PlaylistItem (PlaylistItemId integer not null primary key, Label text not null, StartTrimOffsetTicks integer, EndTrimOffsetTicks integer, Accuracy integer not null references PlaylistItemAccuracy, EndAction integer not null, ThumbnailFilePath text references IndependentMedia (FilePath), check (length(Label) > 0), check (EndAction in (0,1,2,3)));
+create table PlaylistItemIndependentMediaMap (PlaylistItemId integer not null references PlaylistItem, IndependentMediaId integer not null references IndependentMedia, DurationTicks integer not null, primary key (PlaylistItemId, IndependentMediaId)) without rowid;
+create table PlaylistItemLocationMap (PlaylistItemId integer not null references PlaylistItem, LocationId integer not null references Location, MajorMultimediaType integer not null, BaseDurationTicks integer, primary key (PlaylistItemId, LocationId)) without rowid;
+create table PlaylistItemMarker (PlaylistItemMarkerId integer not null primary key, PlaylistItemId integer not null references PlaylistItem, Label text not null, StartTimeTicks integer not null, DurationTicks integer not null, EndTransitionDurationTicks integer not null, unique (PlaylistItemId, StartTimeTicks));
+create table PlaylistItemMarkerBibleVerseMap (PlaylistItemMarkerId integer not null references PlaylistItemMarker, VerseId integer not null, primary key (PlaylistItemMarkerId, VerseId)) without rowid;
+create table PlaylistItemMarkerParagraphMap (PlaylistItemMarkerId integer not null references PlaylistItemMarker, MepsDocumentId integer not null, ParagraphIndex integer not null, MarkerIndexWithinParagraph integer not null, primary key (PlaylistItemMarkerId, MepsDocumentId, ParagraphIndex, MarkerIndexWithinParagraph)) without rowid;
 create table Tag (TagId integer not null primary key, Type integer not null, Name text not null, unique (Type, Name), check (length(Name) > 0));
 create table TagMap (TagMapId integer not null primary key, PlaylistItemId integer references PlaylistItem, LocationId integer references Location, NoteId integer references Note, TagId integer not null references Tag, Position integer not null, unique (TagId, Position), unique (TagId, NoteId),
   check ((NoteId is null and LocationId is null and PlaylistItemId is not null) or (NoteId is null and PlaylistItemId is null and LocationId is not null) or (PlaylistItemId is null and LocationId is null and NoteId is not null)));
@@ -36,7 +42,7 @@ insert into BlockRange values (1,2,2,0,9,1),(2,2,3,0,4,1),(3,2,2,5,12,2),(4,1,7,
 insert into Note values (1,'N-1',1,1,'On two verses','Line one
 Line two','2026-11-02T08:00:00+00:00','2026-11-01T08:00:00+00:00',2,2),(2,'N-2',3,2,'','No title here','2026-11-02T08:00:00Z','2026-11-02T08:00:00Z',1,7),(3,'N-3',null,null,'On its own','','2026-11-03T08:00:00Z','2026-11-03T08:00:00Z',0,null),(4,'N-4',1,1,'Shares a highlight','x','2026-11-03T08:00:00Z','2026-11-03T08:00:00Z',2,2);
 insert into IndependentMedia values (1,'a.jpg','6A1B.jpg','image/jpeg','abc');
-insert into PlaylistItem values (1,'A made-up item','6A1B.jpg');
+insert into PlaylistItem values (1,'A made-up item',null,null,1,0,'6A1B.jpg');
 insert into Tag values (1,0,'Favorite'),(2,1,'Talks'),(3,2,'My list'),(4,1,'Empty');
 insert into TagMap values (1,null,3,null,1,0),(2,null,null,1,2,0),(3,null,null,2,2,1),(4,1,null,null,3,0);
 insert into Bookmark values (1,1,3,0,'Romans 12','Made-up words',2,2);
@@ -52,10 +58,10 @@ insert into InputField values (2,'tt14','A typed answer');
   db.close();
   final bytes = File(path).readAsBytesSync();
   dir.deleteSync(recursive: true);
-  return zipUp(bytes, device: device, made: made, schema: schema);
+  return zipUp(bytes, device: device, made: made, schema: schema, files: files);
 }
 
-Uint8List zipUp(Uint8List db, {String device = 'Test phone', DateTime? made, int schema = 16, String? hash}) => ZipEncoder().encodeBytes(Archive()
+Uint8List zipUp(Uint8List db, {String device = 'Test phone', DateTime? made, int schema = 16, String? hash, Map<String, List<int>> files = const {}}) => ZipEncoder().encodeBytes([for (final e in files.entries) ArchiveFile.bytes(e.key, e.value)].fold(Archive(), (a, f) => a..addFile(f))
   ..addFile(ArchiveFile.string(
       'manifest.json',
       jsonEncode({

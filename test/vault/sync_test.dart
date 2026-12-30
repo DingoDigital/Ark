@@ -81,6 +81,16 @@ void main() {
       expect((quiet.sent, quiet.received), (0, 0));
     });
 
+    test('the pieces of a playlist\'s file travel too, and make it whole again', () async {
+      final a = await phone.keepFile(List.filled(700000, 1)), b = await phone.keepFile([2, 3]);
+      await phone.write([(kind: 'media', id: 'made-up', fields: {'name': 'a.mp4', 'size': 700002, 'parts': [a, b]}), (kind: 'media', id: 'large', fields: {'name': 'b.mp4', 'size': 90000000})]);
+      await level([phone, surface], box);
+      expect([...await surface.file(a), ...await surface.file(b)], [...List.filled(700000, 1), 2, 3]);
+      final posted = box.box.length;
+      await level([phone, surface], box);
+      expect(box.box.length, posted);
+    });
+
     test('different parts of one note changed apart: both stay, no question', () async {
       await phone.write([note('a', {'title': 't', 'text': 'x'})]);
       await level([phone, surface], box);

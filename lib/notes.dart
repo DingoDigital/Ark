@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'ark.dart';
+import 'bible_search.dart';
 import 'go.dart' as go;
 import 'follow.dart';
 import 'go.dart';
@@ -14,7 +15,7 @@ import 'scripture.dart' show Cite;
 import 'study.dart';
 import 'writing.dart';
 
-enum Kind { all, pages, notes, bible }
+enum Kind { all, pages, notes }
 
 /// Studies, sticky notes and JW Library's notes, newest first. Studies live in
 /// folders. On a wide window what's chosen opens beside the list, and on a
@@ -171,7 +172,6 @@ class NotesPageState extends State<NotesPage> {
           row(Icons.all_inbox_rounded, 'All', study.notes.length + study.pages.length, plain && _kind == Kind.all, () => _show(Kind.all)),
           row(Icons.sticky_note_2_outlined, 'JW notes', study.notes.length, plain && _kind == Kind.notes, () => _show(Kind.notes)),
           row(Icons.history_edu_rounded, 'Studies', study.pages.length, plain && _kind == Kind.pages, () => _show(Kind.pages)),
-          if (ark.bible != null) row(Icons.menu_book_rounded, 'Bible verses', null, plain && _kind == Kind.bible, () => _show(Kind.bible)),
           Padding(padding: const EdgeInsets.fromLTRB(10, 18, 0, 4), child: Row(children: [Expanded(child: Text('Folders', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet))), IconButton(tooltip: 'New folder', visualDensity: VisualDensity.compact, icon: const Icon(Icons.create_new_folder_outlined, size: 20), onPressed: _newFolder)])),
           for (final f in folders) row(f == _folder ? Icons.folder_open_rounded : Icons.folder_outlined, f.split('/').last, _in(f), f == _folder, () => _show(Kind.pages, folder: f), left: f.contains('/') ? 18 : 0),
           if (folders.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('Keep studies together, such as Talks.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet))),
@@ -233,14 +233,14 @@ class NotesPageState extends State<NotesPage> {
           if ((words.isNotEmpty || _tags.isNotEmpty || study.above(p) == null) && _tags.every(p.tags.contains) && (folder == null || p.section == folder || (words.isNotEmpty && p.section.startsWith('$folder/'))) && want.every('${p.title} ${p.plain} ${p.section} ${p.tags.join(' ')}'.toLowerCase().contains)) p,
     ];
     final notes = folder == null && (_kind == Kind.all || _kind == Kind.notes) ? study.find(words, colour: _colour).where((n) => _tags.every(n.tags.contains)).toList() : const <Note>[];
-    final bible = _kind == Kind.bible, asked = words.trim().length > 2, everywhere = _kind == Kind.all && folder == null && _tags.isEmpty && _colour == null;
-    final verses = ark.bible != null && (_kind == Kind.bible || everywhere && asked) ? ark.bible!.find(words) : const <({int book, int chapter, int verse, String text})>[];
-    final cited = _kind == Kind.bible || everywhere ? ark.cites(words.trim()).take(3).toList() : const <Cite>[];
+    final asked = words.trim().length > 2, everywhere = _kind == Kind.all && folder == null && _tags.isEmpty && _colour == null;
+    final verses = ark.bible != null && everywhere && asked ? ark.bible!.find(words) : const <({int book, int chapter, int verse, String text})>[];
+    final cited = everywhere ? ark.cites(words.trim()).take(3).toList() : const <Cite>[];
     final all = <(DateTime, Object)>[for (final p in pages) (p.changed, p), for (final n in notes) (n.changed, n)]..sort((a, b) => b.$1.compareTo(a.$1));
     final typed = words.trim().toLowerCase();
     // The tags used most; all of them are behind the last chip.
     final tags = {..._tags, ...study.tags.where((t) => typed.isNotEmpty && t.toLowerCase().contains(typed)), ...study.tags}.take(4);
-    final now = DateTime.now(), count = bible ? verses.length : all.length, large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final now = DateTime.now(), count = all.length, large = MediaQuery.textScalerOf(context).scale(10) > 13;
     final inside = [for (final f in ark.folders) if (folder == null ? !f.contains('/') : f.startsWith('$folder/')) f];
     final boxes = typed.isEmpty && _tags.isEmpty && _colour == null && (folder != null ? inside.isNotEmpty : !_side && (_kind == Kind.all || _kind == Kind.pages));
     return Scaffold(
@@ -272,12 +272,12 @@ class NotesPageState extends State<NotesPage> {
       ),
       body: CustomScrollView(slivers: [
         SliverList.list(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: folder != null ? 'Search in this folder' : bible ? 'Search the Bible\'s own text' : ark.bible == null ? 'Search notes and studies' : 'Search notes, studies and the Bible', controller: _words, focus: _focus, onChanged: (_) => setState(() {}))),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: folder != null ? 'Search in this folder' : ark.bible == null ? 'Search notes and studies' : 'Search notes, studies and the Bible', controller: _words, focus: _focus, onChanged: (_) => setState(() {}))),
           if (folder == null && !_side)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Segments<Kind>(
-                all: [(Kind.all, 'All', Icons.all_inbox_rounded), (Kind.pages, 'Studies', Icons.history_edu_rounded), (Kind.notes, 'JW notes', Icons.sticky_note_2_outlined), if (ark.bible != null) (Kind.bible, 'Verses', Icons.menu_book_rounded)],
+                all: [(Kind.all, 'All', Icons.all_inbox_rounded), (Kind.pages, 'Studies', Icons.history_edu_rounded), (Kind.notes, 'JW notes', Icons.sticky_note_2_outlined)],
                 chosen: _kind,
                 onPick: _show,
               ),
@@ -291,7 +291,7 @@ class NotesPageState extends State<NotesPage> {
                 if (ark.bin.isNotEmpty) TextButton.icon(onPressed: () => _show(_kind, bin: true), icon: const Icon(Icons.delete_outline_rounded, size: 19), label: const Text('Recently deleted')),
               ]),
             ),
-          if (!bible && (tags.isNotEmpty || study.colours.isNotEmpty))
+          if (tags.isNotEmpty || study.colours.isNotEmpty)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -302,18 +302,16 @@ class NotesPageState extends State<NotesPage> {
             ),
           const SizedBox(height: 10),
           for (final c in cited) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: Panel(padding: const EdgeInsets.symmetric(vertical: 4), colour: look.some, child: Line(icon: Icons.menu_book_rounded, title: 'Open ${c.name}', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => go.Go.of(context).verse(c.book, c.chapter, c.first)))),
-          if (!bible && verses.isNotEmpty) _inBible(look, verses),
-          if (count == 0 && cited.isEmpty && (bible || verses.isEmpty))
+          if (verses.isNotEmpty) _inBible(look, verses),
+          if (count == 0 && cited.isEmpty && verses.isEmpty)
             Padding(
               padding: const EdgeInsets.all(30),
               child: Text(
-                bible
-                    ? (typed.isEmpty ? 'Type words to find verses.' : 'No verses match.')
-                    : typed.isNotEmpty || _tags.isNotEmpty || _colour != null
-                        ? 'Nothing matches.'
-                        : folder != null
-                            ? 'Nothing in this folder yet. New studies and sticky notes made here go in it.'
-                            : 'Nothing here yet. Studies are for longer writing: talks, projects, research, with pictures and tables. They stay in Ark.',
+                typed.isNotEmpty || _tags.isNotEmpty || _colour != null
+                    ? 'Nothing matches.'
+                    : folder != null
+                        ? 'Nothing in this folder yet. New studies and sticky notes made here go in it.'
+                        : 'Nothing here yet. Studies are for longer writing: talks, projects, research, with pictures and tables. They stay in Ark.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet),
               ),
@@ -322,10 +320,6 @@ class NotesPageState extends State<NotesPage> {
         SliverList.builder(
           itemCount: count,
           itemBuilder: (context, i) {
-            if (bible) {
-              final v = verses[i];
-              return _card(look, '${ark.bible!.name(v.book)} ${v.chapter}${v.verse == 0 ? '' : ':${v.verse}'}', null, () => go.Go.of(context).verse(v.book, v.chapter, v.verse), Text(v.text.replaceAll('\n', ' '), style: TextStyle(fontFamily: serif, fontSize: 17, height: 1.4, color: look.ink)));
-            }
             final day = dayName(all[i].$1, now), first = i == 0 || dayName(all[i - 1].$1, now) != day, item = all[i].$2;
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (first) Padding(padding: EdgeInsets.fromLTRB(20, i == 0 ? 2 : 14, 20, 6), child: Semantics(header: true, child: Text(day, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet)))),
@@ -353,7 +347,7 @@ class NotesPageState extends State<NotesPage> {
               Icon(Icons.menu_book_rounded, size: 16, color: look.accent),
               const SizedBox(width: 7),
               Expanded(child: Text('In the Bible: ${all.length >= Bible.most ? '${Bible.most} or more verses' : all.length == 1 ? '1 verse' : '${all.length} verses'}', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent))),
-              if (all.length > 3) TextButton(onPressed: () => _show(Kind.bible), child: const Text('Show all')),
+              if (all.length > 3) TextButton(onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BibleSearch(ark: ark, words: _words.text))), child: const Text('Show all')),
             ]),
             for (final v in all.take(3))
               InkWell(

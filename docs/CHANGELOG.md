@@ -116,3 +116,7 @@
    ending. Now it can, and Ark is in the share menu for publications.
 31. [~] 2026-12-30. A file to restore can go straight to the share menu, to JW
    Library, or be saved.
+32. [~] 2026-12-30. Playlists go to every device, with their pictures and files, and
+   into the file that's restored.
+33. [~] 2026-12-30. "Verses" is gone from Notes: searching the Bible is the Bible
+   tab's own search now. Searching everything still shows the first verses.

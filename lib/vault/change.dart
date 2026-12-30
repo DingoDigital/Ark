@@ -63,6 +63,7 @@ enum Rule {
 
 const _rules = {
   'setting': Rule.latest, 'tagged': Rule.latest, 'place': Rule.latest, 'folder': Rule.latest, 'audio': Rule.latest, 'picture': Rule.latest, //
+  'list': Rule.latest, 'listed': Rule.latest, 'media': Rule.latest, //
   'bookmark': Rule.primary, 'favourite': Rule.primary, 'tagOrder': Rule.primary, 'playlist': Rule.primary,
 };
 

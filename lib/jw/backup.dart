@@ -9,6 +9,7 @@ import 'package:typed_data/typed_buffers.dart';
 
 import '../vault/change.dart';
 import '../vault/intake.dart';
+import 'lists.dart';
 import 'place.dart';
 
 /// Everything that knows JW Library's file format is here (docs/FORMAT.md).
@@ -194,18 +195,28 @@ class Backup {
     for (final f in db.select('select * from InputField')) {
       if (f['Value'] case final String t when t.trim().isNotEmpty) put(answerKey(places[f['LocationId']]!, f['TextTag'] as String), {'place': places[f['LocationId']], 'text': t});
     }
+    readLists(db, places, out);
     return out;
   }
 
+  /// The pictures and files the database speaks of, by their hash.
+  Map<String, ({String name, String path, String type, Uint8List bytes})> media() => _with(database, (db) => {
+        for (final m in db.select('select * from IndependentMedia'))
+          if (_files[m['FilePath']] case final Uint8List b) '${m['Hash']}': (name: '${m['OriginalFilename']}', path: '${m['FilePath']}', type: '${m['MimeType']}', bytes: Uint8List.fromList(b)),
+      }).$1;
+
+  /// The media that playlists from other devices need and this one lacks.
+  Set<String> lacks(Records records) => _with(database, (db) => mediaMissing(db, records)).$1;
+
   /// This backup with everything in [records] worked into it, as a new file
-  /// for the same device. Its own favourites and playlists stay exactly as
-  /// they are.
+  /// for the same device. Its own favourites stay exactly as they are.
+  /// [media]: what's here of the files that [lacks] named.
   ///
   /// Checked by opening it again; throws rather than hand over anything doubtful.
-  (Uint8List, Holding) merged(Records records, DateTime now) {
+  (Uint8List, Holding) merged(Records records, DateTime now, [Map<String, Uint8List> media = const {}]) {
     if (records.conflicts.isNotEmpty) throw const BackupError('Some changes still need your answer first.');
     final had = read();
-    final (_, db) = _with(database, (db) => _merge(db, records, now));
+    final (more, db) = _with(database, (db) => _merge(db, records, now, media));
 
     final stamp = _lastModified(db);
     final day = now.toLocal().toIso8601String().substring(0, 10);
@@ -216,11 +227,14 @@ class Backup {
     add('manifest.json', utf8.encode(jsonEncode(m)));
     add(info['databaseName']! as String, db);
     _files.forEach(add);
+    more.forEach(add);
     final out = ZipEncoder().encodeBytes(zip);
 
     final again = Backup.open(out), holds = again.read();
     _prove(had, holds, records);
-    if (again._files.length != _files.length) throw const BackupError('The new file lost a picture. It was not handed over.');
+    final all = {..._with(database, (db) => {for (final m in db.select('select Hash from IndependentMedia')) '${m['Hash']}'}).$1, ...media.keys};
+    if (listsWrong(had, holds, records, all) case final String what) throw BackupError('The new file isn\'t right ($what), so it was not handed over. Nothing was changed.');
+    if (again._files.length != _files.length + more.length || more.entries.any((e) => again._files[e.key]?.length != e.value.length)) throw const BackupError('The new file lost a picture. It was not handed over.');
     return (out, holds);
   }
 
@@ -238,7 +252,7 @@ class Backup {
   /// The way JW Library writes times.
   static String stamp(DateTime t) => '${t.toUtc().toIso8601String().split('.').first}Z';
 
-  static void _merge(CommonDatabase db, Records records, DateTime now) {
+  static Map<String, Uint8List> _merge(CommonDatabase db, Records records, DateTime now, Map<String, Uint8List> media) {
     db.execute('pragma foreign_keys = off; begin');
     final places = <String, int>{for (final l in db.select('select * from Location')) _place(l).key: l['LocationId'] as int};
     int place(String key) => places[key] ??= () {
@@ -354,11 +368,13 @@ class Backup {
         db.execute('insert into Bookmark (LocationId, PublicationLocationId, Slot, Title, Snippet, BlockType, BlockIdentifier) values (?,?,?,?,?,?,?)', [place(b['place']! as String), publication, slot, b['title'] ?? '', b['snippet'], block?[0] ?? 0, block?[1]]);
       }
     }
+    final more = writeLists(db, records, there, place, {for (final e in places.entries) e.value: e.key}, media);
     db.execute('update LastModified set LastModified = ?', [stamp(now)]);
     db.execute('commit');
     if (db.select('pragma foreign_key_check').isNotEmpty || db.select('pragma integrity_check').first.values.first != 'ok') {
       throw const BackupError('The new file didn\'t pass its check. It was not handed over.');
     }
+    return more;
   }
 
   /// On a file of one's own, which JW Library doesn't have: it isn't told.
@@ -379,17 +395,8 @@ class Backup {
         List<Row> all(String table, [String rest = '']) => tables.contains(table) ? db.select('select * from "$table" $rest').toList() : const [];
         final places = {for (final l in all('Location')) l['LocationId'] as int: (_place(l), '${l['Title'] ?? ''}')};
         final media = {for (final m in all('IndependentMedia')) m['IndependentMediaId'] as int: m};
-        final filed = {for (final m in all('PlaylistItemIndependentMediaMap')) m['PlaylistItemId'] as int: m}, located = {for (final m in all('PlaylistItemLocationMap')) m['PlaylistItemId'] as int: m};
-        final items = {for (final i in all('PlaylistItem')) i['PlaylistItemId'] as int: i};
-        PlaylistItem item(Row i) {
-          final id = i['PlaylistItemId'] as int, file = media[filed[id]?['IndependentMediaId']], at = places[located[id]?['LocationId']], ticks = located[id]?['BaseDurationTicks'] ?? filed[id]?['DurationTicks'];
-          final picture = _files['${i['ThumbnailFilePath']}'];
-          return PlaylistItem('${i['Label'] ?? ''}', picture == null ? null : Uint8List.fromList(picture), at?.$1, '${file?['MimeType'] ?? ''}', ticks is int && ticks > 0 ? Duration(microseconds: ticks ~/ 10) : null);
-        }
-
         final maps = all('TagMap', 'order by TagId, Position');
         return Extras(
-          playlists: [for (final t in all('Tag', 'where Type = 2 order by Name')) (name: '${t['Name']}', items: [for (final m in maps) if (m['TagId'] == t['TagId'] && items[m['PlaylistItemId']] != null) item(items[m['PlaylistItemId']]!)])],
           favourites: [for (final t in all('Tag', 'where Type = 0')) for (final m in maps) if (m['TagId'] == t['TagId'] && places[m['LocationId']] != null) places[m['LocationId']]!],
           files: [for (final m in media.values) (name: '${m['OriginalFilename']}', type: '${m['MimeType']}', size: _files['${m['FilePath']}']?.length ?? 0)],
         );
@@ -452,18 +459,20 @@ class Backup {
   }
 }
 
-/// Things only JW Library makes: its playlists and favourites.
+/// Things only JW Library makes: its favourites and files.
 class Extras {
-  const Extras({this.playlists = const [], this.favourites = const [], this.files = const []});
-  final List<({String name, List<PlaylistItem> items})> playlists;
+  const Extras({this.favourites = const [], this.files = const []});
   final List<(Place, String)> favourites;
   final List<({String name, String type, int size})> files;
 }
 
 class PlaylistItem {
-  const PlaylistItem(this.name, this.picture, this.at, this.type, this.length);
+  const PlaylistItem(this.name, this.picture, this.at, this.type, this.length, [this.trouble]);
   final String name, type;
   final Uint8List? picture;
   final Place? at;
   final Duration? length;
+
+  /// Why it can't go to every device yet.
+  final String? trouble;
 }

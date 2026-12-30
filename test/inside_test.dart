@@ -126,9 +126,15 @@ void main() {
     expect(find.textContaining('In the Bible: 200 or more'), findsOneWidget);
     await t.tap(find.text('Show all'));
     await settle(t);
-    expect(find.textContaining('In the Bible'), findsNothing);
+    expect(find.textContaining('In the Bible').hitTestable(), findsNothing);
     expect(find.text('Genesis 1:1'), findsOneWidget);
-    await t.enterText(find.byType(TextField).first, 'rom 12:2');
+    await t.binding.handlePopRoute();
+    await settle(t);
+    // The Bible has a search of its own.
+    await to(t, 'Bible');
+    await t.tap(find.byTooltip('Search').hitTestable());
+    await settle(t);
+    await t.enterText(find.byType(TextField).hitTestable(), 'rom 12:2');
     await settle(t);
     await t.tap(find.text('Open Romans 12:2'));
     await settle(t);

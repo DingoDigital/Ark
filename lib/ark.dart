@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 import 'dart:ui' as ui;
 
 import 'package:cryptography/dart.dart';
@@ -12,7 +13,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
+import 'audio.dart' show megabytes;
 import 'jw/backup.dart';
+import 'jw/lists.dart';
 import 'jw/folder.dart';
 import 'jw/place.dart';
 import 'marking.dart';
@@ -669,14 +672,16 @@ class Ark extends ChangeNotifier {
     return Opened(bytes, name, made, holding);
   }
 
-  /// Backups from before Ark knew about typed answers are looked at once more.
+  /// Backups from before Ark knew about typed answers and playlists are looked
+  /// at once more.
   Future<void> _answers = Future.value();
   Future<void> _oldAnswers() async {
     var any = false;
     for (final s in sources) {
-      if (vault.local('source ${s.id}') case {'answers': true}) continue;
+      if (vault.local('source ${s.id}') case {'answers': true, 'lists': true}) continue;
       final raw = await vault.file(s.raw);
-      await takeAnswers(vault, source: s.id, holding: await Isolate.run(() => Backup.open(raw).read()));
+      await _keepMedia(raw);
+      await takeLater(vault, source: s.id, holding: await _holdingOf(raw));
       any = true;
     }
     if (!any) return;
@@ -684,10 +689,64 @@ class Ark extends ChangeNotifier {
     _syncSoon();
   }
 
+  static Future<Holding> _holdingOf(Uint8List raw) => Isolate.run(() => Backup.open(raw).read());
+  static Future<Map<String, ({String name, String path, String type, Uint8List bytes})>> _mediaIn(Uint8List raw) => Isolate.run(() {
+        final b = Backup.open(raw), used = {for (final e in b.read().entries) if (e.key.startsWith('listed/')) ...mediaOf(e.value)};
+        return b.media()..removeWhere((h, _) => !used.contains(h));
+      });
+
+  /// The pictures and files of the playlists in a backup, for the other devices.
+  Future<void> _keepMedia(Uint8List raw) async {
+    final all = await _mediaIn(raw), edits = <Edit>[];
+    var room = mostMedia - records.of('media').fold(0, (n, r) => n + (r['parts'] == null ? 0 : r['size'] as int? ?? 0));
+    for (final MapEntry(key: hash, value: m) in all.entries) {
+      if (records['media/$hash'] != null) continue;
+      final size = m.bytes.length, goes = size <= largestMedia && size <= room;
+      if (goes) room -= size;
+      edits.add((kind: 'media', id: hash, fields: {
+        'name': m.name, 'path': m.path, 'type': m.type, 'size': size, //
+        if (goes) 'parts': [for (var i = 0; i < size; i += mediaPiece) await vault.keepFile(Uint8List.sublistView(m.bytes, i, min(size, i + mediaPiece)))],
+      }));
+    }
+    if (edits.isNotEmpty) await vault.write(edits);
+  }
+
+  /// Every playlist, with what to show of it.
+  Future<List<({String name, List<PlaylistItem> items})>> playlists() async => [
+        for (final e in listsOf(records).entries)
+          (name: e.key, items: [for (final r in e.value) await _listed(r)]),
+      ];
+
+  Future<PlaylistItem> _listed(Record r) async {
+    Map<String, Object?>? first(String f) => ((r[f] as List?) ?? const []).firstOrNull as Map<String, Object?>?;
+    final file = first('files'), at = first('at'), ticks = at?['BaseDurationTicks'] ?? file?['DurationTicks'], picture = r['picture'];
+    String? trouble;
+    for (final h in mediaOf(r.values)) {
+      final m = records['media/$h'], parts = (m?['parts'] as List?)?.cast<String>();
+      if (m != null && parts == null) trouble = 'Too large to send to your other devices (${megabytes(m['size']! as int)})';
+      if (parts != null && !(await Future.wait(parts.map(vault.hasFile))).every((x) => x)) trouble ??= 'Its file is still on its way';
+    }
+    return PlaylistItem('${(r['item'] as Map?)?['Label'] ?? ''}', picture is String ? await media(picture) : null, at?['place'] is String ? Place.parse(at!['place']! as String) : null, '${records['media/${file?['hash']}']?['type'] ?? ''}',
+        ticks is int && ticks > 0 ? Duration(microseconds: ticks ~/ 10) : null, trouble);
+  }
+
+  /// A picture or file of a playlist, or null while it isn't here.
+  Future<Uint8List?> media(String hash) async {
+    final parts = (records['media/$hash']?['parts'] as List?)?.cast<String>();
+    if (parts == null) return null;
+    final out = BytesBuilder(copy: false);
+    for (final p in parts) {
+      if (!await vault.hasFile(p)) return null;
+      out.add(await vault.file(p));
+    }
+    return out.takeBytes();
+  }
+
   Future<Intake> take(Opened b, {required bool ours, bool sure = false}) async {
     await _answers;
     final done = await takeIn(vault, source: b.source, made: b.made, holding: b.holding, sure: sure, ours: ours);
     if (done.result != IntakeResult.done) return done;
+    await _keepMedia(b.bytes);
     final all = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>;
     await vault.write([
       (kind: 'setting', id: 'from:${vault.device}.${b.source}', fields: {'name': b.name}),
@@ -712,6 +771,7 @@ class Ark extends ChangeNotifier {
     if (s != null) {
       final raw = await vault.file(s.raw), db = t.database;
       whole = await Isolate.run(() => Backup.open(raw).fresher(db, now)).onError((_, _) => null);
+      if (whole != null) await _keepMedia(whole);
     }
     await vault.write([
       (kind: 'setting', id: 'from:${vault.device}.$id', fields: {'name': name}),
@@ -728,13 +788,15 @@ class Ark extends ChangeNotifier {
   Future<({String name, Uint8List bytes, Future<void> Function() given})> make(Source s) async {
     await _answers;
     final raw = await vault.file(s.raw), now = DateTime.now(), knowing = records.seen;
-    final (bytes, holding) = await _merge(raw, records, now);
+    final needs = {for (final h in await _lacks(raw, records)) h: ?await media(h)};
+    final (bytes, holding) = await _merge(raw, records, now, needs);
     return (name: 'Ark_${_day(now)}.jwlibrary', bytes: bytes, given: () => handed(vault, source: s.id, holding: holding, knowing: knowing));
   }
 
-  static Future<(Uint8List, Holding)> _merge(Uint8List raw, Records records, DateTime now) => Isolate.run(() {
+  static Future<Set<String>> _lacks(Uint8List raw, Records records) => Isolate.run(() => Backup.open(raw).lacks(records));
+  static Future<(Uint8List, Holding)> _merge(Uint8List raw, Records records, DateTime now, Map<String, Uint8List> media) => Isolate.run(() {
         try {
-          return Backup.open(raw).merged(records, now);
+          return Backup.open(raw).merged(records, now, media);
         } on BackupError {
           rethrow;
         } catch (_) {
@@ -893,6 +955,9 @@ class Ark extends ChangeNotifier {
   /// The mailbox couldn't be reached; what's saved here goes across later.
   bool offline = false;
 
+  /// How many pictures and files came in since Ark opened.
+  int filesIn = 0;
+
   /// Something saved here that the mailbox doesn't have yet.
   bool get onItsWay => syncing && (_soon?.isActive ?? false || _busy);
   bool _busy = false, _again = false, _closed = false;
@@ -940,6 +1005,7 @@ class Ark extends ChangeNotifier {
       final relay = _relay ??= await Relay.open(_secret!, host: host ?? Relay.home);
       final r = await Sync(vault, relay, _secret!).round();
       came = r.files > 0;
+      filesIn += r.files;
       _misses = 0;
       offline = false;
       await keepBoth();

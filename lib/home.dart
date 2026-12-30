@@ -10,6 +10,7 @@ import 'ark.dart';
 import 'bookmarks.dart';
 import 'audio.dart';
 import 'backups.dart';
+import 'bible_search.dart';
 import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
@@ -442,7 +443,7 @@ class BibleTabState extends State<BibleTab> {
             final ark = widget.ark, study = ark.study, at = _wide ? _at ??= _first() : _at;
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
             final books = Scaffold(
-              appBar: AppBar(title: const Text('Bible'), actions: [if (!_wide) BibleButton(ark: ark), IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Go.of(context).tab(Tab.notes, search: true)), const SizedBox(width: 10)]),
+              appBar: AppBar(title: const Text('Bible'), actions: [if (!_wide) BibleButton(ark: ark), IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BibleSearch(ark: ark)))), const SizedBox(width: 10)]),
               body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), below: [
                 if (marks.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 22), child: Heading('Bookmarks', flush: true)),
                 if (marks.isNotEmpty)

@@ -152,6 +152,16 @@ void main() {
         await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
         await shot(t, '$name-07-article');
       });
+      await part('search', () async {
+        await go('Bible');
+        await t.tap(find.byTooltip('Search').hitTestable());
+        await settle(t);
+        await shot(t, '$name-54-search');
+        await t.enterText(find.byType(TextField).hitTestable(), 'words');
+        await settle(t);
+        await shot(t, '$name-55-search-words');
+        await back();
+      });
       await part('answers', () async {
         const at = Place(symbol: 'w', issue: 20261200, language: 0, document: 101);
         await t.runAsync(() async {

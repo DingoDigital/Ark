@@ -26,7 +26,7 @@ How each area works and why. Read the section before changing it.
 - Works in memory (sqlite3's in-memory file system): nothing readable touches
   the disk. The file's WAL header is set aside for the work and put back.
 - A file to restore starts from that device's own last backup and changes
-  only what differs, so playlists, favourites and bookmarks
+  only what differs, so favourites and bookmarks
   come through untouched. `_prove` then reads the new file and refuses it if
   anything is missing or moved.
 - `test/jw/made_up.dart` makes backups with the oddities of real ones.
@@ -143,8 +143,22 @@ How each area works and why. Read the section before changing it.
   (`_rescue`).
 
 ## Browse (`lib/browse.dart`)
-- Reads the last backup of each JW Library: playlists, bookmarks, favourites,
-  files. Shown, not changed. Typed answers come from the vault, all devices.
+- Reads the last backup of each JW Library: favourites and files.
+  Shown, not changed. Playlists, typed answers and bookmarks come from the vault,
+  all devices.
+
+## Playlists (`lib/jw/lists.dart`)
+- `list/<name>` holds the order, `listed/<name>|<print>` an item, `media/<hash>` a
+  picture or file. An item has no id of its own in JW Library, so its print is made
+  from what it is: label, what it plays, how it's cut. A renamed item is thus a new
+  one and the old one gone.
+- Columns are carried as they come. Added on two devices: both stay. Removed on one:
+  gone everywhere. The later order wins; nothing is asked.
+- Files go through the mailbox in pieces of 700 KB, each a file of the vault. Over
+  40 MB one, or 200 MB together, they stay where they are, and Browse says so.
+- An item whose file isn't here yet is left out of a file to restore and comes with
+  the next. What was handed over is remembered, so that's no deletion.
+- `listsWrong` proves the new file: same items, same order, same details.
 
 ## Typed answers (`lib/answer.dart`)
 - A record `answer/<place> <box>`, with `place` and `text`. In an article the box

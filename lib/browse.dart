@@ -24,6 +24,10 @@ enum _Part { playlists, answers, bookmarks, favourites, highlights, files }
 
 class _BrowsePageState extends State<BrowsePage> {
   Extras? _more;
+
+  /// The playlists of all devices together, and what they were made from.
+  List<({String name, List<PlaylistItem> items})>? _lists;
+  int _listsOf = -1;
   String? _from, _read, _wrong;
   var _part = _Part.playlists;
   final _open = <String>{};
@@ -31,6 +35,12 @@ class _BrowsePageState extends State<BrowsePage> {
 
   /// The last backup of the device that was picked, once it changes.
   void _load() {
+    // Also counts pictures that came in.
+    final turn = Object.hashAll([for (final k in const ['list', 'listed', 'media']) for (final r in ark.records.of(k)) (r.id, r.turn), ark.filesIn]);
+    if (_listsOf != turn) {
+      _listsOf = turn;
+      ark.playlists().then((l) => mounted && _listsOf == turn ? setState(() => _lists = l) : null).ignore();
+    }
     final all = ark.sources, s = all.where((s) => s.id == _from).firstOrNull ?? all.firstOrNull;
     if (s == null || _read == s.raw) return;
     _read = s.raw;
@@ -43,7 +53,7 @@ class _BrowsePageState extends State<BrowsePage> {
         builder: (context, _) {
           _load();
           final look = Look.of(context), study = ark.study, sources = ark.sources, more = _more;
-          final counts = {_Part.playlists: more?.playlists.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.files: more?.files.length ?? 0};
+          final counts = {_Part.playlists: _lists?.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.files: more?.files.length ?? 0};
           return Scaffold(
             appBar: AppBar(title: const Text('Browse')),
             body: Narrow(width: 860, children: [
@@ -82,7 +92,7 @@ class _BrowsePageState extends State<BrowsePage> {
       (sticky, 'sticky note', 'sticky notes', () => tab(Tab.notes)),
       (study.tags.length, 'tag', 'tags', () => Go.of(context).tags()),
       (study.bookmarks.length, 'bookmark', 'bookmarks', () => part(_Part.bookmarks)),
-      (more?.playlists.length ?? 0, 'playlist', 'playlists', () => part(_Part.playlists)),
+      (_lists?.length ?? 0, 'playlist', 'playlists', () => part(_Part.playlists)),
       (_answers(study), 'typed answer', 'typed answers', () => part(_Part.answers)),
       (ark.clips.length, 'recording', 'recordings', () => tab(Tab.audio)),
       (books, 'Bible book used', 'Bible books used', () => tab(Tab.bible)),
@@ -130,7 +140,7 @@ class _BrowsePageState extends State<BrowsePage> {
   }
 
   /// What Ark takes in itself, whatever device it's from.
-  bool get _own => const {_Part.answers, _Part.bookmarks, _Part.highlights}.contains(_part);
+  bool get _own => const {_Part.playlists, _Part.answers, _Part.bookmarks, _Part.highlights}.contains(_part);
   static int _answers(Study study) => study.answers.values.fold(0, (n, all) => n + all.length);
 
   /// Each highlight once, however many verses it runs over: place and colour.
@@ -145,18 +155,20 @@ class _BrowsePageState extends State<BrowsePage> {
     if (!own && more == null) return [quiet('Opening…')];
     switch (_part) {
       case _Part.playlists:
-        if (more!.playlists.isEmpty) return [quiet('No playlists in this JW Library.')];
+        final lists = _lists;
+        if (lists == null) return [quiet('Opening…')];
+        if (lists.isEmpty) return [quiet('No playlists yet. They come with a backup from JW Library.')];
         return [
-          for (final p in more.playlists)
+          for (final p in lists)
             panel([
               Line(
                 icon: Icons.playlist_play_rounded,
                 title: p.name,
                 under: p.items.length == 1 ? '1 item' : '${p.items.length} items',
-                end: Icon(_open.contains(p.name) || more.playlists.length == 1 ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: look.quiet),
+                end: Icon(_open.contains(p.name) || lists.length == 1 ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: look.quiet),
                 onTap: () => setState(() => _open.remove(p.name) ? null : _open.add(p.name)),
               ),
-              if (_open.contains(p.name) || more.playlists.length == 1) for (final i in p.items) _item(context, look, i),
+              if (_open.contains(p.name) || lists.length == 1) for (final i in p.items) _item(context, look, i),
             ]),
         ];
       case _Part.answers:
@@ -249,6 +261,7 @@ class _BrowsePageState extends State<BrowsePage> {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(i.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.3, fontWeight: FontWeight.w600, color: look.ink)),
                 if (i.length != null) Text(clock(i.length!), style: TextStyle(fontSize: 13, color: look.quiet)),
+                if (i.trouble != null) Text(i.trouble!, style: TextStyle(fontSize: 13, color: look.quiet)),
               ]),
             ),
           ]),

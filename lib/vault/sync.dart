@@ -124,12 +124,13 @@ class Sync {
     }
 
     // Pictures first, so the words that show them never wait long.
-    for (final p in vault.records.of('picture').toList()) {
-      if (boxed!.contains(p.id) || !await vault.hasFile(p.id)) continue;
-      final bytes = await vault.file(p.id);
+    // What playlists show and play goes in pieces, each a file by itself.
+    for (final name in [for (final p in vault.records.of('picture')) p.id, for (final m in vault.records.of('media')) ...((m['parts'] as List?) ?? const []).cast<String>()]) {
+      if (boxed!.contains(name) || !await vault.hasFile(name)) continue;
+      final bytes = await vault.file(name);
       if (bytes.length > 1000000) continue; // more than a letter holds; none is made so big
-      if (await mailbox.post([await _seal({'f': {'name': p.id, 'data': base64Encode(bytes)}}, key)]) != epoch) return round..waiting = vault.records.waiting.length;
-      boxed.add(p.id);
+      if (await mailbox.post([await _seal({'f': {'name': name, 'data': base64Encode(bytes)}}, key)]) != epoch) return round..waiting = vault.records.waiting.length;
+      boxed.add(name);
       await vault.receive(const [], local: save);
     }
 
