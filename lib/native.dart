@@ -1,3 +1,4 @@
+import 'dart:ffi' hide Size;
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
@@ -21,12 +22,44 @@ class Native {
     return f?.readAsBytes();
   }
 
+  /// A sound file, and its name.
+  Future<(String, Uint8List)?> pickSound() async {
+    final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'aac', 'ogg', 'opus', 'flac', 'mp4'], mimeTypes: ['audio/*'])]);
+    if (f == null) return null;
+    if (await f.length() > 300000000) throw PlatformException(code: 'big', message: 'That file is over 300 MB, which is too big for now.');
+    return (f.name, await f.readAsBytes());
+  }
+
+  /// A file to read, and its name.
+  Future<(String, Uint8List)?> pickBook() async {
+    final f = await openFile(acceptedTypeGroups: const [
+      XTypeGroup(label: 'Publications', extensions: ['epub', 'docx', 'txt', 'html', 'htm', 'pdf', 'jwpub'], mimeTypes: ['application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'text/html', 'application/pdf', 'application/octet-stream']),
+    ]);
+    if (f == null) return null;
+    if (await f.length() > 200000000) throw PlatformException(code: 'big', message: 'That file is over 200 MB, which is too big for now.');
+    return (f.name, await f.readAsBytes());
+  }
+
+  /// Keeps the microphone on while the phone's screen is off.
+  Future<void> recording(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('recording', on) : null;
+
   /// Asks where to put it. False if that was cancelled.
   Future<bool> save(String name, Uint8List bytes) async {
     if (Platform.isAndroid) return await _line.invokeMethod<bool>('save', {'name': name, 'bytes': bytes}) ?? false;
-    final to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: const [XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary'])]);
+    final to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: [name.endsWith('.jwlibrary') ? const XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary']) : XTypeGroup(label: 'Audio', extensions: [name.split('.').last])]);
     if (to == null) return false;
     await File(to.path).writeAsBytes(bytes, flush: true);
+    return true;
+  }
+
+  /// Whether Ark's screen is kept out of the recent apps and screenshots.
+  Future<void> private(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('private', on) : null;
+
+  /// Windows keeps a program's old icon for as long as it likes. This tells it
+  /// to look again. True once it's been told.
+  bool freshIcon() {
+    if (!Platform.isWindows) return false;
+    DynamicLibrary.open('shell32.dll').lookupFunction<Void Function(Int32, Uint32, Pointer<Void>, Pointer<Void>), void Function(int, int, Pointer<Void>, Pointer<Void>)>('SHChangeNotify')(0x08000000, 0x1000, nullptr, nullptr);
     return true;
   }
 

@@ -26,8 +26,10 @@ if (what === 'android') {
     fs.copyFileSync(at('tool/MainActivity.kt'), at('android/app/src/main/kotlin/com/dingo/ark/MainActivity.kt'));
     const takes = (action, extra, types) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/>${extra}${types.map(t => `<data android:mimeType="${t}"/>`).join('')}</intent-filter>`;
     change(m, '</activity>', takes('SEND', '', ['application/*']) + takes('VIEW', '<data android:scheme="content"/>', ['application/octet-stream', 'application/zip']) + '\n        </activity>');
-    change(m, '<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <application android:allowBackup="false" android:fullBackupContent="false"');
+    change(m, '<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>\n    <application android:allowBackup="false" android:fullBackupContent="false"');
   }
+  // Ark: what keeps the microphone on while a recording is made.
+  if (flutter) change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone"/>\n    </application>');
   // Signing: the private upload key when the build has it, else the public test key (installs, but never for a store).
   const test = {file: at('tool/test-key.bin'), pass: 'test-key', alias: 'test'}, key = process.env.KEYSTORE ? {file: process.env.KEYSTORE, pass: null, alias: process.env.KEYSTORE_ALIAS || 'upload'} : test;
   const pass = key.pass ? JSON.stringify(key.pass) : 'System.getenv("KEYSTORE_PASSWORD")';

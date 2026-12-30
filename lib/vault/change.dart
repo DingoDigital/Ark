@@ -61,13 +61,16 @@ enum Rule {
 }
 
 const _rules = {
-  'setting': Rule.latest, 'tagged': Rule.latest, 'place': Rule.latest, //
+  'setting': Rule.latest, 'tagged': Rule.latest, 'place': Rule.latest, 'folder': Rule.latest, 'audio': Rule.latest, //
   'bookmark': Rule.primary, 'favourite': Rule.primary, 'tagOrder': Rule.primary, 'playlist': Rule.primary, 'field': Rule.primary,
 };
 
 /// Details nobody should be asked about: the later one is simply taken.
 /// Formatting never argues: it's carried over to whichever words win (rich.dart).
-const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized'};
+const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized', 'section', 'sticky'};
+
+/// Where a note belongs isn't argued about either; its highlight stays put.
+bool _calm(String kind, String field) => _quiet.contains(field) || kind == 'note' && const {'mark', 'place', 'block'}.contains(field);
 
 Rule ruleFor(String kind) => _rules[kind] ?? Rule.ask;
 
@@ -119,7 +122,20 @@ class Record {
   }
 
   /// The value to show. While a conflict is open that's the later one.
-  Object? operator [](String field) => _latest(_fields[field])?.value;
+  Object? operator [](String field) => _latest(_real(field))?.value;
+
+  /// What really competes for [field]. Nothing gives way to something, and
+  /// words give way to a version that has all of them and more.
+  List<Held>? _real(String field) {
+    final all = _fields[field];
+    if (all == null || all.length < 2 || rule != Rule.ask || field == 'gone') return all;
+    final some = all.where((h) => h.value != null && h.value != 0 && !(h.value is String && (h.value! as String).trim().isEmpty)).toList();
+    if (some.isEmpty) return all;
+    if (field != 'text' && field != 'title') return some;
+    String plain(Held h) => '${h.value}'.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final fullest = some.reduce((a, b) => plain(b).length > plain(a).length ? b : a), words = plain(fullest);
+    return some.every((h) => words.contains(plain(h))) ? some.where((h) => plain(h) == words).toList() : some;
+  }
 
   static Held? _latest(List<Held>? all) => all == null || all.isEmpty
       ? null
@@ -140,7 +156,7 @@ class Record {
     return [
       ...g.where((h) => h.value != true),
       for (final f in names)
-        if (!_quiet.contains(f)) for (final h in _fields[f]!)
+        if (!_calm(kind, f)) for (final h in _fields[f]!)
           if (deletions.every((d) => !d.from.covers(h.from) && !h.from.covers(d.from)) &&
               !_fields[f]!.any((old) => canonical(old.value) == canonical(h.value) && deletions.any((d) => d.from.covers(old.from))))
             h,
@@ -154,7 +170,8 @@ class Record {
     if (gone) return const [];
     return [
       for (final f in names)
-        if (!_quiet.contains(f) && _fields[f]!.map((h) => canonical(h.value)).toSet().length > 1) Conflict(this, f, _fields[f]!),
+        if (!_calm(kind, f))
+          if (_real(f)! case final all when all.map((h) => canonical(h.value)).toSet().length > 1) Conflict(this, f, all),
     ];
   }
 

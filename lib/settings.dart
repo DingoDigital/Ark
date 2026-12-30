@@ -4,17 +4,18 @@ import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
 import 'backups.dart';
-import 'chapter.dart' show BibleOffer;
+import 'chapter.dart' show BibleOffer, pickBible;
+import 'audio.dart' show megabytes;
+import 'library.dart' show addFile, dropFile;
 import 'look.dart';
 import 'parts.dart';
-import 'questions.dart';
 import 'reader/article.dart';
 import 'reader/words.dart';
 import 'reading.dart';
 import 'study.dart' show Mark;
 import 'welcome.dart';
 
-const appVersion = '0.5.0';
+const appVersion = '0.6.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {
@@ -30,13 +31,12 @@ class _SettingsPageState extends State<SettingsPage> {
 
   late final _groups = <(IconData, String, String, Widget Function(BuildContext))>[
     (Icons.sync_rounded, 'JW Library', 'Bring in backups, make a file to restore', (_) => Backups(ark: ark)),
-    (Icons.palette_outlined, 'Look', 'Colours, light and dark', _look),
-    (Icons.menu_book_rounded, 'Reading', 'Letters, spacing, highlights', _reading),
-    (Icons.edit_note_rounded, 'Editor', 'Width, where the buttons are', _editor),
     (Icons.devices_rounded, 'Devices', 'Keep them in step, add another', _devices),
-    (Icons.auto_stories_rounded, 'Publications', 'What\'s kept on this device', (_) => _Kept(ark: ark)),
+    (Icons.palette_outlined, 'Appearance', 'Colours, light and dark, app size', _look),
+    (Icons.menu_book_rounded, 'Reading', 'Letters, spacing, language', _reading),
+    (Icons.edit_note_rounded, 'Notes', 'Scriptures you cite, buttons, width', _editor),
+    (Icons.download_rounded, 'Downloads', 'Bibles and publications on this device', (_) => _Kept(ark: ark)),
     (Icons.lock_outline_rounded, 'Security', 'Lock, recovery key', _security),
-    (Icons.delete_outline_rounded, 'Bin', 'Bring back what was deleted', (_) => Bin(ark: ark)),
     (Icons.info_outline_rounded, 'About', 'Version $appVersion', _about),
   ];
 
@@ -82,7 +82,40 @@ class _SettingsPageState extends State<SettingsPage> {
     return Narrow(children: [
       _panel([
         Pick(title: 'Light or dark', chosen: ark.theme, all: const [(ThemeMode.system, 'Automatic'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')], onPick: ark.setTheme),
+        _Sized(title: 'Size of the app', under: 'Menus and buttons. The text you read has its own size, in Reading.', value: ark.appSize, min: .85, max: 1.4, steps: 11, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('app size', v)),
         Pick(title: 'Movement', chosen: ark.moves, all: const [(true, 'On'), (false, 'Off')], onPick: (v) => ark.choose('moves', v)),
+      ]),
+      _panel([
+        Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Text('Colour', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
+          child: Wrap(spacing: 4, runSpacing: 4, children: [
+            for (final name in Look.tints.keys)
+              Semantics(
+                button: true,
+                selected: ark.tint == name,
+                label: name,
+                excludeSemantics: true,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => ark.choose('tint', name),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
+                    child: Column(children: [
+                      Container(
+                        width: 40,
+                        height: 40,
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: Look.named(now, dark: look.dark, tint: name).fill, border: Border.all(width: 3, color: ark.tint == name ? look.ink : Colors.transparent)),
+                        child: ark.tint == name ? const Icon(Icons.check_rounded, size: 20, color: Colors.white) : null,
+                      ),
+                      const SizedBox(height: 4),
+                      SizedBox(width: 58, child: Text(name, textAlign: TextAlign.center, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: look.ink))),
+                    ]),
+                  ),
+                ),
+              ),
+          ]),
+        ),
       ]),
       _panel([
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Text('Style', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),
@@ -91,7 +124,7 @@ class _SettingsPageState extends State<SettingsPage> {
           child: Wrap(spacing: 12, runSpacing: 12, children: [
             for (final name in Look.names)
               () {
-                final l = Look.named(name, dark: look.dark), on = now == name;
+                final l = Look.named(name, dark: look.dark, tint: ark.tint), on = now == name;
                 return Semantics(
                   button: true,
                   selected: on,
@@ -152,34 +185,29 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       ),
       _panel([
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
-          child: Row(children: [Expanded(child: Text('Size of the letters', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))), Text('${ark.letters.round()}', style: TextStyle(color: look.quiet))]),
-        ),
-        _Sized(ark: ark),
+        _Sized(title: 'Size of the text', under: 'The Bible, publications and notes', value: ark.textSize, min: 14, max: 34, steps: 20, show: (v) => '${v.round()}', onEnd: (v) => ark.choose('letters', v)),
         Pick(title: 'Space between lines', chosen: ark.spacing, all: const [(1.35, 'Snug'), (1.5, 'Normal'), (1.75, 'Airy')], onPick: (v) => ark.choose('spacing', v)),
         Pick(title: 'Letters', chosen: ark.face, all: const [(serif, 'Gentium'), (sans, 'Noto'), (round, 'Nunito')], onPick: (v) => ark.choose('face', v)),
-        Pick(title: 'Notes', under: 'On a wide window', chosen: ark.notesBeside, all: const [(true, 'Beside the text'), (false, 'Under it')], onPick: (v) => ark.choose('beside', v)),
+        Pick(title: 'Notes on a verse', under: 'On a wide window', chosen: ark.notesBeside, all: const [(true, 'Beside the text'), (false, 'Under it')], onPick: (v) => ark.choose('beside', v)),
       ]),
-      if (ark.bible == null)
-        Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: BibleOffer(ark: ark))
-      else
-        _panel([
-          if (c.of > 0)
-            Line(
-              icon: Icons.border_color_rounded,
-              title: 'Highlights on the words',
-              under: c.placed == c.of ? 'All ${c.of} in the Bible fit its text.' : '${c.placed} of ${c.of} in the Bible fit its text. The rest show as a small bar under the verse.',
-            ),
-          Line(icon: Icons.menu_book_rounded, title: 'Bible text', under: 'On this device', end: TextButton(onPressed: ark.dropBible, child: const Text('Remove'))),
-        ]),
+      _panel([
+        Line(icon: Icons.translate_rounded, title: 'Read the Bible in', under: ark.bibleName(ark.bibleCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark)),
+        Line(icon: Icons.chat_bubble_outline_rounded, title: 'Bible in the verse box', under: ark.boxCode.isEmpty ? 'The same as you read in' : ark.bibleName(ark.boxCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark, box: true)),
+        if (c.of > 0)
+          Line(
+            icon: Icons.border_color_rounded,
+            title: 'Highlights on the words',
+            under: c.placed == c.of ? 'All ${c.of} in the Bible fit its text.' : '${c.placed} of ${c.of} in the Bible fit its text. The rest show as a small bar under the verse.',
+          ),
+      ]),
+      if (ark.bible == null) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: BibleOffer(ark: ark)),
     ]);
   }
 
   Widget _editor(BuildContext context) => Narrow(children: [
         _panel([
-          Pick(title: 'Width', under: 'How much of a wide window the page takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
-          Pick(title: 'Scriptures you cite', under: 'Such as Gen 1:1-5, while reading a note', chosen: ark.bubbles, all: const [(false, 'Linked words'), (true, 'Bubbles under the line')], onPick: (v) => ark.choose('bubbles', v)),
+          Pick(title: 'Width of a page', under: 'How much of a wide window the page takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
+          Pick(title: 'Scriptures you cite', under: 'Such as Gen 1:1-5. The same on every device.', chosen: ark.bubbles, all: const [(true, 'Links and bubbles'), (false, 'Links only')], onPick: ark.setBubbles),
           Pick(title: 'Formatting buttons', chosen: ark.toolsBelow, all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
         ]),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 30), child: Text('The size and style of the letters follow Reading.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet))),
@@ -229,11 +257,16 @@ class _SettingsPageState extends State<SettingsPage> {
             if (context.mounted) say(context, 'Nothing changed. This device needs a PIN, fingerprint or face set up first.');
           },
         ),
+        if (ark.lock) Pick(title: 'Lock when I\'ve been away', chosen: ark.lockAfter, all: const [(0, 'At once'), (60, '1 minute'), (300, '5 minutes'), (1800, '30 minutes')], onPick: (v) => ark.choose('lock after', v)),
         Line(icon: Icons.key_rounded, title: 'Recovery key', under: 'Write it down once. It\'s the only way back if this device is lost.', onTap: () async {
           if (ark.lock && !await confirmOwner('Show the key')) return;
           if (mounted) _push(KeyPage(ark: ark));
         }),
       ]),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 30),
+        child: Text('Everything in Ark is encrypted on this device and on its way to your others. The files you make for JW Library are not: JW Library couldn\'t read them. Delete them once they\'re restored.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet)),
+      ),
     ]);
   }
 
@@ -270,17 +303,32 @@ class Pick<T> extends StatelessWidget {
   }
 }
 
+/// A size, chosen by sliding.
 class _Sized extends StatefulWidget {
-  const _Sized({required this.ark});
-  final Ark ark;
+  const _Sized({required this.title, required this.under, required this.value, required this.min, required this.max, required this.steps, required this.show, required this.onEnd});
+  final String title, under;
+  final double value, min, max;
+  final int steps;
+  final String Function(double) show;
+  final ValueChanged<double> onEnd;
   @override
   State<_Sized> createState() => _SizedState();
 }
 
 class _SizedState extends State<_Sized> {
-  late double _now = widget.ark.letters;
+  late double _now = widget.value;
   @override
-  Widget build(BuildContext context) => Slider(min: 14, max: 30, divisions: 16, label: '${_now.round()}', value: _now, onChanged: (v) => setState(() => _now = v), onChangeEnd: (v) => widget.ark.choose('letters', v));
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 2),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [Expanded(child: Text(widget.title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))), Text(widget.show(_now), style: TextStyle(fontWeight: FontWeight.w700, color: look.accent))]),
+        Text(widget.under, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
+        Slider(padding: const EdgeInsets.symmetric(vertical: 14), min: widget.min, max: widget.max, divisions: widget.steps, label: widget.show(_now), semanticFormatterCallback: widget.show, value: _now.clamp(widget.min, widget.max), onChanged: (v) => setState(() => _now = v), onChangeEnd: widget.onEnd),
+      ]),
+    );
+  }
 }
 
 /// This device's name, changed right where it's shown.
@@ -311,13 +359,17 @@ class _NameState extends State<_Name> {
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 10),
       child: Focus(
         onFocusChange: (on) => on ? null : _save(),
-        child: TextField(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text('This device\'s name', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
+          const SizedBox(height: 8),
+          TextField(
           controller: _words,
           textCapitalization: TextCapitalization.words,
           onSubmitted: (_) => _save(),
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink),
-          decoration: InputDecoration(labelText: 'This device\'s name', filled: true, fillColor: look.soft, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
-        ),
+          decoration: InputDecoration(isDense: true, filled: true, fillColor: look.soft, border: OutlineInputBorder(borderRadius: BorderRadius.circular(16), borderSide: BorderSide.none)),
+          ),
+        ]),
       ),
     );
   }
@@ -342,20 +394,36 @@ class _KeptState extends State<_Kept> {
   void _look() => widget.ark.shelf.kept().then((n) => mounted ? setState(() => _bytes = n) : null, onError: (_) {});
 
   @override
-  Widget build(BuildContext context) => Narrow(children: [
-        _SettingsPageState._panel([
-          Line(
-            title: 'Kept on this device',
-            under: _bytes == null ? 'Looking…' : '${(_bytes! / 1e6).toStringAsFixed(1)} MB. What you open is kept, so it opens again without a connection.',
-            end: TextButton(
-              onPressed: () async {
-                await widget.ark.shelf.clear();
-                _look();
-              },
-              child: const Text('Clear'),
-            ),
+  Widget build(BuildContext context) {
+    final ark = widget.ark, look = Look.of(context);
+    return Narrow(children: [
+      const Heading('Bibles'),
+      _SettingsPageState._panel([
+        for (final c in ark.keptBibles) Line(icon: Icons.menu_book_rounded, title: ark.bibleName(c), under: c == ark.bibleCode ? 'You read in this one' : c == ark.boxCode ? 'In the verse box' : 'On this device', end: TextButton(onPressed: () => ark.dropBible(c), child: const Text('Remove'))),
+        if (ark.keptBibles.isEmpty) Line(title: 'None yet', under: 'About 16 MB each, from jw.org'),
+        Line(icon: Icons.add_rounded, title: 'Get another', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark)),
+      ]),
+      const Heading('My files'),
+      _SettingsPageState._panel([
+        for (final f in ark.own) Line(icon: Icons.description_outlined, title: f.name, under: megabytes(f.size), end: TextButton(onPressed: () => dropFile(context, ark, f), child: const Text('Remove'))),
+        if (ark.own.isEmpty) const Line(title: 'None yet', under: 'What jw.org doesn\'t offer. Encrypted, only on this device, and never cleared.'),
+        Line(icon: Icons.upload_file_rounded, title: 'Add a file', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => addFile(context, ark)),
+      ]),
+      const Heading('Publications'),
+      _SettingsPageState._panel([
+        Line(
+          title: _bytes == null ? 'Looking…' : '${(_bytes! / 1e6).toStringAsFixed(1)} MB kept',
+          under: 'What you open is kept, so it opens again without a connection.',
+          end: TextButton(
+            onPressed: () async {
+              await ark.shelf.clear();
+              _look();
+            },
+            child: const Text('Clear'),
           ),
-          Pick(title: 'Room for it', under: 'What was read longest ago goes first', chosen: widget.ark.room, all: const [(100, '100 MB'), (300, '300 MB'), (1000, '1 GB')], onPick: (v) => widget.ark.setRoom(v).then((_) => _look())),
-        ]),
-      ]);
+        ),
+        Pick(title: 'Room for it', under: 'What was read longest ago goes first', chosen: ark.room, all: const [(100, '100 MB'), (300, '300 MB'), (1000, '1 GB')], onPick: (v) => ark.setRoom(v).then((_) => _look())),
+      ]),
+    ]);
+  }
 }

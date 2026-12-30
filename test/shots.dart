@@ -1,13 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:ark/ark.dart';
+import 'package:ark/chapter.dart' show BibleButton;
 import 'package:ark/mark_bar.dart';
+import 'package:ark/parts.dart' show Line;
 import 'package:ark/boat.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
-import 'package:ark/verse_box.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -48,10 +50,10 @@ void main() {
     });
   }
 
-  for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark)]) {
+  for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark), ('tablet', Size(820, 1180), Brightness.light), ('landscape', Size(844, 390), Brightness.light)]) {
     testWidgets(name, (t) async {
       debugDisableShadows = false;
-      final wide = size.width > 800, ark = await open(t, size, mode: mode, bible: true);
+      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true);
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
         {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
@@ -59,14 +61,21 @@ void main() {
       await t.runAsync(() async {
         final r = Rich.ops(rich);
         await ark.savePage('p', title: 'A made-up talk', text: r.text, rich: r.kept, section: 'Talks', add: {'Talks'});
+        final c = Rich.ops(const [{'insert': 'The tabernacle'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'How Paul travelled'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, {'insert': 'Proverbs, one a day'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}]);
+        await ark.savePage('st', title: 'Personal study ideas', text: c.text, rich: c.kept, section: 'Talks', sticky: true, colour: 1);
+        await ark.savePage('r', title: 'Opening words', text: 'Short', section: 'Talks/Public talks');
+        await ark.addAudio(Uint8List(4200000), 'Practice, first time', 'm4a', length: const Duration(minutes: 12, seconds: 8));
+        await ark.addAudio(Uint8List(900000), 'A made-up talk', 'mp3', length: const Duration(minutes: 31));
+        await ark.addOwn('A letter of my own.txt', Uint8List.fromList(utf8.encode('A made-up letter\n\nWith a second part')));
         await ark.savePage('q', title: 'Ideas for spring', text: 'A walk with everyone', section: 'Family');
         await ark.saveNote('formatted', title: 'Made-up and formatted', text: r.text, rich: r.kept, colour: 3, put: const Put(Place.verse(45, 12), block: [2, 2]), add: {'Talks', 'Kindness'});
         await ark.take(await Ark.look(madeUp()), ours: true);
-        await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute("update Note set Content = 'Other words' where NoteId = 1"))), ours: false);
+        await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute('update UserMark set ColorIndex = 5 where UserMarkId = 1; update Bookmark set BlockIdentifier = 5'))), ours: false);
       });
       Future<void> tab(String s) async {
         for (var i = 0; i < 12 && find.text(s).hitTestable().evaluate().isEmpty; i++) {
-          await t.drag(find.byType(CustomScrollView).hitTestable().first, const Offset(0, -150));
+          final list = find.byType(CustomScrollView).hitTestable();
+          await t.drag(list.evaluate().isEmpty ? find.byType(Scrollable).hitTestable().last : list.first, const Offset(0, -150));
           await settle(t);
         }
         await t.tap(find.text(s).hitTestable().last);
@@ -78,55 +87,134 @@ void main() {
         await settle(t);
       }
 
-      await shot(t, '$name-01-home');
-      await tab('Bible');
-      await shot(t, '$name-02-bible');
-      if (!wide) await tab('Ro');
-      await shot(t, '$name-03-chapter');
-      await t.tap(find.bySemanticsLabel('Verse 2, write a note').hitTestable().first);
-      await shot(t, '$name-04-new-note');
-      await tab('Library');
-      await shot(t, '$name-05-library');
-      await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, -900));
-      await settle(t);
-      for (var i = 0; i < 20 && find.text('Enjoy Life Forever!').hitTestable().evaluate().isEmpty; i++) {
-        await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, 200));
+      // One screen at a time, so what goes wrong on one doesn't hide the rest.
+      final only = Platform.environment['ONLY'];
+      Future<void> part(String n, Future<void> Function() f) async {
+        if (only != null && !only.split(',').contains(n)) return;
+        await f();
+      }
+
+      Future<void> go(String n) async {
+        if (find.byKey(ValueKey('tab $n')).evaluate().isNotEmpty) {
+          await t.tap(find.byKey(ValueKey('tab $n')));
+        } else {
+          final i = ['Home', 'Bible', 'Library', 'Notes'].indexOf(n);
+          await t.tap(find.byType(NavigationDestination).at(i < 0 ? 4 : i));
+          await settle(t);
+          if (i < 0) await t.tap(find.widgetWithText(Line, n).last);
+        }
         await settle(t);
       }
-      await t.tap(find.text('Enjoy Life Forever!').hitTestable().last);
-      await settle(t, until: () => find.text('A Made-up Article').evaluate().isNotEmpty);
-      await shot(t, '$name-06-publication');
-      await tab('A Made-up Article');
-      await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
-      await shot(t, '$name-07-article');
-      await tab('Notes');
-      await shot(t, '$name-08-notes');
-      await tab('Made-up and formatted');
-      await shot(t, '$name-09-note-read');
-      await t.runAsync(() => ark.choose('bubbles', true));
-      await shot(t, '$name-10-note-bubbles');
-      await tab('Genesis 1:9, 10');
-      await shot(t, '$name-11-verse-box');
-      await t.drag(find.descendant(of: find.byType(VerseBox), matching: find.byType(Scrollable)), const Offset(0, 30));
-      await shot(t, '$name-12-verse-box-scrolled');
-      await t.tap(find.byTooltip('Close').hitTestable());
-      await t.runAsync(() => ark.choose('bubbles', false));
-      await settle(t);
-      await t.tap(find.byTooltip('Write').hitTestable());
-      await shot(t, '$name-13-note-write');
-      if (!wide) await back();
-      await tab('A made-up talk');
-      await shot(t, '$name-14-page-read');
-      await t.tap(find.byTooltip('Write').hitTestable());
-      await shot(t, '$name-15-page-write');
-      if (!wide) await back();
-      await tab('Settings');
-      await shot(t, '$name-16-settings');
-      for (final s in ['JW Library', 'Look', 'Reading', 'Editor', 'Devices']) {
-        await tab(s);
-        await shot(t, '$name-17-$s');
+
+      await part('home', () => shot(t, '$name-01-home'));
+      await part('bible', () async {
+        await go('Bible');
+        await shot(t, '$name-02-bible');
+        if (!wide) await tab('Ro');
+        await shot(t, '$name-03-chapter');
+        await t.tap(find.bySemanticsLabel('Verse 2, write a note').hitTestable().first);
+        await shot(t, '$name-04-new-note');
+        await t.tap(find.byType(BibleButton).hitTestable().first);
+        await shot(t, '$name-04b-bibles');
+        await back();
+      });
+      await part('library', () async {
+        await go('Library');
+        await shot(t, '$name-05-library');
+        await t.tap(find.text('Watchtower').hitTestable().first);
+        await shot(t, '$name-05b-kind');
+        await t.enterText(find.byType(TextField).hitTestable(), '2026');
+        await settle(t);
+        await t.tap(find.text('December 2026').hitTestable().first);
+        await settle(t, until: () => find.text('A Made-up Article').evaluate().isNotEmpty);
+        await shot(t, '$name-06-publication');
+        await tab('A Made-up Article');
+        await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
+        await shot(t, '$name-07-article');
+      });
+      await part('notes', () async {
+        await go('Notes');
+        await shot(t, '$name-08-notes');
+        await t.tap(find.text('All tags').hitTestable());
+        await shot(t, '$name-08b-tags');
+        await t.tapAt(const Offset(4, 4));
+        await settle(t);
+        await t.tap(find.text('Talks').hitTestable().first);
+        await shot(t, '$name-08c-folder');
+        await tab('Personal study ideas');
+        await shot(t, '$name-08d-sticky');
+        await back();
+        await back();
+      });
+      await part('note', () async {
+        await go('Notes');
+        await tab('Made-up and formatted');
+        await shot(t, '$name-09-note-read');
+        await tab('Genesis 1:9, 10');
+        await shot(t, '$name-11-verse-box');
+        await t.tap(find.byTooltip('Close').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await shot(t, '$name-13-note-write');
         if (!wide) await back();
-      }
+        await tab('A made-up talk');
+        await shot(t, '$name-14-page-read');
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await shot(t, '$name-15-page-write');
+        if (!wide) await back();
+      });
+      await part('questions', () async {
+        await go('Home');
+        await tab('1 question for you');
+        await shot(t, '$name-20-questions');
+        await tab('Romans 12:2');
+        await shot(t, '$name-21-compare');
+        await back();
+        await back();
+      });
+      await part('audio', () async {
+        await go('Audio');
+        await tab('Practice, first time');
+        await settle(t, until: () => ark.player.playing);
+        await settle(t);
+        await shot(t, '$name-22-audio');
+        await t.tap(find.byIcon(Icons.mic_rounded).hitTestable().last);
+        for (var i = 0; i < 40; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
+          await t.pump(const Duration(milliseconds: 125));
+        }
+        final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+        await t.runAsync(() async {
+          final i = await layer.toImage(Offset.zero & t.view.physicalSize);
+          File('$to/$name-23-recording.png').writeAsBytesSync((await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+        });
+        await t.tap(find.text('Stop and keep'));
+        await settle(t, until: () => !ark.tape.going);
+      });
+      await part('browse', () async {
+        await go('Browse');
+        await settle(t, until: () => find.text('My list').evaluate().isNotEmpty);
+        await shot(t, '$name-24-browse');
+        await t.tap(find.textContaining('Highlights').hitTestable().last);
+        await shot(t, '$name-25-browse-highlights');
+      });
+      await part('settings', () async {
+        if (find.byType(NavigationDestination).evaluate().isNotEmpty) {
+          await t.tap(find.byType(NavigationDestination).at(4));
+          await shot(t, '$name-15b-more');
+          await back();
+        }
+        await go('Settings');
+        await shot(t, '$name-16-settings');
+        for (final s in ['JW Library', 'Devices', 'Appearance', 'Reading', 'Notes', 'Downloads', 'Security']) {
+          final line = find.byWidgetPredicate((w) => w is Line && w.title == s && w.icon != null);
+          await t.ensureVisible(line.first);
+          await settle(t);
+          await t.tap(line.hitTestable().first);
+          await shot(t, '$name-17-$s');
+          if (line.hitTestable().evaluate().isEmpty) await back();
+        }
+      });
       debugDisableShadows = true;
     });
   }
@@ -171,7 +259,7 @@ void main() {
       await t.tapAt(word(4, 'stand').center);
       await settle(t);
       await shot(t, '$name-3-tapped');
-      await t.tap(find.byTooltip('Write a note on it'));
+      await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.text('Note')));
       await settle(t);
       await t.pump(const Duration(milliseconds: 300));
       await shot(t, '$name-4-note');

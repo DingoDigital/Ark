@@ -77,4 +77,7 @@ takes in that device's newest backup first.
 
 A note moved in Ark (`moved`) gets a new `LocationId` and block and leaves its
 `UserMark`; the highlight stays. A highlight's words change only where
-a new one made in Ark took some of them (`resized`). Nothing else may move.
+a new one made in Ark took some of them (`resized`). Nothing else may move. A bookmark
+changes only where Luca picked another device's for its place. Everything on his
+own files is left out: JW Library doesn't know those places. `_prove` checks all
+of it.

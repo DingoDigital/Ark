@@ -15,7 +15,10 @@ class Cite {
   bool has(int verse) => verses.any((v) => verse >= v.$1 && verse <= v.$2);
 
   /// "Genesis 1:1, 3-5".
-  String get name => '${books[book - 1].name} $chapter:${verses.map((v) => v.$1 == v.$2 ? '${v.$1}' : v.$2 >= 999 ? '${v.$1} on' : v.$2 == v.$1 + 1 ? '${v.$1}, ${v.$2}' : '${v.$1}-${v.$2}').join(', ')}';
+  String get name => named(books[book - 1].name);
+
+  /// The same with the book's name in another language.
+  String named(String book) => '$book $chapter:${verses.map((v) => v.$1 == v.$2 ? '${v.$1}' : v.$2 >= 999 ? '${v.$1} on' : v.$2 == v.$1 + 1 ? '${v.$1}, ${v.$2}' : '${v.$1}-${v.$2}').join(', ')}';
 
   @override
   bool operator ==(Object other) => other is Cite && other.name == name;

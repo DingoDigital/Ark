@@ -8,6 +8,7 @@ import 'package:archive/archive.dart';
 
 import '../jw/place.dart';
 import 'article.dart';
+import 'own.dart';
 
 /// Publications from jw.org's public EPUB files, opened a page at a time: only
 /// the part of the file that's being read crosses the network, and it's kept
@@ -18,6 +19,17 @@ class Shelf {
   final Future<Uint8List> Function(Uri, {int? from, int? to}) _get;
   final _open = <String, Future<Volume>>{};
   final _pages = <String, Future<Article>>{};
+
+  /// Files added on this device, and how to read one. They're never fetched,
+  /// never counted in [room], and never tidied away.
+  Map<String, OwnFile> own = const {};
+  Future<Uint8List> Function(String file)? ownBytes;
+
+  /// Opens what was opened before afresh, after a file came or went.
+  void forget(String publication) {
+    _open.remove(publication);
+    _pages.removeWhere((k, _) => k.startsWith('$publication '));
+  }
 
   /// How much may be kept, in MB.
   int room = 300;
@@ -56,6 +68,11 @@ class Shelf {
 
   /// [publication] as [Place.publication] writes it: `w|20251200`.
   Future<Volume> open(String publication) => _once(_open, publication, () async {
+        if (own[publication] case final OwnFile f) {
+          final bytes = await ownBytes!(f.file);
+          return Volume._own(f, OwnPages(f.type, bytes));
+        }
+        if (publication.startsWith('own-')) throw const ShelfError('This file isn\'t on this device. Add it here in the Library, and what you marked shows on it again.');
         final dir = _dir(publication), kept = File('$dir/index.json');
         if (await kept.exists()) {
           try {
@@ -93,18 +110,22 @@ class Shelf {
     return now;
   }
 
-  Future<Article> article(Volume v, int id) => _once(_pages, '${v.key} $id', () async => _read(id, await _file(v, '$id.xhtml', 'OEBPS/$id.xhtml')));
+  Future<Article> article(Volume v, int id) => _once(_pages, '${v.key} $id', () async {
+        if (v._inside case final OwnPages p) return p.article(id, v._paths[id] ?? (throw const ShelfError('That part isn\'t in the file.')));
+        return _read(id, await _file(v, '$id.xhtml', 'OEBPS/$id.xhtml'));
+      });
 
   /// On its own, so that nothing but the page goes to the other thread.
   static Future<Article> _read(int id, Uint8List bytes) => Isolate.run(() => Article.read(id, utf8.decode(bytes)));
 
-  Future<Uint8List> picture(Volume v, String src) => _file(v, src.split('/').last, 'OEBPS/$src');
+  Future<Uint8List> picture(Volume v, String src) => v._inside != null ? _file(v, '', src) : _file(v, src.split('/').last, 'OEBPS/$src');
   Future<Uint8List> cover(Volume v) => v.cover == null ? throw const NotOffered() : _file(v, 'cover.jpg', v.cover!);
 
   /// Whether this page was read before, so it opens without a connection.
-  bool has(Volume v, int id) => File('${_dir(v.key)}/$id.xhtml').existsSync();
+  bool has(Volume v, int id) => v._inside != null || File('${_dir(v.key)}/$id.xhtml').existsSync();
 
   Future<Uint8List> _file(Volume v, String name, String inside) async {
+    if (v._inside case final OwnPages p) return p.part(inside) ?? (throw const NotOffered());
     if (name.contains('..') || name.contains(RegExp(r'[/\\:]'))) throw const NotOffered();
     final f = File('${_dir(v.key)}/$name');
     if (await f.exists()) {
@@ -188,40 +209,74 @@ class Shelf {
     if (await Directory(folder).exists()) await Directory(folder).delete(recursive: true);
   }
 
-  // This week's meetings
+  // The meetings, week by week
 
   static const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  static final _date = RegExp('(${_months.join('|')}) (\\d{1,2})(?!\\d)');
 
-  /// What's studied in the week of [day]: the workbook's part, and the
-  /// Watchtower article. Either can be missing.
-  Future<List<({String name, String publication, int document})>> week(DateTime day) async {
-    final monday = DateTime(day.year, day.month, day.day - (day.weekday - 1)), start = RegExp('${_months[monday.month - 1]} ${monday.day}(?!\\d)');
-    String issue(int back) {
-      final d = DateTime(monday.year, monday.month - back);
-      return '${d.year}${'${d.month}'.padLeft(2, '0')}00';
-    }
+  static DateTime mondayOf(DateTime day) => DateTime(day.year, day.month, day.day - (day.weekday - 1));
 
-    Future<({String name, String publication, int document})?> workbook() async {
-      final key = 'mwb|${issue(monday.month.isEven ? 1 : 0)}', v = await open(key);
-      final e = v.contents.where((e) => e.title.startsWith(start)).firstOrNull;
-      return e == null ? null : (name: 'Meeting workbook', publication: key, document: e.document);
-    }
-
-    Future<({String name, String publication, int document})?> watchtower() async {
-      for (final back in [2, 3, 1]) {
-        final key = 'w|${issue(back)}', v = await open(key), list = v.contents.where((e) => e.title == 'Table of Contents').firstOrNull;
-        if (list == null) continue;
-        final page = utf8.decode(await _file(v, '${list.document}.xhtml', 'OEBPS/${list.document}.xhtml'));
-        for (final m in RegExp(r'<h3[^>]*>(.*?)</h3>\s*<p.*?href="(\d+)\.xhtml"', dotAll: true).allMatches(page)) {
-          if (_plain(m[1]!).contains(start)) return (name: 'Watchtower study', publication: key, document: int.parse(m[2]!));
-        }
-      }
-      return null;
-    }
-
-    Future<({String name, String publication, int document})?> calm(Future<({String name, String publication, int document})?> f) => f.catchError((Object _) => null);
-    return [for (final x in await Future.wait([calm(workbook()), calm(watchtower())])) ?x];
+  /// The Monday that "January 26–February 1" starts with. The year is the one
+  /// that suits the issue: a Watchtower is studied two months later.
+  static DateTime? _monday(String words, String publication) {
+    final m = _date.firstMatch(words), issue = int.parse(publication.split('|')[1]) ~/ 100;
+    if (m == null || issue == 0) return null;
+    final about = DateTime(issue ~/ 100, issue % 100, publication.startsWith('w|') ? 75 : 30);
+    int off(DateTime d) => d.difference(about).inDays.abs();
+    final all = [for (final y in [-1, 0, 1]) DateTime(about.year + y, _months.indexOf(m[1]!) + 1, int.parse(m[2]!))]..sort((a, b) => off(a).compareTo(off(b)));
+    return mondayOf(all.first);
   }
+
+  /// What one issue has for each week. Empty for everything but the study
+  /// Watchtower and the workbook.
+  Future<List<Meeting>> weeks(Volume v) async {
+    final symbol = v.key.split('|').first;
+    if (symbol == 'mwb') {
+      return [for (final e in v.contents) if (_date.matchAsPrefix(e.title) != null) if (_monday(e.title, v.key) case final DateTime d) Meeting(v.key, e.document, e.title, d)];
+    }
+    final list = symbol == 'w' ? v.contents.where((e) => e.title == 'Table of Contents').firstOrNull : null;
+    if (list == null) return const [];
+    final page = utf8.decode(await _file(v, '${list.document}.xhtml', 'OEBPS/${list.document}.xhtml'));
+    return [
+      for (final m in RegExp(r'<h3[^>]*>(.*?)</h3>\s*<p.*?href="(\d+)\.xhtml"[^>]*>(.*?)</a>', dotAll: true).allMatches(page))
+        if (_monday(_plain(m[1]!), v.key) case final DateTime d) Meeting(v.key, int.parse(m[2]!), _plain(m[3]!), d),
+    ];
+  }
+
+  /// What's studied in the week of [monday]: `w` or `mwb`. Null if there's
+  /// nothing, or it isn't out yet.
+  Future<Meeting?> meeting(String symbol, DateTime monday) async {
+    ShelfError? wrong;
+    for (final back in symbol == 'w' ? const [2, 3, 1] : [monday.month.isEven && monday.year > 2020 ? 1 : 0, 1, -1]) {
+      final d = DateTime(monday.year, monday.month - back);
+      try {
+        final hit = (await weeks(await open('$symbol|${d.year}${'${d.month}'.padLeft(2, '0')}00'))).where((m) => m.monday == monday).firstOrNull;
+        if (hit != null) return hit;
+      } on NotOffered {
+        continue;
+      } on ShelfError catch (e) {
+        wrong = e;
+      }
+    }
+    return wrong == null ? null : throw wrong;
+  }
+
+  /// The workbook's part and the Watchtower article of the week of [day].
+  /// Either can be missing.
+  Future<List<Meeting>> week(DateTime day) async {
+    final monday = mondayOf(day);
+    return [for (final m in await Future.wait([for (final s in const ['mwb', 'w']) meeting(s, monday).onError((_, _) => null)])) ?m];
+  }
+}
+
+/// One week's part of a meeting.
+class Meeting {
+  const Meeting(this.publication, this.document, this.title, this.monday);
+  final String publication, title;
+  final int document;
+  final DateTime monday;
+  bool get workbook => publication.startsWith('mwb');
+  String get name => workbook ? 'Meeting workbook' : 'Watchtower study';
 }
 
 class ShelfError implements Exception {
@@ -231,7 +286,7 @@ class ShelfError implements Exception {
 
 /// jw.org has no EPUB of it (or not in this form).
 class NotOffered extends ShelfError {
-  const NotOffered() : super('jw.org doesn\'t offer this one as readable text. JW Library has it.');
+  const NotOffered() : super('jw.org doesn\'t offer this one as readable text. If you have the file, add it in the Library.');
 }
 
 /// One publication: what's in it, and where in the file.
@@ -239,12 +294,28 @@ class Volume {
   Volume._(this.key, Map<String, Object?> v)
       : name = v['name']! as String,
         cover = v['cover'] as String?,
+        _inside = null,
+        _paths = const {},
         _url = Uri.parse(v['url']! as String),
         _size = v['size']! as int,
         _parts = {for (final e in (v['parts']! as Map<String, Object?>).entries) e.key: (e.value! as List).cast<int>()},
         contents = [for (final t in v['toc']! as List) (document: (t as List)[0] as int, title: t[1] as String)];
+  Volume._own(OwnFile f, OwnPages this._inside)
+      : key = f.key,
+        name = f.name,
+        cover = f.cover,
+        _url = Uri(),
+        _size = 0,
+        _parts = const {},
+        _paths = {for (final p in f.parts) p.document: p.path},
+        contents = [for (final p in f.parts) (document: p.document, title: p.title)];
   final String key, name;
   final String? cover;
+  final OwnPages? _inside;
+  final Map<int, String> _paths;
+
+  /// Whether it's a file of one's own.
+  bool get own => _inside != null;
   final Uri _url;
   final int _size;
   final Map<String, List<int>> _parts;
@@ -256,12 +327,3 @@ class Volume {
     return Place(symbol: symbol, issue: int.parse(issue), language: 0, document: document);
   }
 }
-
-/// Books and brochures that jw.org offers as text.
-const shelfBooks = [
-  ('lff', 'Enjoy Life Forever!'), ('lfb', 'Lessons You Can Learn From the Bible'), ('jy', 'Jesus: The Way, the Truth, the Life'), //
-  ('wcg', 'Walk Courageously With God'), ('bt', 'Bearing Thorough Witness'), ('rr', 'Pure Worship of Jehovah'), ('cl', 'Draw Close to Jehovah'),
-  ('lvs', 'How to Remain in God’s Love'), ('ia', 'Imitate Their Faith'), ('jr', 'God’s Word for Us Through Jeremiah'), ('od', 'Organized to Do Jehovah’s Will'),
-  ('th', 'Apply Yourself to Reading and Teaching'), ('sjj', 'Sing Out Joyfully'), ('lr', 'Learn From the Great Teacher'), ('bhs', 'What Can the Bible Teach Us?'),
-  ('be', 'Theocratic Ministry School Education'), ('hf', 'Your Family Can Be Happy'), ('fg', 'Good News From God!'), ('ll', 'Listen to God and Live Forever'),
-];

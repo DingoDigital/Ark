@@ -1,22 +1,25 @@
 # Where Ark stands (2026-12-30)
 
-**0.5.0**, on the working branch: highlights made in Ark, movement, his icon.
-On top of 0.4.0's new look, which he tried: "highlights seem to work fine".
-Waiting for him to say "push".
+**0.6.0** (build 11), pushed to `main` on his word: his long list after 0.5.0
+(CHANGELOG 13), Browse, Audio, own files (14, 15).
 
-To try first, in this order:
+To try, in this order:
 1. Mark some words in Ark, in a verse and in an article.
 2. Make a file to restore, and restore it on the device that matters least.
 3. Are the new highlights on the same words there?
 4. Make a new backup there and bring it in: Ark should say nothing was lost.
 
+Needs him: the signing secrets (CHANGELOG 16); a fresh backup from each device
+after JW Library's 2027-01-01 overhaul (Ark refuses unknown formats until then).
+
+Still open from the outset: pictures, tables and sub-pages in pages; changing
+bookmarks in Ark; a QR code to add a device; backups by itself every day;
+one-tap way back and history; reading JW Library's folder on Windows; Ark
+updating itself; a note on a whole book; audio on every device; iPhone.
+New: PDF as an own file, changing the recovery key.
+
 The app icon is his pick: the paper boat with a written sail, on paper waves at
 sunset (`icon.svg`, `node tool/icons.mjs`).
-
-Next: a fresh backup from after the 2027-01-01 overhaul (Ark refuses
-unknown formats until it's checked); QR code for
-adding a device; pictures and audio in pages; reading JW Library's folder on
-Windows.
 
 # The handover
 

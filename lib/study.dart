@@ -18,18 +18,28 @@ class Book {
 /// an [end] of -1 is the end of the verse. In a publication, [verse] is the
 /// paragraph and there's no book.
 class Mark {
-  const Mark(this.colour, this.book, this.chapter, this.verse, this.start, this.end, {this.id = ''});
+  const Mark(this.colour, this.book, this.chapter, this.verse, this.start, this.end, {this.id = '', this.symbol, this.language});
   final String id;
+
+  /// The Bible it was made in: its words are that Bible's.
+  final String? symbol;
+  final int? language;
+
+  /// The same colour, but on words that aren't these: shown as a small bar.
+  Mark get elsewhere => Mark(colour, book, chapter, verse, -1, -1, id: id, symbol: symbol, language: language);
   final int colour, book, chapter, verse, start, end;
 }
 
 class Note {
-  const Note({this.id = '', this.at, this.mark, this.paragraph, required this.title, required this.text, required this.changed, required this.device, this.colour = 0, this.book, this.chapter, this.verse, this.tags = const [], this.kept, this.before});
+  const Note({this.id = '', this.at, this.article = '', this.mark, this.paragraph, required this.title, required this.text, required this.changed, required this.device, this.colour = 0, this.book, this.chapter, this.verse, this.tags = const [], this.kept, this.before});
   final String id, title, text, device;
 
   /// The formatted words (rich.dart), and those from before JW Library changed them.
   final String? kept, before;
   ({Rich rich, bool changed}) get rich => Rich.on(text, kept);
+
+  /// The article's own title, where JW Library knows it.
+  final String article;
 
   /// Where JW Library has it, and the highlight it hangs on.
   final Place? at;
@@ -43,8 +53,16 @@ class Note {
   final int? book, chapter, verse;
   final List<String> tags;
 
+  /// The place with everything known about it: an article's title and where
+  /// that article is.
+  String get where => book != null || at == null || article.isEmpty || !publications.containsKey(at!.symbol) ? place : '$article, ${publicationName(at!.publication)}';
+
   String get place {
-    if (book == null) return at == null ? 'On its own' : publicationName(at!.publication);
+    if (book == null) {
+      if (at == null) return 'On its own';
+      // An unknown short name says nothing; the article's title does.
+      return article.isNotEmpty && !publications.containsKey(at!.symbol) ? article : publicationName(at!.publication);
+    }
     final name = books[book! - 1].name;
     if (chapter == null) return name;
     return verse == null ? '$name $chapter' : '$name $chapter:$verse';
@@ -53,8 +71,15 @@ class Note {
 
 /// A page of Ark's own: not tied to a note, and never sent to JW Library.
 class Leaf {
-  Leaf({required this.id, required this.title, required this.text, required this.section, required this.changed, this.kept, this.tags = const []});
-  final String id, title, text, section;
+  Leaf({required this.id, required this.title, required this.text, required this.section, required this.changed, this.kept, this.tags = const [], this.sticky = false, this.colour = 0});
+  final String id, title, text;
+
+  /// Its folder, "Talks" or "Talks/Public talks"; empty for none.
+  final String section;
+
+  /// A small note with ticks, and its colour.
+  final bool sticky;
+  final int colour;
   final String? kept;
   final List<String> tags;
 
@@ -93,7 +118,7 @@ class Study {
   /// The same highlights, by document.
   final Map<int, List<Mark>> inDocuments;
 
-  factory Study.from(Records records) {
+  factory Study.from(Records records, {Map<int, String> own = const {}}) {
     final names = <String, String>{
       for (final r in records.of('setting'))
         if (r.id.startsWith('from:')) r.id.substring(5): '${r['name']}',
@@ -110,7 +135,7 @@ class Study {
         continue;
       }
       for (final w in (r['words'] as List?) ?? const []) {
-        if (w case [2, final int verse, final int? start, final int? end]) marks.add(Mark(r['colour'] as int? ?? 0, at.book!, at.chapter!, verse, start ?? 0, end ?? -1, id: r.id));
+        if (w case [2, final int verse, final int? start, final int? end]) marks.add(Mark(r['colour'] as int? ?? 0, at.book!, at.chapter!, verse, start ?? 0, end ?? -1, id: r.id, symbol: at.symbol, language: at.language));
       }
     }
     final tags = <String, List<String>>{};
@@ -118,17 +143,18 @@ class Study {
       final i = r.id.indexOf('|'), tag = r.id.substring(i + 1);
       if (!(records['tag/$tag']?.gone ?? false)) (tags[r.id.substring(0, i)] ??= []).add(tag);
     }
+    final titles = {for (final r in records.of('place')) r.id: drawn('${r['title']}').trim()};
     return Study(
       marks: marks,
       elsewhere: elsewhere,
       inDocuments: inDocuments,
-      titles: {for (final r in records.of('place')) r.id: '${r['title']}'},
+      titles: titles,
       notes: [
         for (final r in records.of('note'))
           () {
             final at = _place(r['place']), mark = records['mark/${r['mark']}'], block = r['block'] as List?;
             return Note(
-              id: r.id, at: at, mark: mark == null || mark.gone ? null : mark.id, title: '${r['title'] ?? ''}', text: '${r['text'] ?? ''}', //
+              id: r.id, at: at, article: at == null ? '' : titles[at.key] ?? own[at.document] ?? '', mark: mark == null || mark.gone ? null : mark.id, title: drawn('${r['title'] ?? ''}').replaceAll('\n', ' '), text: drawn('${r['text'] ?? ''}'), //
               changed: DateTime.tryParse('${r['modified'] ?? r['created'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(r.writers.values.first),
               device: names[r.writers.keys.first] ?? 'another device',
               colour: (mark == null || mark.gone ? r['tint'] : mark['colour']) as int? ?? 0,
@@ -139,12 +165,12 @@ class Study {
             );
           }(),
       ],
-      pages: [for (final r in records.of('page')) Leaf(id: r.id, title: '${r['title'] ?? ''}', text: '${r['text'] ?? ''}', section: '${r['section'] ?? ''}', kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027))]
+      pages: [for (final r in records.of('page')) Leaf(id: r.id, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027))]
         ..sort((a, b) => b.changed.compareTo(a.changed)),
       bookmarks: [
         for (final r in records.of('bookmark'))
           if (_place(r['place']) case final Place at)
-            Bookmark('${r['title'] ?? ''}', '${r['snippet'] ?? ''}', at, r['block'] is List && (r['block']! as List)[0] == 2 ? (r['block']! as List)[1] as int? : null),
+            Bookmark(drawn('${r['title'] ?? ''}'), drawn('${r['snippet'] ?? ''}'), at, r['block'] is List && (r['block']! as List)[0] == 2 ? (r['block']! as List)[1] as int? : null),
       ],
     );
   }
@@ -251,7 +277,7 @@ class Study {
     return notes.where((n) {
       if (colour != null && n.colour != colour) return false;
       if (tag != null && !n.tags.contains(tag)) return false;
-      final all = '${n.title} ${n.text} ${n.place} ${n.tags.join(' ')}'.toLowerCase();
+      final all = '${n.title} ${n.text} ${n.place} ${n.article} ${n.tags.join(' ')}'.toLowerCase();
       return want.every(all.contains);
     }).toList();
   }

@@ -16,9 +16,11 @@ import 'marking.dart';
 import 'look.dart' show serif;
 import 'native.dart';
 import 'reader/bible.dart';
+import 'reader/own.dart';
 import 'reader/shelf.dart';
 import 'reader/words.dart';
 import 'scripture.dart';
+import 'sound.dart';
 import 'study.dart';
 import 'vault/change.dart';
 import 'vault/intake.dart';
@@ -60,6 +62,16 @@ class Source {
   final bool ours;
 }
 
+/// A recording, or a sound file that was added.
+class Recorded {
+  const Recorded(this.id, this.title, this.type, this.file, this.on, this.size, this.length, this.made);
+  final String id, title, type, file, on;
+  final int size;
+  final Duration length;
+  final DateTime made;
+  String get mime => const {'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'mp4': 'audio/mp4', 'aac': 'audio/aac', 'wav': 'audio/wav', 'ogg': 'audio/ogg', 'opus': 'audio/ogg', 'flac': 'audio/flac'}[type] ?? 'audio/mpeg';
+}
+
 /// Where a note goes: a verse or paragraph as [block], or the whole of [place].
 class Put {
   const Put(this.place, {this.block, this.title = '', this.mark, this.colour = 0});
@@ -83,7 +95,9 @@ class Read {
 
 /// Everything the screens need, on top of the vault.
 class Ark extends ChangeNotifier {
-  Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host, this._shelf});
+  Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host, this._shelf, Sound? sound}) : sound = sound ?? Sound();
+
+  final Sound sound;
 
   final KeyPlace keys;
   final Native native;
@@ -94,8 +108,48 @@ class Ark extends ChangeNotifier {
   String problem = '';
   Vault? _vault;
   Secret? _secret;
-  Bible? bible;
   double? fetching;
+
+  /// The Bibles on this device, by language. Only those in use are open.
+  final _bibles = <String, Bible>{};
+  List<String> keptBibles = const [];
+  String get bibleCode => choice('bible', Bible.english);
+  Bible? get bible => _bibles[bibleCode];
+
+  /// The one the verse box shows: its own choice, or the same as the reader's.
+  String get boxCode => choice('box bible', '');
+  Bible? get boxBible => _bibles[boxCode] ?? bible;
+
+  Map<String, String> _tongues = const {};
+  String bibleName(String code) => _tongues[code] ?? switch (code) { Bible.english => 'English', Bible.old => 'English, 1984', _ => code };
+
+  Future<void> _openBibles() async {
+    keptBibles = await Bible.kept(folder!);
+    _tongues = await Bible.named(folder!).onError((_, _) => const {});
+    for (final c in {bibleCode, boxCode}) {
+      if (c.isEmpty || _bibles.containsKey(c)) continue;
+      final b = await Bible.load(folder!, c);
+      if (b != null) _bibles[c] = b;
+    }
+    _bibles.removeWhere((c, _) => c != bibleCode && c != boxCode);
+    notifyListeners();
+  }
+
+  /// Reads in [code] from now on; fetched first if it isn't here yet. Says
+  /// what went wrong, or null.
+  Future<String?> readIn(String code, {bool box = false}) async {
+    if (code.isNotEmpty && !keptBibles.contains(code)) {
+      final wrong = await fetchBible(code);
+      if (wrong != null) return wrong;
+    }
+    await choose(box ? 'box bible' : 'bible', code);
+    try {
+      await _openBibles();
+      return null;
+    } catch (_) {
+      return 'That Bible couldn\'t be opened. Remove it in Settings, Downloads, and get it again.';
+    }
+  }
 
   Shelf? _shelf;
   Shelf get shelf => _shelf ??= Shelf('$folder/publications')..room = room;
@@ -106,7 +160,7 @@ class Ark extends ChangeNotifier {
   File get _file => File('$folder/ark.vault');
 
   Study? _study;
-  Study get study => _study ??= Study.from(records);
+  Study get study => _study ??= Study.from(records, own: {for (final f in own) for (final p in f.parts) p.document: p.title});
   List<Conflict>? _questions;
   List<Conflict> get questions => _questions ??= records.conflicts;
 
@@ -156,11 +210,15 @@ class Ark extends ChangeNotifier {
     }
     locked = lock;
     _study = _questions = null;
+    _ownChanged();
     _to(Stage.open);
-    unawaited(Bible.load(folder!).then((b) {
-      bible = b;
-      notifyListeners();
-    }, onError: (_) {}));
+    unawaited(_openBibles().onError((_, _) {}));
+    unawaited(keepBoth().onError((_, _) {}));
+    unawaited(_rescue().onError((_, _) {}));
+    unawaited(native.private(lock).onError((_, _) {}));
+    try {
+      if (vault.local('icon') != 'boat 2' && native.freshIcon()) unawaited(_keep({'icon': 'boat 2'}));
+    } catch (_) {} // the icon only
     if (syncing) syncNow();
   }
 
@@ -199,8 +257,8 @@ class Ark extends ChangeNotifier {
     notifyListeners();
   }
 
-  static String newId() {
-    final b = randomBytes(16);
+  static String newId() => _guid(randomBytes(16));
+  static String _guid(Uint8List b) {
     b[6] = b[6] & 15 | 64;
     b[8] = b[8] & 63 | 128;
     final h = [for (final x in b) x.toRadixString(16).padLeft(2, '0')].join();
@@ -219,7 +277,7 @@ class Ark extends ChangeNotifier {
     };
     final at = put?.place;
     await _write([
-      if (at != null && put!.title.isNotEmpty && !at.isBible && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
+      if (at != null && put!.title.isNotEmpty && !at.isBible && !isOwn(at.publication) && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
       if (fields.isNotEmpty) (kind: 'note', id: id, fields: {...fields, 'modified': now}),
       ..._tagging(id, add, drop),
       if (colour != null && mark != null) (kind: 'mark', id: mark, fields: {'colour': colour}),
@@ -230,7 +288,7 @@ class Ark extends ChangeNotifier {
   Future<String> highlight(Put put, List<Words> words, int colour, {Map<int, List<bool>> solid = const {}}) async {
     final at = put.place!, plan = marking(marks: records.of('mark'), notes: records.of('note'), place: at.key, words: words, colour: colour, solid: solid);
     await _write([
-      if (put.title.isNotEmpty && !at.isBible && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
+      if (put.title.isNotEmpty && !at.isBible && !isOwn(at.publication) && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
       ...plan.edits,
     ], null);
     if (ink != colour) await choose('ink', colour);
@@ -261,10 +319,11 @@ class Ark extends ChangeNotifier {
     await vault.write(edits, knowing: knowing);
     _changed();
     _syncSoon();
+    if (knowing != null) await keepBoth();
   }
 
-  Future<void> savePage(String id, {String? title, String? text, String? rich, String? section, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) {
-    final fields = {'title': ?title, 'text': ?text, 'rich': ?rich, 'section': ?section};
+  Future<void> savePage(String id, {String? title, String? text, String? rich, String? section, bool? sticky, int? colour, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) {
+    final fields = {'title': ?title, 'text': ?text, 'rich': ?rich, 'section': ?section, 'sticky': ?sticky, 'tint': ?colour};
     return _write([
       if (fields.isNotEmpty) (kind: 'page', id: id, fields: {...fields, 'modified': Backup.stamp(DateTime.now())}),
       ..._tagging(id, add, drop),
@@ -278,13 +337,102 @@ class Ark extends ChangeNotifier {
   /// Deleted notes and pages, last deleted first.
   List<({Record record, DateTime when})> get bin => [
         for (final r in records.all)
-          if (r.gone && const {'note', 'page'}.contains(r.kind)) (record: r, when: DateTime.fromMillisecondsSinceEpoch(r.goneAt ?? 0)),
+          if (r.gone && const {'note', 'page', 'audio'}.contains(r.kind) && r['erased'] != true) (record: r, when: DateTime.fromMillisecondsSinceEpoch(r.goneAt ?? 0)),
       ]..sort((a, b) => b.when.compareTo(a.when));
 
   Future<void> settle(Conflict c, Object? value) async {
     await vault.settle(c, value);
     _changed();
     _syncSoon();
+  }
+
+  /// Two devices gave one note other words: both stay, as two notes. Every
+  /// device works out the very same ones, so it's no matter who's first.
+  Future<void> keepBoth() async {
+    final both = <Record, List<Conflict>>{};
+    for (final c in records.conflicts) {
+      if (const {'note', 'page'}.contains(c.record.kind) && const {'title', 'text'}.contains(c.field)) (both[c.record] ??= []).add(c);
+    }
+    if (both.isEmpty) return;
+    final edits = <Edit>[], tags = records.of('tagged').toList();
+    for (final MapEntry(key: r, value: all) in both.entries) {
+      final others = <String, Map<String, Held>>{};
+      for (final c in all) {
+        for (final h in c.choices) {
+          if (canonical(h.value) != canonical(r[c.field])) (others[h.from.device] ??= {})[c.field] = h;
+        }
+        edits.add((kind: r.kind, id: r.id, fields: {c.field: r[c.field]}));
+      }
+      for (final o in others.values) {
+        final title = o['title']?.value ?? r['title'], text = o['text']?.value ?? r['text'], id = _derived('${r.key}|${canonical(title)}|${canonical(text)}');
+        if (records['${r.kind}/$id'] != null) continue;
+        final mark = records['mark/${r['mark']}'], when = o.values.first.from.at;
+        edits.add((kind: r.kind, id: id, fields: {
+          'title': title, 'text': text, 'created': r['created'], 'modified': Backup.stamp(DateTime.fromMillisecondsSinceEpoch(when)), //
+          for (final f in const ['rich', 'place', 'block', 'section', 'sticky', 'tint']) f: ?r[f],
+          if (mark != null && !mark.gone) 'tint': mark['colour'],
+        }));
+        for (final t in tags) {
+          if (t.id.startsWith('${r.id}|')) edits.add((kind: 'tagged', id: '$id${t.id.substring(r.id.length)}', fields: {'on': true}));
+        }
+      }
+    }
+    await vault.write(edits);
+    _changed();
+    _syncSoon();
+  }
+
+  static String _derived(String from) => _guid(Uint8List.fromList(const DartSha256().hashSync(utf8.encode(from)).bytes.sublist(0, 16)));
+
+  /// Bookmarks another device set differently. The main device decides.
+  List<({Record record, Change other})> get bookmarksApart => [
+        for (final r in records.all)
+          if (r.kind == 'bookmark')
+            for (final device in {for (final c in r.suggestions) c.device})
+              if (r.suggestions.lastWhere((c) => c.device == device) case final c when _apart(r, c)) (record: r, other: c),
+      ];
+
+  static bool _apart(Record r, Change c) => (c.fields['gone'] == true) != (r['gone'] == true || r.names.isEmpty) || c.fields.entries.any((e) => const {'place', 'block'}.contains(e.key) && canonical(e.value) != canonical(r[e.key]));
+
+  /// [other] null keeps what the main device has.
+  Future<void> pickBookmark(Record r, Change? other) => save([
+        (kind: 'bookmark', id: r.id, fields: other == null
+            ? {...r.values, 'gone': r['gone'] == true}
+            : {'gone': false, for (final f in const ['place', 'title', 'snippet', 'block']) f: other.fields[f] ?? (other.fields.containsKey('gone') ? null : r[f]), ...other.fields, 'chosen': true}),
+      ]);
+
+  // Folders for pages: "Talks", and in it "Talks/Public talks"
+
+  /// Every folder by its path, also empty ones, in order.
+  List<String> get folders {
+    final all = <String>{for (final r in records.of('folder')) r.id, for (final p in study.pages) if (p.section.isNotEmpty) p.section};
+    for (final f in [...all]) {
+      if (f.contains('/')) all.add(f.split('/').first);
+    }
+    return all.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  static String tidyFolder(String s) => s.split('/').map((p) => p.trim()).where((p) => p.isNotEmpty).take(2).join('/');
+
+  Future<void> addFolder(String path) => save([(kind: 'folder', id: path, fields: {'on': true, 'gone': false})]);
+
+  /// Another name, for everything in it too. Merges with one of that name.
+  Future<void> renameFolder(String from, String to) => _refolder(from, (path) => '$to${path.substring(from.length)}');
+
+  /// The folder goes; what's in it moves up, never away.
+  Future<void> dropFolder(String path) => _refolder(path, (_) => path.contains('/') ? path.split('/').first : '');
+
+  Future<void> _refolder(String from, String Function(String path) to) {
+    bool inside(String p) => p == from || p.startsWith('$from/');
+    return save([
+      for (final f in folders)
+        if (inside(f)) ...[
+          (kind: 'folder', id: f, fields: {'on': true, 'gone': true}),
+          if (tidyFolder(to(f)) case final n when n.isNotEmpty) (kind: 'folder', id: n, fields: {'on': true, 'gone': false}),
+        ],
+      for (final p in study.pages)
+        if (inside(p.section)) (kind: 'page', id: p.id, fields: {'section': tidyFolder(to(p.section))}),
+    ]);
   }
 
   // JW Library's backups
@@ -313,6 +461,7 @@ class Ark extends ChangeNotifier {
     ], local: {
       'sources': {...all, b.source: {'name': b.name, 'made': b.made.millisecondsSinceEpoch, 'taken': DateTime.now().millisecondsSinceEpoch, 'raw': await vault.keepFile(b.bytes), 'ours': ours}},
     });
+    await keepBoth();
     _changed();
     _syncSoon();
     return done;
@@ -340,11 +489,125 @@ class Ark extends ChangeNotifier {
   static String originalName(Source s) => 'Original_${_day(s.made)}.jwlibrary';
   static String _day(DateTime t) => t.toLocal().toIso8601String().substring(0, 10);
 
+  /// What [s]'s last backup has beyond notes and highlights.
+  Future<Extras> extras(Source s) async {
+    final raw = await vault.file(s.raw);
+    return Isolate.run(() => Backup.open(raw).extras());
+  }
+
+  // Files of one's own, to read like any publication. The file, its name and
+  // its headings stay on this device: only what's marked and written on it
+  // goes to the others.
+
+  List<OwnFile> get own => _own ??= _vault == null ? const [] : [for (final j in (vault.local('own files') as List?) ?? const []) OwnFile.fromJson(j as Map<String, Object?>)];
+  List<OwnFile>? _own;
+  bool isOwn(String publication) => isOwnPlace(publication) || ownNames.containsKey(publication);
+
+  void _ownChanged() {
+    _own = _study = null;
+    ownNames = {for (final f in own) f.key: f.name};
+    shelf
+      ..own = {for (final f in own) f.key: f}
+      ..ownBytes = vault.file;
+  }
+
+  Future<void> _keepOwn(List<OwnFile> all, String changed) async {
+    await vault.write(const [], local: {'own files': [for (final f in all) f.toJson()]});
+    _ownChanged();
+    shelf.forget(changed);
+    notifyListeners();
+  }
+
+  /// Adds a file. Gives back what it is called on the shelf; a [ShelfError]
+  /// says why it can't be.
+  Future<String> addOwn(String name, Uint8List bytes) async {
+    final f = await Isolate.run(() => OwnFile.read(name, bytes)), file = await vault.keepFile(bytes);
+    if (own.where((o) => o.file == file).firstOrNull case final OwnFile o) return o.key;
+    var key = f.key;
+    if (f.jw) {
+      // Notes JW Library made in it say what it's called there.
+      final ids = {for (final p in f.parts) p.document}, seen = <String, int>{};
+      for (final r in records.all) {
+        final at = r['place'];
+        if (at is! String) continue;
+        final p = Place.parse(at);
+        if (p.symbol != null && ids.contains(p.document)) seen[p.publication] = (seen[p.publication] ?? 0) + 1;
+      }
+      if (seen.isNotEmpty) key = (seen.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).first.key;
+    }
+    // The same publication again is its newer copy; another one of that name isn't.
+    final before = own.where((o) => o.key == key).firstOrNull;
+    if (before != null && !before.parts.any((p) => f.parts.any((q) => q.document == p.document))) key = 'own-${file.replaceAll(RegExp('[^A-Za-z0-9]'), '').substring(0, 12)}|0';
+    await _keepOwn([for (final o in own) if (o.key != key) o, f.filed(key, file)], key);
+    if (before != null && before.key == key) await vault.dropFile(before.file);
+    return key;
+  }
+
+  /// Takes the file off this device. What was marked on it stays.
+  Future<void> dropOwn(OwnFile f) async {
+    await _keepOwn([for (final o in own) if (o.key != f.key) o], f.key);
+    await vault.dropFile(f.file);
+    final left = [for (final r in reading) if (r.at.publication != f.key) [r.at.key, r.title]];
+    await _keep({'reading': left});
+  }
+
+  // Recordings: encrypted files on this device. Their names go to the others,
+  // the sound itself doesn't yet.
+
+  late final Player player = Player(sound)
+    ..onLength = (id, d) {
+      final r = records['audio/$id'];
+      if (r != null && (r['ms'] as int? ?? 0) == 0) unawaited(save([(kind: 'audio', id: id, fields: {'ms': d.inMilliseconds})]));
+    };
+  late final Tape tape = Tape(sound, '$folder/recording.m4a', (bytes, length) => addAudio(bytes, _recordingName(DateTime.now()), 'm4a', length: length), awake: native.recording);
+
+  List<Recorded> get clips => [
+        for (final r in records.of('audio'))
+          Recorded(r.id, '${r['title'] ?? ''}', '${r['type'] ?? 'm4a'}', '${r['file'] ?? ''}', '${r['on'] ?? ''}', r['size'] as int? ?? 0, Duration(milliseconds: r['ms'] as int? ?? 0), DateTime.tryParse('${r['made']}') ?? DateTime(2027)),
+      ]..sort((a, b) => b.made.compareTo(a.made));
+
+  static String _recordingName(DateTime t) => 'Recording, ${t.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.month - 1]} ${t.hour}:${'${t.minute}'.padLeft(2, '0')}';
+
+  Future<void> addAudio(Uint8List bytes, String title, String type, {Duration length = Duration.zero}) async {
+    if (bytes.isEmpty) throw const VaultError('There was nothing in it.');
+    final file = await vault.keepFile(bytes);
+    await save([(kind: 'audio', id: newId(), fields: {'title': title, 'type': type, 'file': file, 'on': vault.device, 'size': bytes.length, 'ms': length.inMilliseconds, 'made': DateTime.now().toUtc().toIso8601String()})]);
+  }
+
+  Future<void> eraseAudio(Record r) async {
+    final file = '${r['file'] ?? ''}';
+    await save([(kind: 'audio', id: r.id, fields: {'erased': true})]);
+    // The same sound may have been added twice.
+    if (file.isNotEmpty && r['on'] == vault.device && !records.all.any((o) => o.kind == 'audio' && o.id != r.id && o['file'] == file && o['erased'] != true)) await vault.dropFile(file);
+  }
+
+  /// A recording Ark was closed in the middle of, if it's whole enough to play.
+  Future<void> _rescue() async {
+    final f = File('$folder/recording.m4a');
+    if (!await f.exists()) return;
+    final b = await f.readAsBytes();
+    var whole = false;
+    for (var i = 0; i + 8 <= b.length;) {
+      final size = b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3];
+      if (String.fromCharCodes(b.sublist(i + 4, i + 8)) == 'moov') whole = true;
+      if (size < 8) break;
+      i += size;
+    }
+    if (whole) await addAudio(b, _recordingName(await f.lastModified()), 'm4a');
+    await f.delete();
+  }
+
   // Devices in step
 
   bool get syncing => vault.local('sync on') == true;
   String syncState = '';
   bool syncTrouble = false;
+
+  /// The mailbox couldn't be reached; what's saved here goes across later.
+  bool offline = false;
+
+  /// Something saved here that the mailbox doesn't have yet.
+  bool get onItsWay => syncing && (_soon?.isActive ?? false || _busy);
   bool _busy = false, _again = false, _closed = false;
   int _misses = 0;
   Timer? _soon;
@@ -357,7 +620,7 @@ class Ark extends ChangeNotifier {
     _soon?.cancel();
     await _hangUp();
     syncState = '';
-    syncTrouble = false;
+    syncTrouble = offline = false;
     notifyListeners();
   }
 
@@ -382,12 +645,15 @@ class Ark extends ChangeNotifier {
       return;
     }
     _busy = true;
+    final before = '${records.seen}';
     if (syncState.isEmpty) syncState = 'Checking…';
     notifyListeners();
     try {
       final relay = _relay ??= await Relay.open(_secret!, host: host ?? Relay.home);
       final r = await Sync(vault, relay, _secret!).round();
       _misses = 0;
+      offline = false;
+      await keepBoth();
       syncTrouble = r.disagree || r.unreadable > 0 || records.clashes.isNotEmpty;
       final now = DateTime.now(), at = '${now.hour}:${'${now.minute}'.padLeft(2, '0')}';
       syncState = syncTrouble
@@ -398,12 +664,14 @@ class Ark extends ChangeNotifier {
       _listen(relay);
     } catch (_) {
       _misses++;
+      offline = true;
       await _hangUp();
       syncState = 'No connection. Everything is saved here and goes across later.';
       _syncSoon(Duration(seconds: min(600, 15 * pow(2, _misses).toInt())));
     } finally {
       _busy = false;
-      if (!_closed) _changed();
+      // Nothing new: the screens needn't be worked out again.
+      if (!_closed) '${records.seen}' == before ? notifyListeners() : _changed();
     }
     if (_again) {
       _again = false;
@@ -432,7 +700,13 @@ class Ark extends ChangeNotifier {
   T choice<T>(String name, T usual) => _vault != null && vault.local('choice $name') is T ? vault.local('choice $name') as T : usual;
   Future<void> choose(String name, Object value) => _keep({'choice $name': value});
 
-  double get letters => choice('letters', 19.0);
+  /// The size of the letters you read and write, as it was chosen. [letters]
+  /// takes out the app's own size, so the two don't touch each other.
+  double get textSize => choice('letters', 19.0);
+  double get appSize => choice('app size', 1.0);
+  double get letters => textSize / appSize;
+  String get palette => choice('palette', 'Lilac');
+  String get tint => choice('tint', 'Purple');
   double get spacing => choice('spacing', 1.5);
   String get face => choice('face', serif);
   bool get notesBeside => choice('beside', true);
@@ -440,8 +714,10 @@ class Ark extends ChangeNotifier {
   /// How wide the editor may get.
   double get sheet => const {'Full': double.infinity, 'Medium': 900.0, 'Narrow': 680.0}[choice('sheet', 'Full')] ?? double.infinity;
   /// Cited scriptures as bubbles under the line, instead of links in it.
-  bool get bubbles => choice('bubbles', false);
-  List<Cite> cites(String text) => citesIn(text, last: bible == null ? null : (b, c) => bible!.chapter(b, c).keys.last);
+  /// The same on every device, unlike the choices above.
+  bool get bubbles => records['setting/bubbles']?['on'] as bool? ?? choice('bubbles', true);
+  Future<void> setBubbles(bool on) => save([(kind: 'setting', id: 'bubbles', fields: {'on': on})]);
+  List<Cite> cites(String text) => citesIn(text, last: bible == null ? null : (b, c) => bible!.chapter(b, c).keys.lastOrNull ?? 176);
   bool get toolsBelow => choice('tools below', false);
   int get room => choice('room', 300);
   Future<void> setRoom(int mb) async {
@@ -465,22 +741,30 @@ class Ark extends ChangeNotifier {
   ({Count count, int placed, int of}) get counting {
     final b = bible;
     if (b == null) return (count: Count.usual, placed: 0, of: 0);
-    if (_counted case final c? when c.of == study.marks.length && identical(_countedOn, b)) return c;
+    if (_counted case final c? when identical(_countedIn, study) && identical(_countedOn, b)) return c;
     _countedOn = b;
+    _countedIn = study;
     return _counted = Count.best([
-      for (final m in study.marks) (text: b.chapter(m.book, m.chapter)[m.verse] ?? '', start: m.start, end: m.end),
+      for (final m in study.marks) if (b.same(m.symbol, m.language)) (text: b.chapter(m.book, m.chapter)[m.verse] ?? '', start: m.start, end: m.end),
     ]);
   }
 
   ({Count count, int placed, int of})? _counted;
   Bible? _countedOn;
+  Study? _countedIn;
 
   ThemeMode get theme => _vault == null ? ThemeMode.system : ThemeMode.values.asNameMap()[vault.local('theme')] ?? ThemeMode.system;
   Future<void> setTheme(ThemeMode m) => _keep({'theme': m.name});
 
   bool locked = false;
   bool get lock => vault.local('lock') == true;
-  Future<void> setLock(bool on) => _keep({'lock': on});
+  Future<void> setLock(bool on) async {
+    await _keep({'lock': on});
+    unawaited(native.private(on).onError((_, _) {}));
+  }
+
+  /// Seconds away before it locks.
+  int get lockAfter => choice('lock after', 60);
   void lockNow() {
     if (_vault == null || !lock || locked) return;
     locked = true;
@@ -493,17 +777,22 @@ class Ark extends ChangeNotifier {
   }
 
   /// Says what went wrong, or null.
-  Future<String?> fetchBible() async {
-    if (fetching != null) return null;
+  Future<String?> fetchBible([String? code]) async {
+    if (fetching != null) return 'Another download is still going.';
+    final which = code ?? bibleCode;
     fetching = 0;
     notifyListeners();
     try {
-      bible = await Bible.fetch(folder!, (p) {
+      final got = await Bible.fetch(folder!, (p) {
         if (p - fetching! < .01) return;
         fetching = p;
         notifyListeners();
-      });
+      }, which);
+      if (which == bibleCode || which == boxCode) _bibles[which] = got;
+      keptBibles = await Bible.kept(folder!);
       return null;
+    } on FormatException {
+      return 'jw.org doesn\'t have the Bible in that language as text yet.';
     } catch (_) {
       return 'The Bible couldn\'t be downloaded. Check the connection and try again.';
     } finally {
@@ -512,9 +801,13 @@ class Ark extends ChangeNotifier {
     }
   }
 
-  Future<void> dropBible() async {
-    await Bible.drop(folder!);
-    bible = null;
+  Future<void> dropBible([String? code]) async {
+    final which = code ?? bibleCode;
+    await Bible.drop(folder!, which);
+    _bibles.remove(which);
+    keptBibles = await Bible.kept(folder!);
+    if (which == boxCode) await choose('box bible', '');
+    if (which == bibleCode && keptBibles.isNotEmpty) return readIn(keptBibles.contains(Bible.english) ? Bible.english : keptBibles.first).then((_) {});
     notifyListeners();
   }
 

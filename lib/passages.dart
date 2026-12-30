@@ -44,26 +44,39 @@ class Passage {
   final Widget? picture;
 }
 
-/// Words that were chosen, or the highlight that was tapped.
+/// Words that were chosen, the highlight that was tapped, or neither: then a
+/// line was.
 typedef _Picked = ({Passage on, List<Words> words, Map<int, List<bool>> solid, String text, Rect at, Mark? mark});
 
-/// Text with its notes beside it, or under it on a phone. Tapping a verse's
-/// number writes a note right there; tapping a note changes it in place.
+/// Text with its notes beside it, or under it on a phone. Tapping a line offers
+/// a note on it, a verse's number writes one at once, and tapping a note
+/// changes it in place: not a letter moves.
 class Passages extends StatefulWidget {
-  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.onPage, this.top = const []});
+  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.onPage, this.top = const [], this.canMark = true, this.preview = false, this.way});
   final Ark ark;
   final List<Passage> all;
   final int? target;
   final Map<String, String> asides;
   final ValueChanged<Leaf>? onPage;
   final List<Widget> top;
+
+  /// False where Ark can't say which words JW Library would count.
+  final bool canMark;
+
+  /// Only to look at.
+  final bool preview;
+  final TextDirection? way;
   @override
   State<Passages> createState() => _PassagesState();
 }
 
 class _PassagesState extends State<Passages> {
   final _target = GlobalKey();
-  ({int at, String id, Note? note, Put? put, GlobalKey key})? _open;
+  ({int at, String id, Note? note, Put? put, String quote, Offset? tapped, Sheet sheet, GlobalKey key})? _open;
+
+  /// Each note keeps its place on the page, read or written.
+  final _slots = <String, GlobalKey>{};
+  Offset? _tap;
   (int, String)? _aside;
 
   @override
@@ -85,7 +98,7 @@ class _PassagesState extends State<Passages> {
 
   // Highlighting: words are chosen the way this device always does it, and
   // the colours come up beside them.
-  final _scroll = ScrollController(), _area = GlobalKey<SelectionAreaState>(), _texts = <int, GlobalKey<MarkedTextState>>{};
+  final _scroll = GlideController(), _area = GlobalKey<SelectionAreaState>(), _texts = <int, GlobalKey<MarkedTextState>>{};
 
   /// By its place in the list: an article can have a paragraph in two parts.
   GlobalKey<MarkedTextState> _text(Passage p) => _texts[widget.all.indexOf(p)] ??= GlobalKey();
@@ -124,17 +137,45 @@ class _PassagesState extends State<Passages> {
       text.add(p.block!.text.substring(c.from, c.to));
     }
     if (first == null) return;
+    if (words.isEmpty) return;
     final box = _onPage(at!);
     setState(() => _picked = (on: first!, words: words, solid: solid, text: text.join('\n'), at: box, mark: null));
   }
 
-  void _tapped(Passage p, Mark m) => WidgetsBinding.instance
-    ..addPostFrameCallback((_) {
-      final t = mounted ? _text(p).currentState : null, s = t?.letters(m), r = s == null ? null : t!.place(s.$1, s.$2);
-      if (r == null) return;
-      setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text.substring(s!.$1, s.$2), at: _onPage(r), mark: m));
-    })
+  // What was up when the finger came down: a tap on the same thing puts it
+  // away, and a tap elsewhere doesn't leave it behind.
+  _Picked? _wasUp;
+  Offset? _downAt;
+  void _down(PointerDownEvent e) {
+    _wasUp = _picked;
+    _downAt = e.position;
+  }
+
+  void _up(PointerUpEvent e) {
+    if (_picked != null && _downAt != null && (e.position - _downAt!).distance <= 8) setState(() => _picked = null);
+  }
+
+  void _later(VoidCallback f) => WidgetsBinding.instance
+    ..addPostFrameCallback((_) => mounted ? f() : null)
     ..ensureVisualUpdate();
+
+  void _tapped(Passage p, Mark m) {
+    final had = _wasUp?.mark?.id == m.id;
+    if (!had) {
+      _later(() {
+        final t = _text(p).currentState, s = t?.letters(m), r = s == null ? null : t!.place(s.$1, s.$2);
+        if (r == null) return;
+        setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text.substring(s!.$1, s.$2), at: _onPage(r), mark: m));
+      });
+    }
+  }
+
+  void _line(Passage p, Offset at) {
+    final up = _wasUp;
+    // Beside chosen words, a tap only lets go of them.
+    if (up != null && (up.on.id == p.id || up.words.isNotEmpty || up.mark != null)) return;
+    _later(() => setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text, at: _onPage(Rect.fromCenter(center: at, width: 2, height: widget.ark.letters * 1.5)), mark: null)));
+  }
 
   void _unpick() {
     _area.currentState?.selectableRegion.clearSelection();
@@ -156,8 +197,13 @@ class _PassagesState extends State<Passages> {
       _unpick();
       return _write(k.on, has);
     }
+    // On a line, or on words this Bible can't mark, it's a note on the verse.
+    if (k.mark == null && (k.words.isEmpty || !widget.canMark)) {
+      _unpick();
+      return _write(k.on);
+    }
     final c = k.mark?.colour ?? widget.ark.ink, id = await _colour(k, c);
-    if (mounted) _write(k.on, null, k.on.put!.on(id, c));
+    if (mounted) _write(k.on, null, k.on.put!.on(id, c), k.text);
   }
 
   Future<void> _remove(Mark m) async {
@@ -167,12 +213,32 @@ class _PassagesState extends State<Passages> {
     if (mounted) say(context, 'Highlight taken off.', action: 'Undo', onAction: () => ark.restore('mark', m.id));
   }
 
+  /// The words of [p] that a highlight is on.
+  String _quote(Passage p, String? mark) {
+    final b = p.block, m = mark == null || b == null ? null : p.marks.where((m) => m.id == mark).firstOrNull;
+    final s = m == null ? null : widget.ark.counting.count.span(b!.text, m.start, m.end, skip: b.skip);
+    return s == null ? '' : b!.text.substring(s.$1, s.$2);
+  }
+
+  double? _topOf(GlobalKey? k) => switch (k?.currentContext?.findRenderObject()) { final RenderBox b when b.attached => b.localToGlobal(Offset.zero).dy, _ => null };
+  bool get _above => !widget.ark.toolsBelow;
+
   Timer? _toForm;
-  void _write(Passage p, [Note? n, Put? put]) {
-    final key = GlobalKey();
-    setState(() => _open = (at: p.id, id: n?.id ?? Ark.newId(), note: n, put: put ?? p.put, key: key));
-    // Once it has unfolded, all of it should be on the screen.
+  void _write(Passage p, [Note? n, Put? put, String? quote]) {
+    final key = GlobalKey(), id = n?.id ?? Ark.newId(), slot = _slots[id] ??= GlobalKey(), was = n == null ? null : _topOf(slot);
+    // The bar with the buttons takes room at the top; the page gives way by
+    // just as much, so what was tapped stays under the finger.
+    if (_open == null && _above && _scroll.hasClients) _scroll.position.correctPixels(_scroll.offset + Tools.height);
+    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: n == null ? null : _tap, sheet: NoteForm.sheetFor(n), key: key));
+    _tap = null;
+    // Another note further up may just have closed.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final now = was == null || !mounted ? null : _topOf(slot);
+      if (now != null && (now - was!).abs() > .5) _scroll.jumpTo((_scroll.offset + now - was).clamp(0.0, _scroll.position.maxScrollExtent));
+    });
+    // A new one unfolds first; then all of it should be on the screen.
     _toForm?.cancel();
+    if (n != null) return;
     _toForm = Timer(const Duration(milliseconds: 260), () {
       final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _area.currentContext?.findRenderObject() as RenderBox?;
       if (c == null || b == null || area == null || !_scroll.hasClients) return;
@@ -182,52 +248,76 @@ class _PassagesState extends State<Passages> {
       still(context) ? _scroll.jumpTo(to) : _scroll.animateTo(to, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
     });
   }
-  void _done() => setState(() => _open = null);
+
+  void _done() {
+    if (_open == null) return;
+    if (_above && _scroll.hasClients) _scroll.position.correctPixels((_scroll.offset - Tools.height).clamp(0.0, double.infinity));
+    setState(() => _open = null);
+  }
+
+  /// Room for the verses' numbers, where there are any.
+  double get _gutter => widget.all.any((p) => p.number != null) ? 48 : 10;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.pages.isNotEmpty);
-        final beside = box.maxWidth >= 720 && widget.ark.notesBeside && any;
+        final beside = box.maxWidth >= 720 && widget.ark.notesBeside && any, open = _open;
         final page = SingleChildScrollView(
           controller: _scroll,
           child: Builder(builder: (context) {
             final here = SelectionContainer.maybeOf(context);
             _watch(SelectableRegionSelectionStatusScope.maybeOf(context));
             // Only the text itself can be chosen, not the notes and buttons.
-            return SelectionContainer.disabled(child: Center(
-            child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: beside ? 1320 : 860),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(6, 4, beside ? 24 : 16, 40),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  ...widget.top,
-                  ...beside ? _beside(here) : [for (final p in widget.all) _row(p, here)],
-                ]),
+            return SelectionContainer.disabled(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: beside ? 1320 : 860),
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(6, 4, beside ? 24 : 16, open == null ? 40 : box.maxHeight * .6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      ...widget.top,
+                      ...beside ? _beside(here) : [for (final p in widget.all) _row(p, here)],
+                    ]),
+                  ),
+                ),
               ),
-            ),
-            ));
+            );
           }),
         );
-        final k = _picked;
-        return Stack(children: [
-          Positioned.fill(child: SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page)),
-          if (k != null)
-            Positioned.fill(
-              child: MarkBar(
-                key: ValueKey((k.at, k.mark?.id)),
-                at: k.at,
-                scroll: _scroll,
-                colour: k.mark?.colour,
-                onColour: (c) => _colour(k, c),
-                onNote: () => _noteOn(k),
-                onCopy: () {
-                  Clipboard.setData(ClipboardData(text: k.text));
-                  _unpick();
-                  say(context, 'Copied.');
-                },
-                onRemove: k.mark == null ? null : () => _remove(k.mark!),
-              ),
-            ),
+        final k = _picked, tools = open == null ? null : Tools(key: ObjectKey(open.sheet), sheet: open.sheet, below: !_above);
+        return Column(children: [
+          if (_above) ?tools,
+          Expanded(
+            child: Stack(children: [
+              Positioned.fill(child: Listener(onPointerDown: _down, onPointerUp: _up, child: widget.preview ? page : SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page))),
+              if (k != null)
+                Positioned.fill(
+                  child: MarkBar(
+                    key: ValueKey((k.at, k.mark?.id)),
+                    at: k.at,
+                    scroll: _scroll,
+                    colour: k.mark?.colour,
+                    onColour: k.mark == null && (k.words.isEmpty || !widget.canMark) ? null : (c) => _colour(k, c),
+                    onNote: () => _noteOn(k),
+                    onCopy: () {
+                      final whole = k.words.isEmpty && k.mark == null;
+                      _unpick();
+                      if (whole && k.on.onCopy != null) return k.on.onCopy!();
+                      Clipboard.setData(ClipboardData(text: k.text));
+                      say(context, 'Copied.');
+                    },
+                    onOpen: k.words.isEmpty && k.mark == null && k.on.onOpen != null
+                        ? () {
+                            _unpick();
+                            k.on.onOpen!();
+                          }
+                        : null,
+                    onRemove: k.mark == null ? null : () => _remove(k.mark!),
+                  ),
+                ),
+            ]),
+          ),
+          if (!_above) ?tools,
         ]);
       });
 
@@ -260,15 +350,13 @@ class _PassagesState extends State<Passages> {
   /// The notes on [p], and the one being written first.
   List<Widget> _written(Passage p) {
     final look = Look.of(context), ark = widget.ark, open = _open?.at == p.id ? _open : null;
-    final form = open == null
-        ? null
-        : Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Arrive(key: ValueKey(open.id), unfold: true, child: NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, onDone: _done, actions: [
-              if (p.onCopy != null) IconButton(tooltip: 'Copy the verse', icon: const Icon(Icons.copy_rounded, size: 21), onPressed: p.onCopy),
-              if (p.onOpen != null) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded, size: 21), onPressed: p.onOpen),
-            ])),
-          );
+    Widget slot(String id, Widget child) => RepaintBoundary(key: _slots[id] ??= GlobalKey(), child: Padding(padding: const EdgeInsets.only(bottom: 8), child: child));
+    Widget? form;
+    if (open != null) {
+      form = NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, onDone: _done);
+      if (open.note == null) form = Arrive(unfold: true, child: form);
+      form = slot(open.id, form);
+    }
     var shown = false;
     final written = <Widget>[];
     for (final n in p.notes) {
@@ -276,12 +364,21 @@ class _PassagesState extends State<Passages> {
         if (form != null) written.add(form);
         shown = true;
       } else {
-        written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Panel(colour: look.paper(n.colour), padding: const EdgeInsets.fromLTRB(16, 11, 16, 11), onTap: () => _write(p, n), child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false))));
+        written.add(slot(
+          n.id,
+          Panel(
+            colour: look.paper(n.colour),
+            padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
+            onTapAt: (at) => _tap = at,
+            onTap: widget.preview ? null : () => _write(p, n),
+            child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false, quote: _quote(p, n.mark)),
+          ),
+        ));
       }
     }
     if (form != null && !shown) written.insert(0, form);
     for (final l in p.pages) {
-      written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill(l.title.isEmpty ? 'A page' : l.title, icon: Icons.description_outlined, onTap: () => widget.onPage?.call(l)))));
+      written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill(l.title.isEmpty ? 'A page' : l.title, icon: l.sticky ? Icons.sticky_note_2_outlined : Icons.description_outlined, onTap: () => widget.onPage?.call(l)))));
     }
     return written;
   }
@@ -294,8 +391,8 @@ class _PassagesState extends State<Passages> {
       if (p.addLabel != null && !open) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Align(alignment: Alignment.centerLeft, child: Pill(p.addLabel!, icon: Icons.add_rounded, onTap: () => _write(p)))),
       if (_aside case (final int at, final String id) when at == p.id && widget.asides[id] != null) _asideBox(widget.asides[id]!, look),
     ]);
-    return Row(key: p.id == widget.target && p.id != 0 ? _target : null, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SizedBox(width: 48, child: p.put == null || p.addLabel != null ? null : _number(p, look, open)),
+    return RepaintBoundary(child: Row(key: p.id == widget.target && p.id != 0 ? _target : null, crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(width: _gutter, child: p.number == null ? null : _number(p, look, open)),
       const SizedBox(width: 6),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -303,34 +400,25 @@ class _PassagesState extends State<Passages> {
           if (written.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: written)),
         ]),
       ),
-    ]);
+    ]));
   }
 
   Widget _boxed(Look look, Widget child) => Container(padding: const EdgeInsets.symmetric(horizontal: 14), color: look.some.withValues(alpha: .45), child: child);
 
   Widget _number(Passage p, Look look, bool on) {
-    final n = p.number, head = p.block?.kind == BlockKind.heading;
+    final words = Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(p.number!, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: on ? Colors.white : look.accent))));
+    if (p.put == null) return SizedBox(height: 42, child: words);
     return Semantics(
       button: true,
       label: '${p.name}, write a note',
       excludeSemantics: true,
       child: Padding(
-        padding: EdgeInsets.only(left: 4, top: head ? 14 : 0),
+        padding: const EdgeInsets.only(left: 4),
         child: Material(
           color: on ? look.fill : Colors.transparent,
           borderRadius: BorderRadius.circular(14),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: () => on ? _done() : _write(p),
-            child: SizedBox(
-              height: 42,
-              child: Center(
-                child: n == null
-                    ? Icon(Icons.add_rounded, size: 18, color: on ? Colors.white : look.quiet.withValues(alpha: .6))
-                    : FittedBox(fit: BoxFit.scaleDown, child: Text(n, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: on ? Colors.white : look.accent))),
-              ),
-            ),
-          ),
+          child: InkWell(onTap: () => on ? _done() : _write(p), child: SizedBox(height: 42, child: words)),
         ),
       ),
     );
@@ -348,12 +436,11 @@ class _PassagesState extends State<Passages> {
       BlockKind.item => (usual, const EdgeInsets.fromLTRB(16, 4, 0, 6)),
       _ => (p.id == 0 ? usual.copyWith(fontStyle: FontStyle.italic) : usual, const EdgeInsets.only(top: 6, bottom: 9)),
     };
-    return Padding(
-      padding: room,
-      child: MarkedText(
+    final text = MarkedText(
         key: _text(p),
         registrar: p.put?.block == null ? null : here,
         onMark: (m) => _tapped(p, m),
+        onLine: (at) => _line(p, at),
         block: b,
         style: style,
         marks: p.marks,
@@ -365,6 +452,13 @@ class _PassagesState extends State<Passages> {
           if (cite != null) return Go.of(context).cite(cite);
           setState(() => _aside = _aside == (p.id, l) ? null : (p.id, l));
         },
+    );
+    return Padding(
+      padding: room,
+      child: Directionality(
+        textDirection: widget.way ?? TextDirection.ltr,
+        // Without a number to tap, a screen reader gets the note this way.
+        child: p.put?.block == null || p.number != null ? text : Semantics(customSemanticsActions: {const CustomSemanticsAction(label: 'Write a note'): () => _write(p)}, child: text),
       ),
     );
   }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
@@ -191,15 +192,29 @@ class Vault {
     if (!await f.exists()) {
       await f.parent.create(recursive: true);
       final part = File('${f.path}.part');
-      await part.writeAsBytes(await seal(bytes, await _secret.key('files'), utf8.encode(name)), flush: true);
+      await part.writeAsBytes(await _aside(bytes.length, await _secret.key('files'), (k) => seal(bytes, k, utf8.encode(name))), flush: true);
       await part.rename(f.path);
     }
     return name;
   }
 
   Future<Uint8List> file(String name) async {
-    final clear = await unseal(await File(_blob(name)).readAsBytes(), await _secret.key('files'), utf8.encode(name));
+    final sealed = await File(_blob(name)).readAsBytes();
+    final clear = await _aside(sealed.length, await _secret.key('files'), (k) => unseal(sealed, k, utf8.encode(name)));
     return clear ?? (throw const VaultError('A stored file is damaged.'));
+  }
+
+  Future<bool> hasFile(String name) => File(_blob(name)).exists();
+  Future<void> dropFile(String name) async {
+    final f = File(_blob(name));
+    if (await f.exists()) await f.delete();
+  }
+
+  /// A large file, such as a recording, is worked on beside the screen.
+  static Future<T> _aside<T>(int size, SecretKey key, Future<T> Function(SecretKey key) work) async {
+    if (size < 400000) return work(key);
+    final bytes = await key.extractBytes();
+    return Isolate.run(() => work(SecretKey(bytes)));
   }
 
   Future<void> close() => _turn(() async {

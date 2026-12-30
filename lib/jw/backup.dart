@@ -147,7 +147,7 @@ class Backup {
   }
 
   /// This backup with everything in [records] worked into it, as a new file
-  /// for the same device. Its own bookmarks, favourites, playlists and typed
+  /// for the same device. Its own favourites, playlists and typed
   /// answers stay exactly as they are.
   ///
   /// Checked by opening it again; throws rather than hand over anything doubtful.
@@ -197,7 +197,7 @@ class Backup {
     // Highlights, before the notes that hang on them.
     final marks = <String, int>{for (final m in db.select('select UserMarkId, UserMarkGuid from UserMark')) m['UserMarkGuid'] as String: m['UserMarkId'] as int};
     final there = _read(db);
-    for (final r in records.all.where((r) => r.kind == 'mark')) {
+    for (final r in records.all.where((r) => r.kind == 'mark' && !_apart(records, r))) {
       final id = marks[r.id];
       if (r.gone) {
         if (id == null) continue;
@@ -222,7 +222,7 @@ class Backup {
     }
 
     final notes = <String, int>{for (final n in db.select('select NoteId, Guid from Note')) n['Guid'] as String: n['NoteId'] as int};
-    for (final r in records.all.where((r) => r.kind == 'note')) {
+    for (final r in records.all.where((r) => r.kind == 'note' && !_apart(records, r))) {
       final id = notes[r.id];
       if (r.gone) {
         if (id == null) continue;
@@ -261,7 +261,7 @@ class Backup {
       tag(r.id);
     }
     final gone = <String>{for (final r in records.all) if (r.kind == 'tag' && r.gone) r.id};
-    for (final r in records.all.where((r) => r.kind == 'tagged')) {
+    for (final r in records.all.where((r) => r.kind == 'tagged' && !_apart(records, r))) {
       final i = r.id.indexOf('|'), note = notes[r.id.substring(0, i)], name = r.id.substring(i + 1);
       if (note == null) continue;
       final on = there.containsKey('tagged/${r.id}'), want = !r.gone && !gone.contains(name);
@@ -279,12 +279,58 @@ class Backup {
           ..execute('delete from Tag where TagId = ?', [id]);
       }
     }
+    // Bookmarks are the device's own business, except where Luca chose one.
+    for (final r in _chosen(records)) {
+      final i = r.id.lastIndexOf(' '), slot = int.parse(r.id.substring(i + 1)), was = there[r.key];
+      if (canonical(was) == canonical(_bookmark(r))) continue;
+      final publication = place(r.id.substring(0, i));
+      db.execute('delete from Bookmark where PublicationLocationId = ? and Slot = ?', [publication, slot]);
+      if (_bookmark(r) case final b?) {
+        final block = b['block'] as List?;
+        db.execute('insert into Bookmark (LocationId, PublicationLocationId, Slot, Title, Snippet, BlockType, BlockIdentifier) values (?,?,?,?,?,?,?)', [place(b['place']! as String), publication, slot, b['title'] ?? '', b['snippet'], block?[0] ?? 0, block?[1]]);
+      }
+    }
     db.execute('update LastModified set LastModified = ?', [stamp(now)]);
     db.execute('commit');
     if (db.select('pragma foreign_key_check').isNotEmpty || db.select('pragma integrity_check').first.values.first != 'ok') {
       throw const BackupError('The new file didn\'t pass its check. It was not handed over.');
     }
   }
+
+  /// On a file of one's own, which JW Library doesn't have: it isn't told.
+  static bool _apart(Records records, Record r) => switch (r.kind) {
+        'tagged' => switch (records['note/${r.id.substring(0, r.id.indexOf('|'))}']) { final Record n => _apart(records, n), _ => false },
+        _ => !r.gone && isOwnPlace(r['place']),
+      };
+
+  static Iterable<Record> _chosen(Records records) => records.all.where((r) => r.kind == 'bookmark' && r['chosen'] == true);
+
+  /// A chosen bookmark as it should be in the file; null is none.
+  static Map<String, Object?>? _bookmark(Record r) => r['gone'] == true || r['place'] == null ? null : {for (final f in const ['place', 'title', 'snippet', 'block']) if (r[f] != null) f: r[f]};
+
+  /// What JW Library has beyond what Ark takes in: only to look at. Read
+  /// loosely, since nothing is ever written from it.
+  Extras extras() => _with(database, (db) {
+        final tables = {for (final t in db.select("select name from sqlite_master where type = 'table'")) t['name'] as String};
+        List<Row> all(String table, [String rest = '']) => tables.contains(table) ? db.select('select * from "$table" $rest').toList() : const [];
+        final places = {for (final l in all('Location')) l['LocationId'] as int: (_place(l), '${l['Title'] ?? ''}')};
+        final media = {for (final m in all('IndependentMedia')) m['IndependentMediaId'] as int: m};
+        final filed = {for (final m in all('PlaylistItemIndependentMediaMap')) m['PlaylistItemId'] as int: m}, located = {for (final m in all('PlaylistItemLocationMap')) m['PlaylistItemId'] as int: m};
+        final items = {for (final i in all('PlaylistItem')) i['PlaylistItemId'] as int: i};
+        PlaylistItem item(Row i) {
+          final id = i['PlaylistItemId'] as int, file = media[filed[id]?['IndependentMediaId']], at = places[located[id]?['LocationId']], ticks = located[id]?['BaseDurationTicks'] ?? filed[id]?['DurationTicks'];
+          final picture = _files['${i['ThumbnailFilePath']}'];
+          return PlaylistItem('${i['Label'] ?? ''}', picture == null ? null : Uint8List.fromList(picture), at?.$1, '${file?['MimeType'] ?? ''}', ticks is int && ticks > 0 ? Duration(microseconds: ticks ~/ 10) : null);
+        }
+
+        final maps = all('TagMap', 'order by TagId, Position');
+        return Extras(
+          playlists: [for (final t in all('Tag', 'where Type = 2 order by Name')) (name: '${t['Name']}', items: [for (final m in maps) if (m['TagId'] == t['TagId'] && items[m['PlaylistItemId']] != null) item(items[m['PlaylistItemId']]!)])],
+          favourites: [for (final t in all('Tag', 'where Type = 0')) for (final m in maps) if (m['TagId'] == t['TagId'] && places[m['LocationId']] != null) places[m['LocationId']]!],
+          answers: [for (final f in all('InputField', 'order by LocationId, TextTag')) if (places[f['LocationId']] != null && '${f['Value'] ?? ''}'.trim().isNotEmpty) (at: places[f['LocationId']]!.$1, title: places[f['LocationId']]!.$2, tag: '${f['TextTag']}', text: '${f['Value']}')],
+          files: [for (final m in media.values) (name: '${m['OriginalFilename']}', type: '${m['MimeType']}', size: _files['${m['FilePath']}']?.length ?? 0)],
+        );
+      }).$1;
 
   static void _ranges(CommonDatabase db, int mark, Record r) {
     for (final w in r['words']! as List) {
@@ -299,7 +345,7 @@ class Backup {
     Never doubt(String what) => throw BackupError('The new file isn\'t right ($what), so it was not handed over. Nothing was changed.');
     const checked = {'title', 'text', 'mark', 'place', 'block', 'colour', 'words'};
     for (final r in records.all) {
-      if (r.rule == Rule.primary || !const {'note', 'mark', 'tag', 'tagged'}.contains(r.kind)) continue;
+      if (r.rule == Rule.primary || !const {'note', 'mark', 'tag', 'tagged'}.contains(r.kind) || _apart(records, r)) continue;
       final now = holds[r.key];
       if (r.kind == 'tagged') {
         final i = r.id.indexOf('|'), note = records['note/${r.id.substring(0, i)}'], tag = records['tag/${r.id.substring(i + 1)}'];
@@ -315,9 +361,13 @@ class Backup {
         if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
       }
     }
+    for (final r in _chosen(records)) {
+      if (canonical(holds[r.key]) != canonical(_bookmark(r))) doubt('a bookmark');
+    }
     for (final e in had.entries) {
       final r = records[e.key], now = holds[e.key];
       if (now == null) {
+        if (r != null && r.kind == 'bookmark' && r['chosen'] == true) continue; // proven above
         if (r != null && r.gone) continue;
         if (e.key.startsWith('tagged/')) continue; // proven above
         doubt('something of the device\'s own is missing');
@@ -328,9 +378,26 @@ class Backup {
           if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && r?['moved'] == true) continue; // proven above, on purpose
           if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
         }
-      } else if (e.key.startsWith('bookmark/') && canonical(e.value) != canonical(now)) {
+      } else if (e.key.startsWith('bookmark/') && r?['chosen'] != true && canonical(e.value) != canonical(now)) {
         doubt('a bookmark');
       }
     }
   }
+}
+
+/// Things only JW Library makes: its playlists, favourites and typed answers.
+class Extras {
+  const Extras({this.playlists = const [], this.favourites = const [], this.answers = const [], this.files = const []});
+  final List<({String name, List<PlaylistItem> items})> playlists;
+  final List<(Place, String)> favourites;
+  final List<({Place at, String title, String tag, String text})> answers;
+  final List<({String name, String type, int size})> files;
+}
+
+class PlaylistItem {
+  const PlaylistItem(this.name, this.picture, this.at, this.type, this.length);
+  final String name, type;
+  final Uint8List? picture;
+  final Place? at;
+  final Duration? length;
 }

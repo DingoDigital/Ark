@@ -17,13 +17,16 @@ import 'study.dart';
 /// A verse or paragraph with its highlights on the words themselves. In a
 /// selection area its words can be chosen, and a tap on a highlight tells.
 class MarkedText extends StatefulWidget {
-  const MarkedText({super.key, required this.block, required this.style, this.marks = const [], this.count = Count.usual, this.onLink, this.onMark, this.registrar});
+  const MarkedText({super.key, required this.block, required this.style, this.marks = const [], this.count = Count.usual, this.onLink, this.onMark, this.onLine, this.registrar});
   final Block block;
   final TextStyle style;
   final List<Mark> marks;
   final Count count;
   final ValueChanged<String>? onLink;
   final ValueChanged<Mark>? onMark;
+
+  /// A tap beside links and highlights, and where on the screen it was.
+  final ValueChanged<Offset>? onLine;
 
   /// Where chosen words are kept track of. Null: they can't be chosen.
   final SelectionRegistrar? registrar;
@@ -92,20 +95,19 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
   void _up(PointerUpEvent e) {
     final d = _down, p = _drawn;
     _down = null;
-    if (d == null || p == null || widget.onMark == null || (e.position - d.at).distance > 8 || e.timeStamp - d.when > const Duration(milliseconds: 400)) return;
-    final here = p.globalToLocal(e.position);
-    for (final m in widget.marks.reversed) {
-      final s = letters(m);
-      if (s == null || !p.getBoxesForSelection(TextSelection(baseOffset: s.$1, extentOffset: s.$2)).any((b) => b.toRect().inflate(3).contains(here))) continue;
-      // A link in a highlight stays a link.
-      var at = 0;
-      final i = p.getPositionForOffset(here).offset;
-      for (final r in widget.block.runs) {
-        if (r.link != null && i >= at && i < at + r.text.length) return;
-        at += r.text.length;
-      }
-      return widget.onMark!(m);
+    if (d == null || p == null || (e.position - d.at).distance > 8 || e.timeStamp - d.when > const Duration(milliseconds: 400)) return;
+    final here = p.globalToLocal(e.position), i = p.getPositionForOffset(here).offset;
+    bool on(int from, int to) => p.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to)).any((b) => b.toRect().inflate(3).contains(here));
+    // A link stays a link, also in a highlight.
+    var at = 0;
+    for (final r in widget.block.runs) {
+      if (r.link != null && i >= at && i <= at + r.text.length && on(at, at + r.text.length)) return;
+      at += r.text.length;
     }
+    for (final m in widget.marks.reversed) {
+      if (letters(m) case (final a, final b) when on(a, b)) return widget.onMark?.call(m);
+    }
+    widget.onLine?.call(e.position);
   }
 
   @override
@@ -131,7 +133,7 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
     }
     final scale = MediaQuery.textScalerOf(context), way = Directionality.of(context);
     Widget text(BuildContext context) => CustomPaint(
-          painter: placed.isEmpty ? null : _Strokes(span, placed, look, scale, way, _move),
+          painter: placed.isEmpty ? null : _Strokes(() => _drawn, span, placed, look, scale, way, _move),
           child: RichText(key: _words, text: span, textScaler: scale, selectionRegistrar: reg == null ? null : SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .28)),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -168,7 +170,10 @@ typedef _Stroke = ({int from, int to, int colour, int? was, bool fresh, bool gon
 /// Soft strokes behind words, round where a highlight starts and ends. A new
 /// one is drawn from its first word to its last, like a real marker.
 class _Strokes extends CustomPainter {
-  _Strokes(this.span, this.marks, this.look, this.scale, this.way, this.move) : super(repaint: move);
+  _Strokes(this.drawn, this.span, this.marks, this.look, this.scale, this.way, this.move) : super(repaint: move);
+
+  /// The words as they're laid out: measured once, not again for each frame.
+  final RenderParagraph? Function() drawn;
   final TextSpan span;
   final List<_Stroke> marks;
   final Look look;
@@ -178,7 +183,8 @@ class _Strokes extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = TextPainter(text: span, textDirection: way, textScaler: scale)..layout(maxWidth: size.width), t = Curves.easeInOut.transform(move.value);
+    final p = drawn(), t = Curves.easeInOut.transform(move.value);
+    if (p == null) return;
     for (final m in marks) {
       if (m.gone && t == 1) continue;
       final lines = <Rect>[];
@@ -205,7 +211,6 @@ class _Strokes extends CustomPainter {
         ink -= r.width;
       }
     }
-    p.dispose();
   }
 
   @override
@@ -234,6 +239,7 @@ TextStyle? richStyle(String name, Object? v, Look look, double size) => switch (
       _ => null,
     };
 
+EdgeInsets headRoom(Object? level) => switch (level) { 1 => const EdgeInsets.only(top: 10, bottom: 2), 2 => const EdgeInsets.only(top: 8, bottom: 2), _ => const EdgeInsets.only(top: 6) };
 double headSize(Object? level, double size) => size * switch (level) { 1 => 1.5, 2 => 1.28, _ => 1.12 };
 
 /// A formatted note, to read. Scriptures in it open the floating verse box.
@@ -272,19 +278,14 @@ class _RichViewState extends State<RichView> {
           final head = l.block['header'], list = l.block['list'], done = list == 'checked';
           n = list == 'ordered' ? n + 1 : 0;
           final base = head != null ? style.copyWith(fontSize: headSize(head, size), fontWeight: FontWeight.w700, height: 1.3) : done ? style.copyWith(color: look.quiet, decoration: TextDecoration.lineThrough) : style;
-          final cites = go == null ? const <Cite>[] : go.ark.cites(l.words), bubbles = go?.ark.bubbles ?? false;
+          final cites = go == null ? const <Cite>[] : go.ark.cites(l.words);
           Widget words = Text.rich(
-            TextSpan(children: [..._pieces(l, bubbles ? const [] : cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')]),
+            TextSpan(children: [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')]),
             style: base,
             textAlign: switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null },
           );
-          if (bubbles && cites.isNotEmpty) {
-            words = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              words,
-              Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in cites) Pill(c.name, icon: Icons.menu_book_rounded, onTap: () => go!.cite(c))])),
-            ]);
-          }
-          final indent = 18.0 * ((l.block['indent'] as int?) ?? 0);
+          if (head != null) words = Padding(padding: headRoom(head), child: words);
+          final indent = size * ((l.block['indent'] as int?) ?? 0);
           if (l.block['blockquote'] == true) {
             return Container(padding: const EdgeInsets.only(left: 12), decoration: BoxDecoration(border: Border(left: BorderSide(width: 3, color: look.much))), child: words);
           }
@@ -325,22 +326,59 @@ class _RichViewState extends State<RichView> {
   }
 }
 
+/// The scriptures a text cites, to tap.
+class Cites extends StatelessWidget {
+  const Cites(this.text, {super.key, this.top = 8});
+  final String text;
+  final double top;
+  @override
+  Widget build(BuildContext context) {
+    final go = Go.maybeOf(context);
+    if (go == null || !go.ark.bubbles) return const SizedBox.shrink();
+    final all = go.ark.cites(text).toSet().take(12);
+    return all.isEmpty ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: top), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c.name, icon: Icons.menu_book_rounded, onTap: () => go.cite(c))]));
+  }
+}
+
+TextStyle noteTitle(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size * 1.12, height: 1.3, fontWeight: FontWeight.w700, color: look.ink, letterSpacing: 0);
+TextStyle noteWords(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size, height: 1.42, color: look.ink, letterSpacing: 0);
+
+/// The highlighted words a note is about.
+class Quoted extends StatelessWidget {
+  const Quoted(this.words, {super.key, required this.colour, required this.size, required this.face});
+  final String words, face;
+  final int colour;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 6),
+      padding: const EdgeInsets.only(left: 9),
+      decoration: BoxDecoration(border: Border(left: BorderSide(width: 3, color: look.dot(colour)))),
+      child: Text(words.replaceAll('\n', ' '), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: face, fontSize: size * .84, height: 1.35, fontStyle: FontStyle.italic, color: look.ink.withValues(alpha: .78))),
+    );
+  }
+}
+
 /// A note as it reads everywhere: title, words, tags.
 class NoteText extends StatelessWidget {
-  const NoteText({super.key, required this.note, this.lines, this.size = 17, this.face = serif, this.from = true});
+  const NoteText({super.key, required this.note, this.lines, this.size = 17, this.face = serif, this.from = true, this.quote = ''});
   final Note note;
   final int? lines;
   final double size;
-  final String face;
+  final String face, quote;
   final bool from;
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), words = TextStyle(fontFamily: face, fontSize: size, height: 1.42, color: look.ink);
-    final foot = [...note.tags, if (from) 'from ${note.device}'].join(', ');
+    final look = Look.of(context), words = noteWords(face, size, look);
+    final foot = [for (final t in note.tags) '#$t', if (from) 'from ${note.device}'].join('  ');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (note.title.isNotEmpty) Text(note.title, style: TextStyle(fontFamily: face, fontSize: size * 1.12, height: 1.3, fontWeight: FontWeight.w700, color: look.ink)),
-      if (note.text.isNotEmpty) lines == null ? RichView(note.rich.rich, style: words) : Text(note.text, maxLines: lines, overflow: TextOverflow.ellipsis, style: words),
+      if (quote.isNotEmpty) Quoted(quote, colour: note.colour, size: size, face: face),
+      if (note.title.isNotEmpty) Text(note.title, style: noteTitle(face, size, look)),
+      if (note.text.isNotEmpty) lines == null ? RichView(note.rich.rich, style: words) : Text(note.text.replaceAll(RegExp('[☐☑] '), ''), maxLines: lines, overflow: TextOverflow.ellipsis, style: words),
+      if (lines == null) Cites('${note.title}\n${note.text}'),
       if (foot.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(foot, style: TextStyle(fontSize: 13, color: look.dark || note.colour > 0 ? look.ink.withValues(alpha: .78) : look.quiet))),
     ]);
   }

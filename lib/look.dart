@@ -6,8 +6,8 @@ import 'motion.dart';
 /// Gentium for reading and writing, Nunito for everything that's a control.
 const serif = 'Gentium Book Plus', sans = 'Noto Sans', round = 'Nunito';
 
-/// Ark's colours and shapes: the design board's three directions, each light
-/// and dark. One place, so a change is one change.
+/// Ark's colours and shapes: five looks, each light and dark, in any of the
+/// theme colours. One place, so a change is one change.
 @immutable
 class Look extends ThemeExtension<Look> {
   const Look._(this.dark, this.shape, this._c);
@@ -51,18 +51,45 @@ class Look extends ThemeExtension<Look> {
   /// The page behind a note of this colour: the note's own background.
   Color wash(int colour) => colour >= 1 && colour <= 6 ? paper(colour) : page;
 
-  static const names = ['Lilac', 'Plum', 'Dusk'];
+  static const names = ['Lilac', 'Plum', 'Dusk', 'Paper', 'Night'];
   static const _light = [
     Look._(false, (26, 40, 20), [0xFFF2EEF8, 0xFFFFFFFF, 0xFFF5F1FA, 0xFFE6DEF2, 0xFFCFC1E6, 0xFFE0D8EC, 0xFF2A2338, 0xFF645A78, 0xFF68519A, 0xFF715AA3, 0xFFF2EEF8, 0xFF645A78, 0xFFDED3EF, 0xFF4B3878]),
     Look._(false, (16, 40, 16), [0xFFFFFFFF, 0xFFFFFFFF, 0xFFF6F4F9, 0xFFE9E3F2, 0xFFD3C7E6, 0xFFE1DBEA, 0xFF26212F, 0xFF655E72, 0xFF5F4B8B, 0xFF5F4B8B, 0xFFFFFFFF, 0xFF655E72, 0xFFE9E3F2, 0xFF4C3B73]),
     Look._(false, (14, 12, 12), [0xFFFAF9FB, 0xFFFFFFFF, 0xFFF1EFF4, 0xFFE3DFEA, 0xFFC9C1D8, 0xFFDFDBE6, 0xFF211D29, 0xFF5F596A, 0xFF4F3D7A, 0xFF4F3D7A, 0xFF4B3B72, 0xFFD9CFEC, 0xFF6A5896, 0xFFFFFFFF]),
+    Look._(false, (20, 40, 16), [0xFFF5EFE4, 0xFFFFFBF3, 0xFFF8F2E7, 0xFFE8DFEE, 0xFFD3C5E2, 0xFFE5DCCB, 0xFF2C2620, 0xFF685D50, 0xFF65509A, 0xFF6E58A0, 0xFFF5EFE4, 0xFF685D50, 0xFFE2D6EC, 0xFF4A3877]),
+    Look._(false, (22, 40, 20), [0xFFF3F3F6, 0xFFFFFFFF, 0xFFF1F1F5, 0xFFE4E0F0, 0xFFC8BFE2, 0xFFDADAE2, 0xFF111114, 0xFF55555F, 0xFF5A4494, 0xFF5A4494, 0xFF111114, 0xFFC9C9D2, 0xFF4A3C74, 0xFFFFFFFF]),
   ];
   static const _dark = [
     Look._(true, (26, 40, 20), [0xFF1A1624, 0xFF252031, 0xFF2E283C, 0xFF3A324D, 0xFF52466E, 0xFF3D3550, 0xFFEFEAF8, 0xFFB3A9C8, 0xFFC8B5EE, 0xFF765FAB, 0xFF1A1624, 0xFFB3A9C8, 0xFF3A324D, 0xFFE2D6F8]),
     Look._(true, (16, 40, 16), [0xFF17141D, 0xFF17141D, 0xFF221E2A, 0xFF30293C, 0xFF463B59, 0xFF373041, 0xFFECE8F2, 0xFFABA3B8, 0xFFC0ACE4, 0xFF6D58A0, 0xFF17141D, 0xFFABA3B8, 0xFF30293C, 0xFFDACDF2]),
     Look._(true, (14, 12, 12), [0xFF121016, 0xFF1B1820, 0xFF24202B, 0xFF312B3B, 0xFF463E56, 0xFF332E3D, 0xFFEAE7EF, 0xFFA7A0B3, 0xFFBCA9E2, 0xFF68549A, 0xFF2B2340, 0xFFBDB1D4, 0xFF4A3D6B, 0xFFFFFFFF]),
+    Look._(true, (20, 40, 16), [0xFF1C1814, 0xFF28231D, 0xFF312B24, 0xFF3B3344, 0xFF52466A, 0xFF40382E, 0xFFF3ECE1, 0xFFB9AD9C, 0xFFCBB8EE, 0xFF755FA9, 0xFF1C1814, 0xFFB9AD9C, 0xFF3B3344, 0xFFE3D7F7]),
+    Look._(true, (22, 40, 20), [0xFF000000, 0xFF131316, 0xFF1C1C21, 0xFF2A2535, 0xFF43395C, 0xFF2A2A31, 0xFFF2F2F5, 0xFFA6A6B2, 0xFFC3AEEA, 0xFF6E59A3, 0xFF000000, 0xFFA6A6B2, 0xFF2F2741, 0xFFE6DAFB]),
   ];
-  static Look named(String? name, {required bool dark}) => (dark ? _dark : _light)[names.indexOf(name ?? '').clamp(0, 2)];
+
+  /// Theme colours: the hue the purples turn to, and how strong it is.
+  static const tints = {'Purple': (262.0, 1.0), 'Indigo': (232.0, 1.1), 'Blue': (208.0, 1.25), 'Teal': (178.0, 1.1), 'Green': (142.0, .9), 'Bronze': (32.0, 1.15), 'Rust': (12.0, 1.25), 'Rose': (335.0, 1.15), 'Slate': (220.0, .32)};
+  static final _made = <String, Look>{};
+
+  static Look named(String? name, {required bool dark, String tint = 'Purple'}) {
+    final base = (dark ? _dark : _light)[names.indexOf(name ?? '').clamp(0, names.length - 1)], to = tints[tint];
+    if (to == null || tint == 'Purple') return base;
+    return _made['$name $dark $tint'] ??= Look._(dark, base.shape, [for (final c in base._c) _turned(c, to.$1, to.$2)]);
+  }
+
+  /// The same colour in another hue, exactly as light as before, so words stay
+  /// as readable on it as they were.
+  static int _turned(int c, double hue, double strength) {
+    final from = Color(c), h = HSLColor.fromColor(from);
+    if (h.saturation < .02 || h.hue < 225 || h.hue > 300) return c;
+    final aim = from.computeLuminance(), s = (h.saturation * strength).clamp(0.0, 1.0);
+    var low = 0.0, high = 1.0;
+    for (var i = 0; i < 18; i++) {
+      final mid = (low + high) / 2;
+      HSLColor.fromAHSL(1, hue, s, mid).toColor().computeLuminance() < aim ? low = mid : high = mid;
+    }
+    return HSLColor.fromAHSL(1, hue, s, low).toColor().toARGB32();
+  }
   static Look of(BuildContext context) => Theme.of(context).extension<Look>() ?? _light[0];
 
   @override
@@ -70,7 +97,11 @@ class Look extends ThemeExtension<Look> {
   @override
   Look lerp(Look? other, double t) => t < .5 || other == null ? this : other;
 
-  ThemeData get theme {
+  /// Made once: a new one would redraw every screen each time something's saved.
+  static final _themes = Expando<ThemeData>();
+  ThemeData get theme => _themes[this] ??= _theme;
+
+  ThemeData get _theme {
     final button = RoundedRectangleBorder(borderRadius: BorderRadius.circular(shape.$2));
     const words = TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w700, letterSpacing: 0);
     const room = EdgeInsets.symmetric(horizontal: 20, vertical: 12);

@@ -42,19 +42,23 @@ How each area works and why. Read the section before changing it.
   jump: the shape never changes, only the colour of the lines around.
 
 ## Screens
-- `home.dart`: five tabs, each its own Navigator, so the side bar stays and
-  each keeps its place. `go.dart` is how a screen opens another.
+- `home.dart`: seven tabs, each its own Navigator, so the side bar stays and
+  each keeps its place. A phone shows four and More. `go.dart` is how a screen opens another.
 - From 720 wide a side bar (smaller on a phone held sideways), else a bottom
   bar. Bible, Notes and Settings show list and content side by side.
 - `passages.dart` is the text of a chapter or an article with its notes. Beside
   the text, the verses after one with many notes go on next to them.
+- In an article, a tap on a line shows a small plus; no plus on every line.
 - A verse's number writes a note there; "Note on this chapter" goes to its
   very start (no verse). No questions asked.
 - `writing.dart`: every editor. Saves by itself (leaving, background, a moment
   after typing). Existing notes open to read; the switch or a tap on the text
   goes to writing.
-- No dialogs, except the two that protect: "Whose backup is this?" and "Was
-  that on purpose?". Never a list of all tags: the most used, and typing.
+- Few dialogs: the two that protect ("Whose backup is this?", "Was that on
+  purpose?"), all tags, and comparing two versions. In lists the most used tags.
+- A note beside the text keeps its size and letters when it's opened to edit:
+  reading and writing use the same `Sheet`, or the tapped word moves away.
+- `drawn` takes out signs no font can draw, `glance` the tick signs in lists.
 - `look.dart`: every colour and shape: Lilac (Luca's pick), Plum, Dusk, light
   and dark. Plain text must name its font (`fontFamily`), or Windows uses its
   own. Fonts: Nunito for buttons and words, Gentium Book Plus for reading.
@@ -75,3 +79,36 @@ How each area works and why. Read the section before changing it.
 - Short (under 250 ms, drawings aside), never looping. `still()` before each:
   Settings, Look, Movement, or the device's own setting turns it all off.
 - `flutter test test/shots.dart --name mark-phone` shows highlighting step by step.
+
+## Folders, sticky notes (`lib/notes.dart`)
+- A page's `section` is its folder; "Talks/Public talks" is a folder in a
+  folder; an empty one is kept as a `folder` record. After Apple Notes: boxes on
+  a phone, a list at the side from 1060 wide.
+- A sticky note is a page with `sticky`: colour, short, ticked off in the list.
+- Kinds (All, Pages, JW notes, Bible) are a switch; tags are outlined with #.
+
+## Questions (`lib/questions.dart`)
+- Empty gives way to words, and two notes always both stay (`keepBoth`): neither
+  is asked. What's left is shown on its real page, one button a device.
+- Two devices with another bookmark in the same place: asked there too. Until
+  then the main device's stays.
+
+## Audio (`lib/sound.dart`, `lib/audio.dart`)
+- Files lie sealed in the vault, on this device only for now; just the title and
+  length travel. While recording, Android shows a notice and keeps going
+  (`RecordingService`). What was recorded before a crash is put in the list
+  (`_rescue`).
+
+## Browse (`lib/browse.dart`)
+- Reads the last backup of each JW Library: playlists, typed answers, bookmarks,
+  favourites, files. Shown, not changed.
+
+## Settings
+- Thought through five times: by what someone wants to do, not by how it works;
+  what's most used first; one place per question (letters in Reading, menus in
+  Appearance, everything about space in Downloads); a preview beside what
+  changes the look; each group says in a line what's in it. No number on it.
+
+## Speed on desktop
+- Highlights were repainted with all the text on every frame. Each passage is a
+  `RepaintBoundary` now, and Windows is asked for the fast graphics card.

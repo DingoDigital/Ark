@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
 import 'ark.dart';
 import 'go.dart';
 import 'jw/place.dart' as jw;
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'reading.dart';
 import 'rich.dart';
@@ -47,7 +49,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   bool _gone = false;
 
   void touched() {
-    _tell('');
+    _tell('Saving…');
     _rest?.cancel();
     _rest = Timer(const Duration(milliseconds: 1500), saveNow);
   }
@@ -58,7 +60,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   void saveNow() {
     _rest?.cancel();
     final now = job();
-    if (now == null) return;
+    if (now == null) return saved.value == 'Saving…' ? _tell('Saved') : null;
     _last = _last.then((_) => now()).then((_) => _tell('Saved'), onError: (Object e) {
       _tell('Not saved');
       _messenger?.showSnackBar(SnackBar(content: Text('This couldn\'t be saved. Copy your words somewhere, then open Ark again. ($e)'), duration: const Duration(seconds: 20)));
@@ -71,14 +73,41 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   }
 }
 
+/// Whether what's written is safe, and whether other devices can have it.
+class SaveState extends StatelessWidget {
+  const SaveState({super.key, required this.saved, required this.ark, this.colour});
+  final ValueNotifier<String> saved;
+  final Ark ark;
+  final Color? colour;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([saved, ark]),
+        builder: (context, _) {
+          final look = Look.of(context), s = saved.value, waits = s == 'Saved' && ark.syncing && ark.offline, c = colour ?? look.quiet;
+          return Semantics(
+            liveRegion: true,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(s == 'Not saved' ? Icons.error_outline_rounded : waits ? Icons.cloud_off_rounded : s == 'Saved' ? Icons.check_circle_outline_rounded : s.isEmpty ? Icons.edit_outlined : Icons.sync_rounded, size: 16, color: c),
+              const SizedBox(width: 6),
+              Flexible(child: Text(s.isEmpty ? 'Saves by itself' : waits ? 'Saved... waiting for connection' : s, maxLines: 2, style: TextStyle(fontFamily: round, fontSize: 13, height: 1.2, fontWeight: FontWeight.w600, color: c))),
+            ]),
+          );
+        },
+      );
+}
+
 /// The formatted words being written, and whether they differ from what's kept.
 class Sheet {
-  Sheet(Rich rich, VoidCallback onChange) : control = QuillController(document: Document.fromJson(rich.ops), selection: const TextSelection.collapsed(offset: 0)) {
-    _news = control.document.changes.listen((_) => onChange());
+  Sheet(Rich rich, {bool reading = false}) : reading = ValueNotifier(reading), control = QuillController(document: Document.fromJson(rich.ops), selection: const TextSelection.collapsed(offset: 0)) {
+    _news = control.document.changes.listen((_) => onChange?.call());
     _start = _now;
   }
   final QuillController control;
-  final focus = FocusNode();
+  final focus = FocusNode(), scroll = ScrollController(), editor = GlobalKey<EditorState>();
+
+  /// Only read for now; the buttons are there, but start the writing first.
+  final ValueNotifier<bool> reading;
+  VoidCallback? onChange, onWrite;
   late final StreamSubscription<void> _news;
   late String _start;
 
@@ -86,6 +115,13 @@ class Sheet {
   String get _now => rich.kept;
   bool get changed => _now != _start;
   void settled() => _start = _now;
+
+  /// The cursor goes to where the finger or the mouse was, else to the end.
+  void aim(Offset? at) {
+    final e = editor.currentState?.renderEditor, end = control.document.length - 1;
+    control.updateSelection(TextSelection.collapsed(offset: at == null || e == null ? end : e.getPositionForOffset(at).offset.clamp(0, end)), ChangeSource.local);
+    focus.requestFocus();
+  }
 
   void put(Rich r) {
     final d = Document.fromJson(r.ops).toDelta();
@@ -97,28 +133,89 @@ class Sheet {
     _news.cancel();
     control.dispose();
     focus.dispose();
+    scroll.dispose();
+    reading.dispose();
   }
 }
 
-class SheetField extends StatelessWidget {
-  const SheetField({super.key, required this.sheet, required this.ark, this.hint = '', this.autofocus = false, this.minHeight = 90});
+/// Puts the cursor in a title where it was tapped. False if [at] is elsewhere.
+bool aimAtTitle(GlobalKey field, TextEditingController words, FocusNode focus, Offset? at) {
+  final box = field.currentContext?.findRenderObject();
+  if (at == null || box is! RenderBox || !(box.localToGlobal(Offset.zero) & box.size).contains(at)) return false;
+  RenderEditable? found;
+  void look(RenderObject o) => o is RenderEditable ? found = o : o.visitChildren(look);
+  look(box);
+  if (found != null) words.selection = TextSelection.collapsed(offset: found!.getPositionForPoint(at).offset);
+  focus.requestFocus();
+  return true;
+}
+
+/// Lines up letter for letter with [RichView], so going from reading to
+/// writing moves nothing.
+class SheetField extends StatefulWidget {
+  const SheetField({super.key, required this.sheet, required this.style, this.hint = '', this.autofocus = false, this.minHeight = 0});
   final Sheet sheet;
-  final Ark ark;
+  final TextStyle style;
   final String hint;
   final bool autofocus;
   final double minHeight;
+  @override
+  State<SheetField> createState() => _SheetFieldState();
+}
+
+class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
+  Sheet get sheet => widget.sheet;
+  int _at = -1;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    sheet.control.addListener(_moved);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    sheet.control.removeListener(_moved);
+    super.dispose();
+  }
+
+  void _moved() {
+    if (_at == (_at = sheet.control.selection.extentOffset)) return;
+    _show();
+  }
+
+  /// The keyboard came up.
+  @override
+  void didChangeMetrics() => _show();
+
+  /// Scrolls the page just as far as the cursor needs, and usually not at all.
+  void _show() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final e = mounted ? sheet.editor.currentState?.renderEditor : null;
+        if (e == null || !e.attached || !e.hasSize || !sheet.focus.hasFocus) return;
+        final r = e.getLocalRectForCaret(TextPosition(offset: sheet.control.selection.extentOffset.clamp(0, sheet.control.document.length - 1)));
+        e.showOnScreen(rect: Rect.fromLTRB(0, r.top - 6, 1, r.bottom + 14), duration: const Duration(milliseconds: 90));
+      });
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), size = ark.letters, words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
+    final style = widget.style, hint = widget.hint, autofocus = widget.autofocus, minHeight = widget.minHeight;
+    final look = Look.of(context), size = style.fontSize!;
     const none = HorizontalSpacing(0, 0), flat = VerticalSpacing(0, 0);
-    DefaultTextBlockStyle block(TextStyle s, [VerticalSpacing v = flat, BoxDecoration? d, HorizontalSpacing h = none]) => DefaultTextBlockStyle(s, h, v, flat, d);
-    TextStyle head(int n) => words.copyWith(fontSize: headSize(n, size), fontWeight: FontWeight.w700, height: 1.3);
+    DefaultTextBlockStyle block(TextStyle s, [VerticalSpacing v = flat, BoxDecoration? d]) => DefaultTextBlockStyle(s, none, v, flat, d);
+    DefaultTextBlockStyle head(int n) => block(style.copyWith(fontSize: headSize(n, size), fontWeight: FontWeight.w700, height: 1.3), VerticalSpacing(headRoom(n).top, headRoom(n).bottom));
+    HorizontalSpacing room(Block b, BuildContext _, int _, LeadingBlockNumberPointWidth _) {
+      final a = b.style.attributes, more = size * ((a['indent']?.value as int?) ?? 0);
+      return HorizontalSpacing(a.containsKey('blockquote') ? 15 : more + (a.containsKey('list') ? size * 1.5 : 0), 0);
+    }
+
     return QuillEditor(
       controller: sheet.control,
       focusNode: sheet.focus,
-      scrollController: ScrollController(),
+      scrollController: sheet.scroll,
       config: QuillEditorConfig(
+        editorKey: sheet.editor,
         scrollable: false,
         autoFocus: autofocus,
         placeholder: hint,
@@ -126,16 +223,16 @@ class SheetField extends StatelessWidget {
         onTapOutsideEnabled: false,
         customStyleBuilder: (a) => richStyle(a.key, a.value, look, size) ?? const TextStyle(),
         customStyles: DefaultStyles(
-          paragraph: block(words),
-          h1: block(head(1), const VerticalSpacing(10, 2)),
-          h2: block(head(2), const VerticalSpacing(8, 2)),
-          h3: block(head(3), const VerticalSpacing(6, 0)),
-          placeHolder: block(words.copyWith(color: look.quiet)),
-          lists: DefaultListBlockStyle(words, none, flat, flat, null, _Box(look)),
-          leading: block(words.copyWith(color: look.accent, fontWeight: FontWeight.w700)),
-          quote: block(words, const VerticalSpacing(4, 4), BoxDecoration(border: Border(left: BorderSide(width: 3, color: look.much))), const HorizontalSpacing(8, 0)),
-          indent: block(words),
-          align: block(words),
+          paragraph: block(style),
+          h1: head(1),
+          h2: head(2),
+          h3: head(3),
+          placeHolder: block(style.copyWith(color: look.ink.withValues(alpha: .55))),
+          lists: DefaultListBlockStyle(style, none, flat, flat, null, _Box(look, size, style.height ?? 1.4), indentWidthBuilder: room, numberPointWidthBuilder: (_, _) => size * 1.5),
+          leading: block(style.copyWith(color: look.accent, fontWeight: FontWeight.w700)),
+          quote: block(style, flat, BoxDecoration(border: Border(left: BorderSide(width: 3, color: look.much)))),
+          indent: block(style),
+          align: block(style),
           link: TextStyle(color: look.accent),
           sizeSmall: TextStyle(fontSize: size * .82),
           sizeLarge: TextStyle(fontSize: size * 1.25),
@@ -147,18 +244,21 @@ class SheetField extends StatelessWidget {
 }
 
 class _Box extends QuillCheckboxBuilder {
-  _Box(this.look);
+  _Box(this.look, this.size, this.tall);
   final Look look;
+  final double size, tall;
   @override
   Widget build({required BuildContext context, required bool isChecked, required ValueChanged<bool> onChanged}) =>
-      InkResponse(onTap: () => onChanged(!isChecked), radius: 18, child: Icon(isChecked ? Icons.check_circle_rounded : Icons.circle_outlined, size: 21, color: look.accent, semanticLabel: isChecked ? 'Done' : 'To do'));
+      InkResponse(onTap: () => onChanged(!isChecked), radius: 18, child: Padding(padding: EdgeInsets.only(top: size * (tall - 1) / 2), child: Icon(isChecked ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: isChecked ? 'Done' : 'To do')));
 }
 
-/// The formatting buttons. Colours open under them, in place.
+/// The formatting buttons, on a bar of one height that stays where it is.
+/// Colours take the buttons' place for as long as one is picked.
 class Tools extends StatefulWidget {
-  const Tools({super.key, required this.sheet, this.full = false});
+  const Tools({super.key, required this.sheet, this.full = false, this.below = false});
   final Sheet sheet;
-  final bool full;
+  final bool full, below;
+  static const height = 54.0;
   @override
   State<Tools> createState() => _ToolsState();
 }
@@ -180,9 +280,9 @@ class _ToolsState extends State<Tools> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: c,
+        listenable: Listenable.merge([c, widget.sheet.reading]),
         builder: (context, _) {
-          final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full;
+          final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full, off = widget.sheet.reading.value;
           Widget button(IconData icon, String name, VoidCallback? act, {bool on = false}) => Padding(
                 padding: const EdgeInsets.all(1),
                 child: IconButton(
@@ -196,7 +296,7 @@ class _ToolsState extends State<Tools> {
                 ),
               );
           Widget set(IconData icon, String name, Attribute<Object?> a) => button(icon, name, () => _set(a), on: now[a.key]?.value == a.value);
-          Widget tray(IconData icon, String name, String id, {bool on = false}) => button(icon, name, () => setState(() => _open = _open == id ? '' : id), on: on || _open == id);
+          Widget opens(IconData icon, String name, String id, {bool on = false}) => button(icon, name, () => setState(() => _open = _open == id ? '' : id), on: on || _open == id);
           final gap = Container(width: 1, height: 22, margin: const EdgeInsets.symmetric(horizontal: 6), color: look.line);
           final row = [
             button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
@@ -208,9 +308,9 @@ class _ToolsState extends State<Tools> {
             set(Icons.format_italic_rounded, 'Italic', Attribute.italic),
             set(Icons.format_underlined_rounded, 'Underline', Attribute.underline),
             if (full) set(Icons.format_strikethrough_rounded, 'Strike through', Attribute.strikeThrough),
-            tray(Icons.border_color_rounded, 'Highlight', 'background', on: now.containsKey('background')),
-            tray(Icons.format_color_text_rounded, 'Letter colour', 'color', on: now.containsKey('color')),
-            if (full) tray(Icons.format_size_rounded, 'Size and letters', 'size', on: now.containsKey('size') || now.containsKey('font')),
+            opens(Icons.border_color_rounded, 'Highlight', 'background', on: now.containsKey('background')),
+            opens(Icons.format_color_text_rounded, 'Letter colour', 'color', on: now.containsKey('color')),
+            if (full) opens(Icons.format_size_rounded, 'Size and letters', 'size', on: now.containsKey('size') || now.containsKey('font')),
             gap,
             set(Icons.format_list_bulleted_rounded, 'List', Attribute.ul),
             set(Icons.format_list_numbered_rounded, 'Numbered list', Attribute.ol),
@@ -234,26 +334,38 @@ class _ToolsState extends State<Tools> {
                   child: Container(width: 26, height: 26, margin: const EdgeInsets.all(6), decoration: BoxDecoration(color: show, shape: BoxShape.circle, border: Border.all(width: now[key]?.value == hex ? 2.5 : 1, color: now[key]?.value == hex ? look.ink : look.line)), child: hex == null ? Icon(Icons.format_color_reset_rounded, size: 15, color: look.quiet) : null),
                 ),
               );
+          final tray = switch (_open) {
+            'background' => [dot('background', null, look.card, 'No highlight'), for (final (i, h) in paints.indexed) dot('background', h, look.dot(i + 1), colourNames[i])],
+            'color' => [dot('color', null, look.card, 'Usual colour'), for (final (i, h) in inks.indexed) dot('color', h, richStyle('color', h, look, 1)!.color!, const ['Purple', 'Blue', 'Green', 'Rust', 'Rose', 'Grey'][i])],
+            'size' => [
+                for (final (name, v) in const [('Small', 'small'), ('Normal', null), ('Large', 'large'), ('Huge', 'huge')]) Padding(padding: const EdgeInsets.only(right: 6), child: Pill(name, on: now['size']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('size', v)))),
+                gap,
+                for (final (name, v) in const [('Gentium', serif), ('Noto', sans), ('Nunito', round)]) Padding(padding: const EdgeInsets.only(right: 6), child: Pill(name, on: now['font']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('font', now['font']?.value == v ? null : v)))),
+              ],
+            _ => const <Widget>[],
+          };
+          final edge = BorderSide(color: look.line);
           return ExcludeFocus(
-            child: Material(
-              color: full ? look.card : look.card.withValues(alpha: .6),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: look.line)),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                child: LayoutBuilder(
-                  builder: (context, box) => Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                    if (box.maxWidth > 560) Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: row) else SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: row)),
-                    if (_open == 'background') Wrap(children: [dot('background', null, look.card, 'No highlight'), for (final (i, h) in paints.indexed) dot('background', h, look.dot(i + 1), colourNames[i])]),
-                    if (_open == 'color') Wrap(children: [dot('color', null, look.card, 'Usual colour'), for (final (i, h) in inks.indexed) dot('color', h, richStyle('color', h, look, 1)!.color!, const ['Purple', 'Blue', 'Green', 'Rust', 'Rose', 'Grey'][i])]),
-                    if (_open == 'size')
-                      Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Wrap(spacing: 6, runSpacing: 6, children: [
-                          for (final (name, v) in const [('Small', 'small'), ('Normal', null), ('Large', 'large'), ('Huge', 'huge')]) Pill(name, on: now['size']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('size', v))),
-                          for (final (name, v) in const [('Gentium', serif), ('Noto', sans), ('Nunito', round)]) Pill(name, on: now['font']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('font', now['font']?.value == v ? null : v))),
-                        ]),
+            child: GestureDetector(
+              onTap: off ? widget.sheet.onWrite : null,
+              child: Container(
+                height: Tools.height,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(color: look.card, border: widget.below ? Border(top: edge) : Border(bottom: edge, top: edge)),
+                child: Opacity(
+                  opacity: off ? .4 : 1,
+                  child: IgnorePointer(
+                    ignoring: off,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: SingleChildScrollView(
+                        key: ValueKey(_open),
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        child: Row(children: tray.isEmpty ? row : [button(Icons.arrow_back_rounded, 'All the buttons', () => setState(() => _open = '')), gap, ...tray]),
                       ),
-                  ]),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -367,7 +479,7 @@ class TagLine extends StatelessWidget {
   final ValueChanged<Set<String>> onChanged;
   @override
   Widget build(BuildContext context) => Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        for (final t in tags) Pill(t, onClose: () => onChanged({...tags}..remove(t))),
+        for (final t in tags) Tag(t, onClose: () => onChanged({...tags}..remove(t))),
         TypeAhead(
           hint: 'Add a tag',
           offers: (typed) {
@@ -415,17 +527,26 @@ List<(String, Object?)> placesFor(Ark ark, String typed) {
 /// A JW Library note, written in place. Formatting stays in Ark; JW Library
 /// gets the plain words (docs/NOTES.md).
 class NoteForm extends StatefulWidget {
-  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, required this.onDone, this.actions = const [], this.big = false, this.onColour});
+  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.onColour});
   final Ark ark;
   final String id;
   final Note? note;
   final Put? put;
+
+  /// Its words, when the buttons are elsewhere on the screen. The form tidies
+  /// it away.
+  final Sheet? sheet;
+
+  /// The highlighted words it's about, and where on the screen it was tapped.
+  final String quote;
+  final Offset? tapped;
   final VoidCallback onDone;
-  final List<Widget> actions;
 
   /// On its own page or pane, not between verses.
   final bool big;
   final ValueChanged<int>? onColour;
+
+  static Sheet sheetFor(Note? n, {bool reading = false}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading);
   @override
   State<NoteForm> createState() => _NoteFormState();
 }
@@ -433,8 +554,9 @@ class NoteForm extends StatefulWidget {
 class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesItself {
   late bool _fresh = widget.note == null;
   late final _title = TextEditingController(text: widget.note?.title)..addListener(_typed);
-  late final Sheet _sheet;
-  late String _hadTitle = widget.note?.title ?? '', _hadText = widget.note?.text ?? '';
+  final _titleFocus = FocusNode(), _titleKey = GlobalKey();
+  late final Sheet _sheet = widget.sheet ?? NoteForm.sheetFor(widget.note);
+  late String _hadTitle = (widget.note?.title ?? '').trim(), _hadText = widget.note?.text ?? '';
   late Set<String> _tags = {...?widget.note?.tags}, _hadTags = _tags;
   late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0, _hadColour = _colour;
   late String? _mark = widget.note?.mark ?? widget.put?.mark;
@@ -443,28 +565,41 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   late final Map<String, int> _knowing = widget.ark.records.seen;
   late bool _carried;
   late String? _before = widget.note?.before;
+  late bool _titled = widget.big || widget.note == null || widget.note!.title.isNotEmpty;
   bool _placing = false, _deleted = false;
-  late bool _reading = widget.big && widget.note != null;
 
   Ark get ark => widget.ark;
 
   @override
   void initState() {
     super.initState();
-    final had = widget.note?.rich ?? (rich: Rich.plain(''), changed: false);
-    _carried = had.changed;
-    if (_carried) _before = widget.note!.kept;
-    _sheet = Sheet(had.rich, _typed);
+    final n = widget.note;
+    _carried = n != null && n.rich.changed;
+    if (_carried) _before = n!.kept;
+    if (n != null) saved.value = 'Saved';
+    _sheet
+      ..onChange = _typed
+      ..onWrite = _write;
+    if (n != null && !_sheet.reading.value) _write(widget.tapped);
   }
 
   void _typed() {
-    if (_title.text != _hadTitle || _sheet.changed) touched();
+    if (_title.text.trim() != _hadTitle || _sheet.changed) touched();
+  }
+
+  /// The words stay where they are; the cursor goes to where it was tapped.
+  void _write([Offset? at]) {
+    if (_sheet.reading.value) setState(() => _sheet.reading.value = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !aimAtTitle(_titleKey, _title, _titleFocus, at)) _sheet.aim(at);
+    });
   }
 
   @override
   void dispose() {
     lastSave();
     _title.dispose();
+    _titleFocus.dispose();
     _sheet.dispose();
     super.dispose();
   }
@@ -475,7 +610,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     final title = _title.text.trim(), wrote = _sheet.changed, rich = wrote ? _sheet.rich : null;
     if (_fresh && title.isEmpty && (rich?.text ?? '').isEmpty) return null;
     // Only the look changed: the words stay exactly as JW Library has them.
-    final text = rich != null && rich.text != _hadText.replaceAll('\r\n', '\n').trimRight() ? rich.text : null;
+    final text = rich != null && rich.text != Rich.tidy(_hadText) ? rich.text : null;
     final add = _tags.difference(_hadTags), drop = _hadTags.difference(_tags), moved = !identical(_put, _hadPut);
     if (!_fresh && title == _hadTitle && rich == null && add.isEmpty && drop.isEmpty && _colour == _hadColour && !moved) return null;
     final fresh = _fresh, colour = _colour != _hadColour || (moved && widget.note?.mark != null) ? _colour : null, mark = _mark, put = fresh || moved ? _put : null, newTitle = title == _hadTitle ? null : title;
@@ -509,80 +644,131 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
       ..showSnackBar(SnackBar(content: const Text('Note deleted.'), duration: const Duration(seconds: 8), persist: false, action: SnackBarAction(label: 'Undo', onPressed: () => a.restore('note', id))));
   }
 
+  void _openPlace() {
+    final n = widget.note, at = _put?.place ?? n?.at, block = _put?.block, go = Go.of(context);
+    if (at == null) return;
+    if (at.isBible) return go.verse(at.book!, at.chapter ?? 1, block?[1] ?? n?.verse);
+    at.document == null ? go.publication(at.publication) : go.document(at.publication, at.document!, paragraph: block?[1] ?? n?.paragraph);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), note = widget.note, big = widget.big;
-    final where = _put == null ? (note?.place ?? 'On its own') : putName(_put!);
-    final tools = Tools(sheet: _sheet);
-    final hint = TextStyle(fontFamily: ark.face, fontSize: ark.letters * 1.2, fontWeight: FontWeight.w700, color: look.ink.withValues(alpha: .55));
-    void write() {
-      if (_reading) setState(() => _reading = false);
-      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _sheet.focus.requestFocus() : null);
+    final look = Look.of(context), note = widget.note, big = widget.big, reading = _sheet.reading.value;
+    final size = big ? ark.letters : ark.letters * .9;
+    final words = big ? TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0) : noteWords(ark.face, size, look);
+    final head = big ? words.copyWith(fontSize: size * 1.25, height: 1.25, fontWeight: FontWeight.w700) : noteTitle(ark.face, size, look);
+    final has = (_put == null ? note?.at : _put!.place) != null, where = _put == null ? (note?.where ?? 'On its own') : putName(_put!);
+
+    final placing = TypeAhead(
+      hint: 'A verse or article',
+      autofocus: true,
+      icon: Icons.place_outlined,
+      offers: (t) => placesFor(ark, t),
+      onLeave: () => mounted ? setState(() => _placing = false) : null,
+      onPick: (_, p) => _set(() {
+        _put = p! as Put;
+        _mark = null;
+        _placing = false;
+      }),
+    );
+    final leaves = _placing && note?.mark != null && _mark != null ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
+    final delete = IconButton(tooltip: 'Delete note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), done = IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: widget.onDone);
+    final dots = Dots(chosen: _colour, none: _mark == null, onPick: (c) {
+      _set(() => _colour = c);
+      widget.onColour?.call(c);
+    });
+    final state = SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75));
+    final tags = TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t));
+
+    final sheet = [
+      if (widget.quote.isNotEmpty) Quoted(widget.quote, colour: _colour, size: size, face: ark.face),
+      if (_titled)
+        IgnorePointer(
+          key: _titleKey,
+          ignoring: reading,
+          child: TextField(
+            controller: _title,
+            focusNode: _titleFocus,
+            readOnly: reading,
+            selectAllOnFocus: false,
+            maxLines: null,
+            textInputAction: TextInputAction.next,
+            onSubmitted: (_) => _sheet.focus.requestFocus(),
+            textCapitalization: TextCapitalization.sentences,
+            style: head,
+            decoration: InputDecoration.collapsed(hintText: 'Title', hintStyle: head.copyWith(color: look.ink.withValues(alpha: .55))),
+          ),
+        ),
+      if (big) const SizedBox(height: 6),
+      if (reading) RichView(_sheet.rich, style: words) else SheetField(sheet: _sheet, style: words, hint: 'Your note', autofocus: note == null && widget.tapped == null, minHeight: note == null ? 84 : 0),
+      ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}')),
+      if (_before != null) _changedElsewhere(look),
+    ];
+
+    if (!big) {
+      return Panel(
+        colour: look.paper(_colour),
+        padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          ...sheet,
+          Arrive(
+            unfold: true,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              const SizedBox(height: 10),
+              Divider(height: 1, color: look.ink.withValues(alpha: .14)),
+              const SizedBox(height: 10),
+              _placing ? placing : tags,
+              ?leaves,
+              const SizedBox(height: 6),
+              dots,
+              Row(children: [
+                Expanded(child: state),
+                if (!_titled) IconButton(tooltip: 'Add a title', icon: const Icon(Icons.title_rounded), onPressed: () {
+                  setState(() => _titled = true);
+                  WidgetsBinding.instance.addPostFrameCallback((_) => _titleFocus.requestFocus());
+                }),
+                IconButton(tooltip: 'Move to another place', icon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = !_placing)),
+                delete,
+                done,
+              ]),
+            ]),
+          ),
+        ]),
+      );
     }
 
-    final place = _placing
-              ? TypeAhead(
-                  hint: 'A verse or article',
-                  autofocus: true,
-                  icon: Icons.place_outlined,
-                  offers: (t) => placesFor(ark, t),
-                  onLeave: () => mounted ? setState(() => _placing = false) : null,
-                  onPick: (_, p) => _set(() {
-                    _put = p! as Put;
-                    _mark = null;
-                    _placing = false;
-                  }),
-                )
-              : Tooltip(message: 'Where it belongs', child: Pill(where, icon: Icons.place_outlined, onTap: () => setState(() => _placing = true)));
-    final buttons = Row(mainAxisSize: MainAxisSize.min, children: [
-      ...widget.actions,
-      if (big) ReadOrWrite(reading: _reading, onChanged: (r) => r ? setState(() => _reading = true) : write()),
-      IconButton(tooltip: 'Delete note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
-      IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: widget.onDone),
-    ]);
-    // Side by side when there's room, or the buttons above the place.
-    final head = LayoutBuilder(
-      builder: (context, box) => box.maxWidth >= 460 * MediaQuery.textScalerOf(context).scale(1)
-          ? Row(children: [Expanded(child: Align(alignment: Alignment.centerLeft, child: place)), buttons])
-          : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Align(alignment: Alignment.centerRight, child: FittedBox(fit: BoxFit.scaleDown, child: buttons)), Align(alignment: Alignment.centerLeft, child: place)]),
-    );
-    final body = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      head,
-      if (_placing && note?.mark != null && _mark != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))),
-      const SizedBox(height: 8),
-      if (_reading) ...[
-        ReadView(ark: ark, title: _title.text, tags: _tags, rich: _sheet.rich, onWrite: write, minHeight: 260),
-      ] else ...[
-      TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
-      TextField(
-        controller: _title,
-        maxLines: null,
-        textInputAction: TextInputAction.next,
-        textCapitalization: TextCapitalization.sentences,
-        style: hint.copyWith(color: look.ink),
-        decoration: InputDecoration(border: InputBorder.none, hintText: 'Title', hintStyle: hint, contentPadding: const EdgeInsets.fromLTRB(0, 12, 0, 6)),
-      ),
-      if (!ark.toolsBelow) Padding(padding: const EdgeInsets.only(bottom: 10), child: tools),
-      if (_before != null) _changedElsewhere(look),
-      SheetField(sheet: _sheet, ark: ark, hint: 'Your note', autofocus: note == null, minHeight: big ? 260 : 80),
-      if (ark.toolsBelow) Padding(padding: const EdgeInsets.only(top: 10), child: tools),
-      ],
-      const SizedBox(height: 10),
-      Row(children: [
-        Expanded(child: Dots(chosen: _colour, none: _mark == null, onPick: (c) {
-          _set(() => _colour = c);
-          widget.onColour?.call(c);
-        })),
-        ValueListenableBuilder(valueListenable: saved, builder: (context, s, _) => Text(s, style: TextStyle(fontSize: 13, color: look.ink))),
-      ]),
-    ]);
     // On its own page the whole page has the note's colour already.
-    if (big) return Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: body);
-    return Panel(colour: look.paper(_colour), padding: const EdgeInsets.fromLTRB(14, 12, 14, 12), child: body);
+    final chip = MenuAnchor(
+      builder: (context, menu, _) => Tooltip(message: 'Where it belongs', child: Pill(where, icon: Icons.place_outlined, onTap: () => has ? (menu.isOpen ? menu.close() : menu.open()) : setState(() => _placing = true))),
+      menuChildren: [
+        MenuItemButton(leadingIcon: const Icon(Icons.open_in_browser_rounded), onPressed: _openPlace, child: const Text('Open this place')),
+        MenuItemButton(leadingIcon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = true), child: const Text('Move the note elsewhere')),
+      ],
+    );
+    final buttons = Row(mainAxisSize: MainAxisSize.min, children: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), delete, done]);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Row(children: [Expanded(child: state), buttons]),
+        const SizedBox(height: 4),
+        Align(alignment: Alignment.centerLeft, child: _placing ? placing : chip),
+        ?leaves,
+        const SizedBox(height: 8),
+        tags,
+        const SizedBox(height: 12),
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapUp: (d) => _write(d.globalPosition),
+          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 240), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sheet)),
+        ),
+        const SizedBox(height: 10),
+        dots,
+      ]),
+    );
   }
 
   Widget _changedElsewhere(Look look) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
+        margin: const EdgeInsets.only(top: 10),
         padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
         decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(16)),
         child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
@@ -632,38 +818,58 @@ class ReadOrWrite extends StatelessWidget {
   }
 }
 
-/// The words to read; a tap beside a link goes on writing.
-class ReadView extends StatelessWidget {
-  const ReadView({super.key, required this.ark, required this.title, required this.tags, required this.rich, required this.onWrite, this.head = 1.2, this.minHeight = 0});
-  final Ark ark;
-  final String title;
-  final Set<String> tags;
-  final Rich rich;
-  final VoidCallback onWrite;
-  final double head, minHeight;
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context), words = TextStyle(fontFamily: ark.face, fontSize: ark.letters, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onWrite,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: minHeight),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (tags.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: [for (final t in tags) Pill(t)]),
-          if (title.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(0, 12, 0, 8), child: Text(title, style: words.copyWith(fontSize: ark.letters * head, height: 1.25, fontWeight: FontWeight.w700))),
-          RichView(rich, style: words),
-        ]),
+/// "Talks/Public talks" as it's shown.
+String folderName(String path) => path.replaceAll('/', ' › ');
+
+/// Asks for a folder. An empty answer is no folder; null, nothing was picked.
+Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String title = 'Which folder?'}) => showDialog<String>(
+      context: context,
+      builder: (context) => ListenableBuilder(
+        listenable: ark,
+        builder: (context, _) {
+          final look = Look.of(context), all = ark.folders;
+          Future<void> make([String under = '']) async {
+            final name = await askWords(context, under.isEmpty ? 'New folder' : 'New folder in $under', hint: under.isEmpty ? 'Talks' : 'Public talks', yes: 'Make it');
+            if (name == null) return;
+            final path = Ark.tidyFolder('${under.isEmpty ? '' : '$under/'}${name.replaceAll('/', ' ')}');
+            await ark.addFolder(path);
+            if (context.mounted) Navigator.pop(context, path);
+          }
+
+          Widget row(IconData icon, String name, VoidCallback tap, {bool on = false, double left = 0, Widget? end}) => Padding(
+                padding: EdgeInsets.only(left: left, bottom: 2),
+                child: Material(color: on ? look.some : Colors.transparent, borderRadius: BorderRadius.circular(14), clipBehavior: Clip.antiAlias, child: Line(icon: icon, title: name, end: end, onTap: tap)),
+              );
+          return AlertDialog(
+            title: Text(title),
+            contentPadding: const EdgeInsets.fromLTRB(12, 14, 12, 0),
+            content: SizedBox(
+              width: 400,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  row(Icons.folder_off_outlined, 'No folder', () => Navigator.pop(context, ''), on: now.isEmpty),
+                  for (final f in all)
+                    row(Icons.folder_outlined, f.split('/').last, () => Navigator.pop(context, f), on: f == now, left: f.contains('/') ? 26 : 0, end: f.contains('/') ? null : IconButton(tooltip: 'New folder in $f', icon: const Icon(Icons.create_new_folder_outlined, size: 20), onPressed: () => make(f))),
+                ]),
+              ),
+            ),
+            actions: [TextButton.icon(onPressed: make, icon: const Icon(Icons.add_rounded, size: 20), label: const Text('New folder')), TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
+          );
+        },
       ),
     );
-  }
-}
 
 /// A page of Ark's own, with everything the note form has and more.
 class PageEditor extends StatefulWidget {
-  const PageEditor({super.key, required this.ark, this.page, this.onDone});
+  const PageEditor({super.key, required this.ark, this.page, this.folder = '', this.sticky = false, this.onDone});
   final Ark ark;
   final Leaf? page;
+
+  /// Where a new one goes.
+  final String folder;
+
+  /// A small one: a title, a few points to tick off, and a colour.
+  final bool sticky;
 
   /// Beside a list: what to do when it's deleted. Else it closes itself.
   final VoidCallback? onDone;
@@ -671,55 +877,73 @@ class PageEditor extends StatefulWidget {
   State<PageEditor> createState() => _PageEditorState();
 }
 
+/// Sticky notes open over whatever is on the screen.
+Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folder = ''}) => showDialog<void>(
+      context: context,
+      builder: (context) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(16),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: PageEditor(ark: ark, page: page, folder: folder, sticky: true)),
+      ),
+    );
+
 class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, SavesItself {
   late bool _fresh = widget.page == null;
   late final String _id = widget.page?.id ?? Ark.newId();
   late final _title = TextEditingController(text: widget.page?.title)..addListener(_typed);
-  late final Sheet _sheet = Sheet(widget.page?.rich ?? Rich.plain(''), _typed);
-  late String _hadTitle = widget.page?.title ?? '', _section = widget.page?.section ?? '', _hadSection = _section;
+  final _titleFocus = FocusNode(), _titleKey = GlobalKey();
+  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky)
+    ..onChange = _typed
+    ..onWrite = _write;
+  late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = _section;
   late Set<String> _tags = {...?widget.page?.tags}, _hadTags = _tags;
+  late int _colour = widget.page?.colour ?? (widget.sticky ? 1 : 0), _hadColour = _colour;
   late final Map<String, int> _knowing = widget.ark.records.seen;
-  final _cites = ValueNotifier<List<Cite>>(const []);
-  bool _deleted = false, _sectioning = false;
-  late bool _reading = widget.page != null;
+  bool _deleted = false;
+
+  Ark get ark => widget.ark;
 
   @override
   void initState() {
     super.initState();
-    _look();
+    if (widget.page != null) saved.value = 'Saved';
   }
 
-  void _look() => _cites.value = widget.ark.cites('${_title.text}\n${_sheet.rich.text}').toSet().take(12).toList();
-
   void _typed() {
-    if (_title.text == _hadTitle && !_sheet.changed) return;
-    touched();
-    _look();
+    if (_title.text.trim() != _hadTitle || _sheet.changed) touched();
+  }
+
+  void _write([Offset? at]) {
+    if (_sheet.reading.value) setState(() => _sheet.reading.value = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !aimAtTitle(_titleKey, _title, _titleFocus, at)) _sheet.aim(at);
+    });
   }
 
   @override
   void dispose() {
     lastSave();
     _title.dispose();
+    _titleFocus.dispose();
     _sheet.dispose();
-    _cites.dispose();
     super.dispose();
   }
 
   @override
   Future<void> Function()? job() {
     if (_deleted) return null;
-    final title = _title.text.trim(), rich = _sheet.changed ? _sheet.rich : null, section = _section;
-    if (_fresh && title.isEmpty && (rich?.text ?? '').isEmpty) return null;
+    final title = _title.text.trim(), rich = _sheet.changed ? _sheet.rich : null, section = _section, fresh = _fresh;
+    if (fresh && title.isEmpty && (rich == null || rich.lines.every((l) => l.words.trim().isEmpty))) return null;
     final add = _tags.difference(_hadTags), drop = _hadTags.difference(_tags);
-    if (!_fresh && title == _hadTitle && rich == null && section == _hadSection && add.isEmpty && drop.isEmpty) return null;
-    final newTitle = _fresh || title != _hadTitle ? title : null, newSection = _fresh || section != _hadSection ? section : null;
+    if (!fresh && title == _hadTitle && rich == null && section == _hadSection && _colour == _hadColour && add.isEmpty && drop.isEmpty) return null;
+    final newTitle = fresh || title != _hadTitle ? title : null, newSection = fresh || section != _hadSection ? section : null, colour = (fresh && widget.sticky) || _colour != _hadColour ? _colour : null;
     _fresh = false;
     _hadTitle = title;
     _hadSection = section;
+    _hadColour = _colour;
     _hadTags = {..._tags};
     if (rich != null) _sheet.settled();
-    return () => widget.ark.savePage(_id, title: newTitle, text: rich?.text, rich: rich?.kept, section: newSection, add: add, drop: drop, knowing: _knowing);
+    return () => ark.savePage(_id, title: newTitle, text: rich?.text, rich: rich?.kept, section: newSection, sticky: fresh && widget.sticky ? true : null, colour: colour, add: add, drop: drop, knowing: _knowing);
   }
 
   void _set(VoidCallback f) {
@@ -727,100 +951,125 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     touched();
   }
 
-  void _inSection(String s) => _set(() {
-        _section = s;
-        _sectioning = false;
-      });
+  Future<void> _folder() async {
+    final to = await pickFolder(context, ark, _section);
+    if (to != null && mounted) _set(() => _section = to);
+  }
 
   void _delete() {
     _deleted = true;
-    final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = widget.ark, id = _id;
+    final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = ark, id = _id, what = widget.sticky ? 'Sticky note' : 'Page';
     widget.onDone == null ? Navigator.of(context).pop() : widget.onDone!();
     if (!had) return;
     _last.then((_) => a.delete('page', id));
     messenger
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: const Text('Page deleted.'), duration: const Duration(seconds: 8), persist: false, action: SnackBarAction(label: 'Undo', onPressed: () => a.restore('page', id))));
+      ..showSnackBar(SnackBar(content: Text('$what deleted.'), duration: const Duration(seconds: 8), persist: false, action: SnackBarAction(label: 'Undo', onPressed: () => a.restore('page', id))));
+  }
+
+  Widget _titleField(TextStyle style, bool reading) => IgnorePointer(
+        key: _titleKey,
+        ignoring: reading,
+        child: TextField(
+          controller: _title,
+          focusNode: _titleFocus,
+          readOnly: reading,
+          selectAllOnFocus: false,
+          autofocus: widget.sticky && widget.page == null,
+          maxLines: null,
+          textInputAction: TextInputAction.next,
+          onSubmitted: (_) => _sheet.focus.requestFocus(),
+          textCapitalization: TextCapitalization.sentences,
+          style: style,
+          decoration: InputDecoration.collapsed(hintText: 'Title', hintStyle: style.copyWith(color: Look.of(context).ink.withValues(alpha: .5))),
+        ),
+      );
+
+  Widget _sticky(BuildContext context) {
+    final look = Look.of(context), words = noteWords(ark.face, ark.letters * .95, look);
+    return Panel(
+      colour: Color.alphaBlend(look.paper(_colour), look.card),
+      padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _titleField(noteTitle(ark.face, ark.letters, look), false),
+        const SizedBox(height: 8),
+        Flexible(child: SingleChildScrollView(child: SheetField(sheet: _sheet, style: words, minHeight: 90))),
+        const SizedBox(height: 10),
+        Dots(chosen: _colour, none: true, onPick: (c) => _set(() => _colour = c)),
+        Row(children: [
+          Expanded(child: SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75))),
+          IconButton(tooltip: 'To do', icon: const Icon(Icons.checklist_rounded), onPressed: () {
+            final on = _sheet.control.getSelectionStyle().attributes.containsKey('list');
+            _sheet.control.formatSelection(on ? Attribute.clone(Attribute.unchecked, null) : Attribute.unchecked);
+          }),
+          IconButton(tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
+          IconButton(tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
+          IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: () => Navigator.of(context).pop()),
+        ]),
+      ]),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), ark = widget.ark, size = ark.letters;
+    if (widget.sticky) return _sticky(context);
+    final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
-    final tools = Padding(padding: EdgeInsets.symmetric(horizontal: wide ? 16 : 10), child: Tools(sheet: _sheet, full: true));
-    final title = TextStyle(fontFamily: ark.face, fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700, color: look.ink);
-    void write() {
-      if (_reading) setState(() => _reading = false);
-      WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _sheet.focus.requestFocus() : null);
-    }
-
-    final sections = {for (final p in ark.study.pages) p.section}.where((s) => s.isNotEmpty && s != _section).toList()..sort();
+    final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
+    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow);
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
-        title: ValueListenableBuilder(valueListenable: saved, builder: (context, s, _) => Text(s, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: look.quiet))),
-        actions: [ReadOrWrite(reading: _reading, onChanged: (r) => r ? setState(() => _reading = true) : write()), IconButton(tooltip: 'Delete page', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
+        title: SaveState(saved: saved, ark: ark),
+        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Delete page', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
       ),
       body: SafeArea(
         top: false,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: ark.sheet),
-            child: Column(children: [
-              if (!ark.toolsBelow && !_reading) tools,
-              Expanded(
+        child: Column(children: [
+          if (!ark.toolsBelow) tools,
+          Expanded(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: ark.sheet),
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(wide ? 16 : 10, 10, wide ? 16 : 10, 10),
                   child: Panel(
                     padding: EdgeInsets.zero,
                     child: LayoutBuilder(
-                      builder: (context, box) => GestureDetector(
-                        behavior: HitTestBehavior.translucent,
-                        onTap: write,
-                        child: SingleChildScrollView(
+                      builder: (context, box) => Glide(
+                        builder: (scroll) => SingleChildScrollView(
+                          controller: scroll,
                           padding: EdgeInsets.fromLTRB(side, 18, side, 28),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minHeight: box.maxHeight - 46),
-                            child: _reading ? ReadView(ark: ark, title: _title.text, tags: _tags, rich: _sheet.rich, onWrite: write, head: 1.6) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                              Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                                if (_section.isNotEmpty && !_sectioning)
-                                  Pill(_section, icon: Icons.folder_outlined, onTap: () => setState(() => _sectioning = true), onClose: () => _set(() => _section = ''))
-                                else
-                                  TypeAhead(
-                                    key: const ValueKey('section'),
-                                    hint: 'Section',
-                                    icon: Icons.folder_outlined,
-                                    autofocus: _sectioning,
-                                    offers: (t) => [for (final s in sections.where((s) => s.toLowerCase().contains(t.toLowerCase())).take(5)) (s, null)],
-                                    onLeave: () => mounted && _sectioning ? setState(() => _sectioning = false) : null,
-                                    onPick: (s, _) => _inSection(s),
-                                    onNew: (s) => _inSection(s),
-                                  ),
-                                TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
-                              ]),
-                              TextField(controller: _title, maxLines: null, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, style: title, decoration: InputDecoration(border: InputBorder.none, hintText: 'Title', hintStyle: title.copyWith(color: look.quiet))),
-                              ValueListenableBuilder(
-                                valueListenable: _cites,
-                                builder: (context, all, _) => all.isEmpty
-                                    ? const SizedBox.shrink()
-                                    : Padding(
-                                        padding: const EdgeInsets.only(bottom: 10),
-                                        child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c.name, icon: Icons.menu_book_rounded, onTap: () => Go.maybeOf(context)?.cite(c))]),
-                                      ),
-                              ),
-                              SheetField(sheet: _sheet, ark: ark, hint: 'Write. A verse such as Romans 12:2 becomes a link.', autofocus: widget.page == null, minHeight: 200),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                              Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder),
+                              TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
                             ]),
-                          ),
+                            const SizedBox(height: 16),
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTapUp: (d) => _write(d.globalPosition),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(minHeight: (box.maxHeight - 130).clamp(0, double.infinity)),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                                  _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
+                                  const SizedBox(height: 12),
+                                  if (reading) RichView(_sheet.rich, style: words) else SheetField(sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
+                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}', top: 14)),
+                                ]),
+                              ),
+                            ),
+                          ]),
                         ),
                       ),
                     ),
                   ),
                 ),
               ),
-              if (ark.toolsBelow && !_reading) Padding(padding: const EdgeInsets.only(bottom: 8), child: tools),
-            ]),
+            ),
           ),
-        ),
+          if (ark.toolsBelow) tools,
+        ]),
       ),
     );
   }

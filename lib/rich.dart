@@ -1,6 +1,27 @@
 import 'dart:convert';
 import 'dart:math';
 
+final _odd = RegExp('[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
+final _gone = RegExp('[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
+// Emoji and some scripts are joined with these; after a Latin letter they do nothing.
+final _joins = RegExp('(?<![^\u0000-\u024f])[\u200c\u200d]');
+
+/// The first words, for a list. The signs of a tick list aren't in every font.
+String glance(String t) => t.replaceAll(RegExp('[☐☑] '), '').replaceAll('\n', '  ').trim();
+
+/// [t] without what no font can draw: text from JW Library carries invisible
+/// signs, which otherwise show as little boxes.
+String drawn(String t) => !_odd.hasMatch(t)
+    ? t
+    : t
+        .replaceAll('\r\n', '\n')
+        .replaceAll(RegExp('[\r\u000b\u000c\u0085\u2028\u2029]'), '\n')
+        .replaceAll('\t', '    ')
+        .replaceAll(RegExp('[\u202f]'), '\u00a0')
+        .replaceAll(RegExp('[\u2000-\u200a\u205f]'), ' ')
+        .replaceAll(_gone, '')
+        .replaceAll(_joins, '');
+
 /// The formatting Ark keeps beside a note's plain words.
 ///
 /// The plain words are the note: JW Library has them, syncs them and may
@@ -18,7 +39,7 @@ class Rich {
     var now = <Piece>[];
     for (final o in ops) {
       if (o is! Map || o['insert'] is! String) continue;
-      final a = {...?(o['attributes'] as Map?)?.cast<String, Object?>()}, parts = (o['insert']! as String).split('\n');
+      final a = {...?(o['attributes'] as Map?)?.cast<String, Object?>()}, parts = drawn(o['insert']! as String).split('\n');
       for (final (i, t) in parts.indexed) {
         if (t.isNotEmpty) now.add(Piece(t, {for (final e in a.entries) if (!_block.contains(e.key)) e.key: e.value}));
         if (i < parts.length - 1) {
@@ -45,7 +66,7 @@ class Rich {
   /// Plain words, with "# ", "- " and "[ ] " at the start of a line read as
   /// what they mean when [signs] is on (Ark's first pages were kept so).
   factory Rich.plain(String text, {bool signs = false}) => Rich([
-        for (final l in text.replaceAll('\r\n', '\n').split('\n'))
+        for (final l in drawn(text).split('\n'))
           if (signs) _signed(l) else RichLine(l.isEmpty ? [] : [Piece(l, const {})], const {}),
       ]);
 
@@ -71,7 +92,8 @@ class Rich {
     return (rich: r._carried(text), changed: true);
   }
 
-  static String _tidy(String t) => t.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trimRight();
+  static String _tidy(String t) => drawn(t).trimRight();
+  static String tidy(String t) => _tidy(t);
   static bool _same(String a, String b) => _tidy(a) == _tidy(b);
 
   bool get isPlain => lines.every((l) => l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty));

@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'ark.dart';
 import 'go.dart';
@@ -10,6 +12,7 @@ import 'look.dart';
 import 'parts.dart';
 import 'passages.dart';
 import 'reader/article.dart';
+import 'reader/own.dart';
 import 'reader/shelf.dart';
 import 'study.dart';
 
@@ -20,6 +23,7 @@ class Cover extends StatefulWidget {
   final String publication;
   final double width;
   static final _kept = <String, Uint8List>{};
+  static void forget(String publication) => _kept.remove(publication);
   @override
   State<Cover> createState() => _CoverState();
 }
@@ -57,37 +61,102 @@ class _CoverState extends State<Cover> {
   }
 }
 
-/// This week's meeting parts, found on jw.org and kept.
+/// A week's meeting parts, found on jw.org and kept: this week's first, and
+/// any other by the arrows.
 class ThisWeek extends StatefulWidget {
-  const ThisWeek({super.key, required this.ark});
+  const ThisWeek({super.key, required this.ark, this.main = false});
   final Ark ark;
+
+  /// The head of the Library, not one card among others.
+  final bool main;
   @override
   State<ThisWeek> createState() => _ThisWeekState();
 }
 
 class _ThisWeekState extends State<ThisWeek> {
-  List<({String name, String publication, int document})>? _all;
+  int _by = 0;
+  List<Meeting>? _all;
+  DateTime get _monday {
+    final m = Shelf.mondayOf(DateTime.now());
+    return DateTime(m.year, m.month, m.day + 7 * _by);
+  }
 
   @override
   void initState() {
     super.initState();
-    widget.ark.shelf.week(DateTime.now()).then((w) => mounted ? setState(() => _all = w) : null, onError: (_) => mounted ? setState(() => _all = const []) : null);
+    _get();
+  }
+
+  Future<void> _get() async {
+    final by = _by;
+    final all = await widget.ark.shelf.week(_monday).onError((_, _) => const []);
+    if (mounted && by == _by) setState(() => _all = all);
+  }
+
+  void _go(int by) {
+    setState(() {
+      _by = by;
+      _all = null;
+    });
+    _get();
   }
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), all = _all, now = DateTime.now(), monday = now.subtract(Duration(days: now.weekday - 1)), sunday = monday.add(const Duration(days: 6));
+    final look = Look.of(context), all = _all, monday = _monday, sunday = DateTime(monday.year, monday.month, monday.day + 6), main = widget.main;
+    final name = switch (_by) { 0 => 'This week', 1 => 'Next week', -1 => 'Last week', _ => '${dayMonth(monday)} to ${dayMonth(sunday)}' };
     return Panel(
-      padding: const EdgeInsets.fromLTRB(6, 16, 6, 10),
+      colour: main ? look.some : null,
+      padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [const Heading('This week', flush: true), Text('${dayMonth(monday)} to ${dayMonth(sunday)}', style: TextStyle(fontSize: 13, color: look.quiet))])),
-        if (all == null)
-          Padding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 14), child: Text('Looking on jw.org…', style: TextStyle(fontSize: 14, color: look.quiet)))
-        else if (all.isEmpty)
-          Padding(padding: const EdgeInsets.fromLTRB(14, 6, 14, 14), child: Text('Shows the workbook and Watchtower study when there\'s a connection.', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)))
-        else
-          for (final w in all) Line(icon: w.publication.startsWith('mwb') ? Icons.co_present_rounded : Icons.auto_stories_rounded, title: w.name, end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => Go.of(context).document(w.publication, w.document)),
+        Row(children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Semantics(header: true, child: Text(name, style: TextStyle(fontSize: main ? 20 : 15, fontWeight: FontWeight.w800, color: look.ink))),
+                if (_by.abs() < 2) Text('${dayMonth(monday)} to ${dayMonth(sunday)}', style: TextStyle(fontSize: 13, color: look.quiet)),
+              ]),
+            ),
+          ),
+          if (_by != 0) TextButton(onPressed: () => _go(0), child: const Text('Today')),
+          IconButton(tooltip: 'Show the week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: () => _go(_by - 1)),
+          IconButton(tooltip: 'Show the next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: () => _go(_by + 1)),
+        ]),
+        const SizedBox(height: 4),
+        LayoutBuilder(builder: (context, box) {
+          final beside = box.maxWidth > 540 && MediaQuery.textScalerOf(context).scale(10) <= 14, cover = main ? 74.0 : 54.0;
+          Widget quiet(String t) => ConstrainedBox(constraints: BoxConstraints(minHeight: cover * 1.32 + 20), child: Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(t, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)))));
+          if (all == null) return quiet('Looking on jw.org…');
+          if (all.isEmpty) return quiet(_by == 0 ? 'Shows the workbook and Watchtower study when there\'s a connection.' : 'Nothing for this week here yet.');
+          final cards = [for (final m in all) _meeting(context, look, m, cover)];
+          return beside
+              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final c in cards) Expanded(child: c)])
+              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
+        }),
       ]),
+    );
+  }
+
+  Widget _meeting(BuildContext context, Look look, Meeting m, double cover) {
+    final study = widget.ark.study, notes = study.onDocument(m.document).length, marks = study.inDocuments[m.document]?.length ?? 0;
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Go.of(context).document(m.publication, m.document),
+      child: Padding(
+        padding: const EdgeInsets.all(10),
+        child: Row(children: [
+          Cover(shelf: widget.ark.shelf, publication: m.publication, width: cover),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(m.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent)),
+              Text(m.workbook ? 'Our Christian Life and Ministry' : m.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.25, fontWeight: FontWeight.w700, color: look.ink)),
+              if (notes + marks > 0) Padding(padding: const EdgeInsets.only(top: 3), child: Text(holds(notes, marks), style: TextStyle(fontSize: 13, color: look.quiet))),
+            ]),
+          ),
+        ]),
+      ),
     );
   }
 }
@@ -95,79 +164,238 @@ class _ThisWeekState extends State<ThisWeek> {
 const _short = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 String dayMonth(DateTime d) => '${d.day} ${_short[d.month - 1]}';
 
-/// Publications: this week, magazines, books, and those that hold notes.
-class LibraryPage extends StatelessWidget {
+enum _Order {
+  newest('Newest first'),
+  name('By name'),
+  most('Most notes first');
+
+  const _Order(this.label);
+  final String label;
+}
+
+/// Publications, by what they are: this week's first, then a row for each
+/// kind. A kind on its own, a search or "With my notes" is a grid.
+class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, required this.ark});
   final Ark ark;
+  @override
+  State<LibraryPage> createState() => LibraryPageState();
+}
+
+class LibraryPageState extends State<LibraryPage> {
+  final _words = TextEditingController();
+  var _order = _Order.newest;
+  Sort? _kind;
+  bool _mine = false;
+  Set<String> _now = const {};
+  Ark get ark => widget.ark;
+
+  bool get deeper => _kind != null || _mine || _words.text.isNotEmpty;
+  void clear() => setState(() {
+        _kind = null;
+        _mine = false;
+        _words.clear();
+      });
+
+  @override
+  void initState() {
+    super.initState();
+    ark.shelf.week(DateTime.now()).then((w) => mounted ? setState(() => _now = {for (final m in w) m.publication}) : null, onError: (_) {});
+  }
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  /// Everything that can be read here, and whatever else holds a note.
+  late final List<String> _offered = [for (final p in publications.values) if (p.text) ...issuesOf(p.symbol, DateTime.now())];
+  static const _order1 = [Sort.own, Sort.watchtower, Sort.workbook, Sort.book, Sort.brochure, Sort.daily, Sort.awake, Sort.tract, Sort.yearbook, Sort.programme, Sort.series, Sort.bible, Sort.other];
+
+  static int _year(String key) {
+    final issue = int.parse(key.split('|').last), known = publications[key.split('|').first];
+    return issue > 0 ? issue : (known?.year ?? 0) * 10000;
+  }
+
+  List<String> _sorted(Iterable<String> keys, Map<String, ({String key, int notes, int marks})> held, [_Order? order]) {
+    int many(String k) => (held[k]?.notes ?? 0) * 1000 + (held[k]?.marks ?? 0);
+    int byName(String a, String b) => publicationName(a).toLowerCase().compareTo(publicationName(b).toLowerCase());
+    int byYear(String a, String b) => _year(b) != _year(a) ? _year(b).compareTo(_year(a)) : byName(a, b);
+    return keys.toList()
+      ..sort((a, b) => switch (order ?? _order) {
+            _Order.newest => byYear(a, b),
+            _Order.name => _year(a) > 0 && a.split('|').first == b.split('|').first ? byYear(a, b) : byName(a, b),
+            _Order.most => many(a) != many(b) ? many(b).compareTo(many(a)) : byYear(a, b),
+          });
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: ark,
         builder: (context, _) {
-          final now = DateTime.now(), held = {for (final p in ark.study.publications) p.key: p};
-          String month(String symbol, int back) {
-            final d = DateTime(now.year, now.month - back);
-            return '$symbol|${d.year}${'${d.month}'.padLeft(2, '0')}00';
-          }
-
-          final books = [for (final (s, _) in shelfBooks) '$s|0', 'es${now.year % 100}|0'];
-          final rows = [
-            ('Watchtower, study edition', [for (var b = 0; b < 14; b++) month('w', b)]),
-            ('Life and Ministry Workbook', [for (var b = -1; b < 13; b++) if (DateTime(now.year, now.month - b).month.isOdd) month('mwb', b)]),
-          ];
-          final shown = {...books, for (final r in rows) ...r.$2}, other = [for (final p in ark.study.publications) if (!shown.contains(p.key)) p.key];
+          final look = Look.of(context), held = {for (final p in ark.study.publications) p.key: p}, words = _words.text.trim().toLowerCase();
+          final own = [for (final f in ark.own) f.key], every = {...own, ..._offered, ...held.keys}, kinds = [for (final s in _order1) if (every.any((k) => sortOf(k) == s)) s];
+          final wide = MediaQuery.sizeOf(context).width >= 720;
+          final Widget? back = _kind == null && !_mine ? null : IconButton(tooltip: 'All publications', icon: const Icon(Icons.arrow_back_rounded), onPressed: clear);
           return Scaffold(
-            appBar: AppBar(title: const Text('Library')),
-            body: ListView(padding: const EdgeInsets.only(bottom: 28), children: [
-              Padding(padding: const EdgeInsets.symmetric(horizontal: 18), child: Align(alignment: Alignment.centerLeft, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 720), child: ThisWeek(ark: ark)))),
-              for (final (name, all) in rows) ...[
-                Heading(name),
-                SizedBox(
-                  height: 168 + MediaQuery.textScalerOf(context).scale(40),
-                  child: ListView.builder(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: all.length, itemBuilder: (context, i) => SizedBox(width: 128, child: _Book(ark: ark, publication: all[i], name: _issue(all[i]), held: held[all[i]]))),
+            appBar: AppBar(leading: back, title: Text(_mine ? 'With my notes' : _kind?.label ?? 'Library'), actions: [
+              addFileButton(context, ark),
+              if (deeper)
+                PopupMenuButton<_Order>(
+                  tooltip: 'Sort',
+                  icon: const Icon(Icons.sort_rounded),
+                  initialValue: _order,
+                  onSelected: (o) => setState(() => _order = o),
+                  itemBuilder: (_) => [for (final o in _Order.values) PopupMenuItem(value: o, child: Text(o.label))],
                 ),
-              ],
-              const Heading('Books and brochures'),
-              _grid(context, books, held),
-              if (other.isNotEmpty) const Heading('Also in your notes'),
-              if (other.isNotEmpty) _grid(context, other, held),
+              const SizedBox(width: 10),
+            ]),
+            body: CustomScrollView(key: PageStorageKey('$_kind $_mine'), slivers: [
+              SliverList.list(children: [
+                Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Find a publication', controller: _words, onChanged: (_) => setState(() {}))),
+                if (!deeper) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 12), child: ThisWeek(ark: ark, main: true)),
+                _pills(kinds, held.isNotEmpty),
+              ]),
+              if (!deeper) ...[
+                if (held.isNotEmpty) ..._row(context, look, 'With my notes', _sorted(held.keys, held, _Order.most), held, () => setState(() => _mine = true)),
+                if (own.isNotEmpty) ..._row(context, look, Sort.own.label, _sorted(own, held, _Order.name), held, () => setState(() => _kind = Sort.own)),
+                for (final s in kinds)
+                  if (_offered.any((k) => sortOf(k) == s)) ..._row(context, look, s.label, _sorted(_offered.where((k) => sortOf(k) == s), held, _Order.newest), held, () => setState(() => _kind = s)),
+              ] else
+                ..._found(context, look, [
+                  for (final k in _mine ? held.keys : every)
+                    if ((_kind == null || sortOf(k) == _kind) && words.split(RegExp(r'\s+')).every('${publicationName(k)} ${k.split('|').first}'.toLowerCase().contains)) k,
+                ], held, kinds),
+              SliverToBoxAdapter(child: SizedBox(height: wide ? 32 : 24)),
             ]),
           );
         },
       );
 
-  static String _issue(String key) => publicationName(key).split(', ').last;
+  Widget _pills(List<Sort> kinds, bool mine) {
+    final all = [
+      if (mine) Pill('With my notes', icon: Icons.sticky_note_2_outlined, on: _mine, onTap: () => setState(() => _mine = !_mine)),
+      for (final s in kinds) Pill(s.label, on: _kind == s, onTap: () => setState(() => _kind = _kind == s ? null : s)),
+    ];
+    return ScrollConfiguration(
+      behavior: const Dragged(),
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Row(children: [for (final p in all) Padding(padding: const EdgeInsets.only(right: 6), child: p)])),
+    );
+  }
 
-  Widget _grid(BuildContext context, List<String> keys, Map<String, ({String key, int notes, int marks})> held) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisExtent: 176 + MediaQuery.textScalerOf(context).scale(56)),
-          itemCount: keys.length,
-          itemBuilder: (context, i) => _Book(ark: ark, publication: keys[i], name: shelfBooks.where((b) => '${b.$1}|0' == keys[i]).firstOrNull?.$2 ?? publicationName(keys[i]), held: held[keys[i]]),
+  List<Widget> _row(BuildContext context, Look look, String name, List<String> keys, Map<String, ({String key, int notes, int marks})> held, VoidCallback all) {
+    final issues = keys.isNotEmpty && keys.every((k) => k.split('|').first == keys.first.split('|').first);
+    return [
+      SliverToBoxAdapter(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 10, 0),
+          child: Row(children: [
+            Expanded(child: Semantics(header: true, child: Text(name, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: look.ink)))),
+            if (keys.length > 3) TextButton(onPressed: all, child: Text('See all ${keys.length}')),
+          ]),
         ),
-      );
+      ),
+      SliverToBoxAdapter(
+        child: SizedBox(
+          height: _tall(context),
+          child: ScrollConfiguration(
+            behavior: const Dragged(),
+            child: ListView.builder(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: keys.length.clamp(0, 24), itemBuilder: (context, i) => SizedBox(width: 128, child: _Book(ark: ark, publication: keys[i], name: issues ? _issue(keys[i]) : _named(keys[i]), held: held[keys[i]], now: _now.contains(keys[i])))),
+          ),
+        ),
+      ),
+    ];
+  }
+
+  static double _tall(BuildContext context) => 172 + MediaQuery.textScalerOf(context).scale(58);
+  static String _issue(String key) => key.endsWith('|0') ? publicationName(key) : publicationName(key).split(', ').last;
+
+  /// In a grid, under a heading for each kind when there's more than one.
+  List<Widget> _found(BuildContext context, Look look, List<String> keys, Map<String, ({String key, int notes, int marks})> held, List<Sort> kinds) {
+    if (keys.isEmpty) return [SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.all(30), child: Text('Nothing matches.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))))];
+    final flat = _kind != null || _order == _Order.most;
+    return [
+      for (final s in flat ? [null] : kinds)
+        if (_sorted(keys.where((k) => s == null || sortOf(k) == s), held) case final some when some.isNotEmpty) ...[
+          if (s != null) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(20, 16, 20, 2), child: Semantics(header: true, child: Text(s.label, style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: look.ink))))),
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            sliver: SliverGrid.builder(
+              gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisExtent: _tall(context)),
+              itemCount: some.length,
+              itemBuilder: (context, i) => _Book(ark: ark, publication: some[i], name: s != null || _kind != null ? _named(some[i]) : publicationName(some[i]), held: held[some[i]], now: _now.contains(some[i])),
+            ),
+          ),
+        ],
+    ];
+  }
+
+  /// "January 2026" is enough among Watchtowers.
+  static String _named(String key) => const {'w', 'mwb', 'g'}.contains(key.split('|').first) ? _issue(key) : key.startsWith('wp|') && !key.endsWith('|0') ? '${_issue(key)}, public' : publicationName(key);
+}
+
+Widget addFileButton(BuildContext context, Ark ark) => MediaQuery.sizeOf(context).width >= 720
+    ? TextButton.icon(onPressed: () => addFile(context, ark), icon: const Icon(Icons.upload_file_rounded, size: 20), label: const Text('Add a file'))
+    : IconButton(tooltip: 'Add a file', icon: const Icon(Icons.upload_file_rounded), onPressed: () => addFile(context, ark));
+
+/// Adds a file of one's own, and opens it.
+Future<void> addFile(BuildContext context, Ark ark) async {
+  if (!await ask(context, 'Add a file of your own', 'For what jw.org doesn\'t offer. Ark opens EPUB, Word (.docx), text and .html files.\n\nThe file is encrypted and stays on this device: it\'s never sent anywhere, and never cleared to make room. Add it on each device you want to read it on. Your highlights and notes go to your other devices as always.', yes: 'Choose a file')) return;
+  String? key, wrong;
+  try {
+    final got = await ark.native.pickBook();
+    if (got == null) return;
+    key = await ark.addOwn(got.$1, got.$2);
+    Cover.forget(key);
+  } on ShelfError catch (e) {
+    wrong = e.message;
+  } on PlatformException catch (e) {
+    wrong = e.message;
+  } catch (_) {
+    wrong = 'That file couldn\'t be added.';
+  }
+  if (!context.mounted) return;
+  key == null ? say(context, wrong ?? 'That file couldn\'t be added.') : Go.of(context).publication(key);
+}
+
+Future<void> dropFile(BuildContext context, Ark ark, OwnFile f) async {
+  if (!await ask(context, 'Remove "${f.name}" from this device?', 'The file goes; your highlights and notes stay, and show again if you add it again.', yes: 'Remove')) return;
+  Cover.forget(f.key);
+  await ark.dropOwn(f);
+}
+
+/// Rows that can also be dragged with a mouse.
+class Dragged extends MaterialScrollBehavior {
+  const Dragged();
+  @override
+  Set<PointerDeviceKind> get dragDevices => PointerDeviceKind.values.toSet();
 }
 
 class _Book extends StatelessWidget {
-  const _Book({required this.ark, required this.publication, required this.name, this.held});
+  const _Book({required this.ark, required this.publication, required this.name, this.held, this.now = false});
   final Ark ark;
   final String publication, name;
   final ({String key, int notes, int marks})? held;
+
+  /// Studied this week.
+  final bool now;
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context);
+    final look = Look.of(context), small = TextStyle(fontSize: 12, height: 1.4, color: look.quiet);
     return InkWell(
       borderRadius: look.tileShape,
       onTap: () => Go.of(context).publication(publication),
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Cover(shelf: ark.shelf, publication: publication, width: 108),
+          Container(
+            foregroundDecoration: now ? BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: look.accent, width: 3.5)) : null,
+            child: Cover(shelf: ark.shelf, publication: publication, width: 108),
+          ),
           const SizedBox(height: 7),
           Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, height: 1.25, fontWeight: FontWeight.w700, color: look.ink)),
-          if (held != null) Flexible(child: Text(holds(held!.notes, held!.marks), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12, height: 1.4, color: look.quiet))),
+          if (now) Flexible(child: Text('This week', maxLines: 1, style: small.copyWith(fontWeight: FontWeight.w800, color: look.accent))) else if (held != null) Flexible(child: Text(holds(held!.notes, held!.marks), maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
         ]),
       ),
     );
@@ -224,7 +452,7 @@ class _VolumePageState extends State<VolumePage> {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(v?.name ?? name, style: TextStyle(fontFamily: serif, fontSize: 24, height: 1.25, fontWeight: FontWeight.w700, color: look.ink)),
                       const SizedBox(height: 6),
-                      Text(_wrong ?? (v == null ? 'Opening…' : 'Opens page by page, and stays here once read.'), style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
+                      Text(_wrong ?? (v == null ? 'Opening…' : v.own ? 'Your own file. It stays on this device.' : 'Opens page by page, and stays here once read.'), style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
                     ]),
                   ),
                 ]),
@@ -264,6 +492,10 @@ class _ArticlePageState extends State<ArticlePage> {
   Volume? _volume;
   Article? _article;
   String? _wrong;
+  late String _publication = widget.publication;
+  late int _document = widget.document;
+  Meeting? _meeting;
+  bool _busy = true;
 
   @override
   void initState() {
@@ -271,20 +503,67 @@ class _ArticlePageState extends State<ArticlePage> {
     _get();
   }
 
+  /// Another part of it, or another week. What's here stays until it's come.
+  void _to(String publication, int document) {
+    if (publication == _publication && document == _document) return;
+    _publication = publication;
+    _document = document;
+    _get();
+  }
+
   Future<void> _get() async {
-    setState(() => _wrong = null);
+    final want = _document;
+    setState(() {
+      _wrong = null;
+      _busy = true;
+    });
     try {
-      final shelf = widget.ark.shelf, v = await shelf.open(widget.publication), a = await shelf.article(v, widget.document);
-      if (!mounted) return;
+      final shelf = widget.ark.shelf, v = await shelf.open(_publication), a = await shelf.article(v, want);
+      final weeks = await shelf.weeks(v).onError((_, _) => const []);
+      if (!mounted || want != _document) return;
       setState(() {
         _volume = v;
         _article = a;
+        _meeting = weeks.where((m) => m.document == want).firstOrNull;
+        _busy = false;
       });
       widget.ark.reads(_at, _title);
       unawaited(shelf.tidy());
     } catch (e) {
-      if (mounted) setState(() => _wrong = e is ShelfError ? e.message : 'This couldn\'t be opened.');
+      if (!mounted || want != _document) return;
+      setState(() {
+        _wrong = e is ShelfError ? e.message : 'This couldn\'t be opened.';
+        _busy = false;
+        if (_volume?.key != _publication) _volume = null;
+        _article = _meeting = null;
+      });
     }
+  }
+
+  /// The week before or after, over one without a study such as the Memorial's;
+  /// in anything else the part before or after.
+  Future<void> _step(int way) async {
+    final m = _meeting, v = _volume;
+    if (_busy) return;
+    if (m == null) {
+      final all = v?.contents ?? const [], i = all.indexWhere((c) => c.document == _document) + way;
+      if (i >= 0 && i < all.length) _to(_publication, all[i].document);
+      return;
+    }
+    setState(() => _busy = true);
+    Meeting? to;
+    for (var n = 1; n <= 3 && to == null; n++) {
+      to = await widget.ark.shelf.meeting(m.publication.split('|').first, DateTime(m.monday.year, m.monday.month, m.monday.day + 7 * n * way)).onError((_, _) => null);
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    to == null ? say(context, way > 0 ? 'The next week isn\'t out yet, or there\'s no connection.' : 'The week before isn\'t there, or there\'s no connection.') : _to(to.publication, to.document);
+  }
+
+  bool _can(int way) {
+    if (_meeting != null) return true;
+    final all = _volume?.contents ?? const [], i = all.indexWhere((c) => c.document == _document);
+    return i >= 0 && i + way >= 0 && i + way < all.length;
   }
 
   /// JW Library's own name for this place where it's known, so notes join.
@@ -292,35 +571,47 @@ class _ArticlePageState extends State<ArticlePage> {
     final study = widget.ark.study;
     for (final k in [for (final n in study.notes) ?n.at?.key, ...study.elsewhere.keys, ...study.titles.keys]) {
       final p = Place.parse(k);
-      if (p.document == widget.document) return p;
+      if (p.document == _document) return p;
     }
-    final [symbol, issue] = widget.publication.split('|');
-    return Place(symbol: symbol, issue: int.parse(issue), language: 0, document: widget.document);
+    final [symbol, issue] = _publication.split('|');
+    return Place(symbol: symbol, issue: int.parse(issue), language: 0, document: _document);
   }
 
-  String get _title => _volume?.contents.where((c) => c.document == widget.document).firstOrNull?.title ?? _article?.title ?? widget.ark.study.titles[_at.key] ?? publicationName(widget.publication);
+  String get _title => _volume?.contents.where((c) => c.document == _document).firstOrNull?.title ?? _article?.title ?? widget.ark.study.titles[_at.key] ?? publicationName(_publication);
+
+  static String _week(DateTime monday) {
+    final now = Shelf.mondayOf(DateTime.now()), sunday = DateTime(monday.year, monday.month, monday.day + 6);
+    return '${monday == now ? 'This week, ' : ''}${dayMonth(monday)} to ${dayMonth(sunday)}';
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: widget.ark,
         builder: (context, _) {
           final ark = widget.ark, study = ark.study, a = _article, at = _at, title = _title;
-          final notes = study.onDocument(widget.document), marks = study.inDocuments[widget.document] ?? const <Mark>[];
+          final notes = study.onDocument(_document), marks = study.inDocuments[_document] ?? const <Mark>[];
           final pids = {for (final b in a?.blocks ?? const <Block>[]) ?b.pid};
           Put put(int? pid) => Put(at, block: pid == null ? null : [1, pid], title: title);
           var hidden = 0;
           final v = _volume;
           return Scaffold(
-            appBar: AppBar(title: Text(title), actions: [
-              IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(widget.document)),
+            appBar: AppBar(titleSpacing: 0, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+              if (_meeting != null) Text(_week(_meeting!.monday), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).quiet)),
+            ]), bottom: _busy && a != null ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null, actions: [
+              if (_can(-1) || _can(1)) ...[
+                IconButton(tooltip: _meeting == null ? 'Part before' : 'Week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _can(-1) ? () => _step(-1) : null),
+                IconButton(tooltip: _meeting == null ? 'Next part' : 'Next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: _can(1) ? () => _step(1) : null),
+              ],
+              if (!ark.isOwn(_publication)) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),
               const SizedBox(width: 10),
             ]),
             body: a == null && _wrong == null
                 ? const Empty('Opening…')
                 : Passages(
-                    key: ValueKey(a == null),
+                    key: ValueKey((a == null, _document)),
                     ark: ark,
-                    target: widget.paragraph,
+                    target: _document == widget.document ? widget.paragraph : null,
                     asides: a?.asides ?? const {},
                     onPage: (p) => Go.of(context).page(p),
                     top: [
@@ -331,7 +622,7 @@ class _ArticlePageState extends State<ArticlePage> {
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(_wrong!, style: const TextStyle(fontSize: 15, height: 1.45)),
                               const SizedBox(height: 12),
-                              Wrap(spacing: 8, runSpacing: 8, children: [FilledButton(onPressed: () => ark.native.document(widget.document), child: const Text('Open in JW Library')), OutlinedButton(onPressed: _get, child: const Text('Try again'))]),
+                              Wrap(spacing: 8, runSpacing: 8, children: [if (!ark.isOwn(_publication)) FilledButton(onPressed: () => ark.native.document(_document), child: const Text('Open in JW Library')), OutlinedButton(onPressed: _get, child: const Text('Try again'))]),
                             ]),
                           ),
                         ),
@@ -356,6 +647,7 @@ class _ArticlePageState extends State<ArticlePage> {
                             name: b.number == null ? 'This part' : 'Paragraph ${b.number}',
                             put: b.pid == null ? null : put(b.pid),
                             marks: marks.where((m) => m.verse == b.pid).toList(),
+                            onOpen: b.pid == null || ark.isOwn(_publication) ? null : () => ark.native.document(_document),
                             notes: b.pid == null ? const [] : notes.where((n) => n.paragraph == b.pid).toList(),
                             picture: b.picture == null || v == null ? null : _Picture(shelf: ark.shelf, volume: v, src: b.picture!, about: b.about),
                           ),

@@ -6,6 +6,7 @@ import 'package:ark/ark.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/main.dart';
 import 'package:ark/native.dart';
+import 'package:ark/sound.dart';
 import 'package:ark/study.dart';
 import 'package:ark/vault/vault.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +27,11 @@ class TestKeys extends KeyPlace {
 class TestNative extends Native {
   TestNative();
   Uint8List? shared, picked, saved;
+  (String, Uint8List)? sound, book;
+  @override
+  Future<(String, Uint8List)?> pickSound() async => sound;
+  @override
+  Future<(String, Uint8List)?> pickBook() async => book;
   final opened = <String>[];
   void Function()? ready;
   @override
@@ -49,6 +55,41 @@ class TestNative extends Native {
   Future<bool> verse(int book, int chapter, int verse) async => (opened..add('$book $chapter $verse')).isNotEmpty;
   @override
   Future<bool> document(int id) async => (opened..add('$id')).isNotEmpty;
+}
+
+/// A microphone that writes a few bytes, and a speaker that says nothing.
+class TestSound extends Sound {
+  String? _path;
+  bool may = true;
+  final did = <String>[];
+  @override
+  Future<bool> allowed() async => may;
+  @override
+  Future<void> start(String path) async => _path = path;
+  @override
+  Future<void> pause() async => did.add('pause');
+  @override
+  Future<void> resume() async => did.add('resume');
+  @override
+  Future<void> stop() async => File(_path!).writeAsBytesSync([1, 2, 3, 4]);
+  @override
+  Future<double> level() async => .5;
+  @override
+  Future<void> play(Uint8List bytes, String type, {required void Function(Duration) at, required void Function(Duration) length, required void Function() done}) async {
+    did.add('play ${bytes.length} $type');
+    length(const Duration(seconds: 90));
+  }
+
+  @override
+  Future<void> hold() async => did.add('hold');
+  @override
+  Future<void> on() async => did.add('on');
+  @override
+  Future<void> seek(Duration to) async => did.add('seek ${to.inSeconds}');
+  @override
+  Future<void> speed(double by) async {}
+  @override
+  Future<void> quiet() async {}
 }
 
 /// The made-up notes, as the vault would hold them.
@@ -93,7 +134,7 @@ Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = 
   await t.runAsync(() async {
     final dir = Directory.systemTemp.createTempSync('ark');
     if (bible) madeUpBible(dir.path);
-    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative(), shelf: madeUpShelf(dir.path));
+    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative(), sound: TestSound(), shelf: madeUpShelf(dir.path));
     addTearDown(() async {
       // A save still waiting for the test's own clock never ends; don't wait.
       await ark.close().timeout(const Duration(seconds: 1), onTimeout: () {});

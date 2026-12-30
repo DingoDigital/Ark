@@ -190,6 +190,6 @@ update InputField set Value = 'Another answer';''')));
     }
     expect(publicationName('w|20260100'), 'The Watchtower, January 2026');
     expect(publicationName('mwb26|20260300'), 'Life and Ministry Workbook, March 2026');
-    expect(publicationName('zz|0'), 'zz');
+    expect(publicationName('zz|0'), 'Publication "zz"');
   });
 }

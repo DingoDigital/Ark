@@ -33,7 +33,7 @@ part tells "later" from "at the same time" without trusting clocks.
 - Deleted here, edited there without knowing: a question. Merely still
   having the old one is no disagreement: deleted stays deleted.
 - Bookmarks and what else can't be merged: only the main device's count
-  (`Rule.primary`); others' are kept as suggestions, not shown yet.
+  (`Rule.primary`), unless he picks another on the Questions page.
 
 ## Backups as a source (`intake.dart`)
 Each JW Library is a writer of its own. Its new backup is compared with its
@@ -65,5 +65,6 @@ to have seen all of it. When unsure: no. The worst that does is ask.
 - Backups themselves aren't synced, only what's in them. A file to restore is
   made on the Ark device that took in that JW Library's backup.
 - One JW Library should go through one Ark device.
+- Audio and own files never go to the mailbox. A recording's title does.
 - Adding a device means typing the key. A QR code is next.
 - A key can't be changed yet. If it leaked: start over with a new one.

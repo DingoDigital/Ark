@@ -30,6 +30,8 @@ This page wins where they differ.
 - A real backup to study goes in the session's scratchpad, never the repo.
 - Every file handed to JW Library is checked after it's written
   (`docs/FORMAT.md`), and the round-trip test must pass.
+- His own files (`lib/reader/own.dart`) never leave the device: no mailbox, no
+  file name either. Their highlights and notes sync.
 
 ## Never
 - Commit a key, a password or a signing file (`tool/test-key.bin` is a public test

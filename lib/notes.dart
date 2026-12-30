@@ -4,14 +4,17 @@ import 'ark.dart';
 import 'go.dart' as go;
 import 'look.dart';
 import 'parts.dart';
+import 'questions.dart' show Bin;
 import 'reading.dart';
+import 'rich.dart';
 import 'study.dart';
 import 'writing.dart';
 
 enum Kind { all, pages, notes, bible }
 
-/// Pages and JW Library's notes in one list, newest first; on a wide window
-/// what's chosen opens beside it.
+/// Pages, sticky notes and JW Library's notes, newest first. Pages live in
+/// folders. On a wide window what's chosen opens beside the list, and on a
+/// wider one the folders stand at the side too.
 class NotesPage extends StatefulWidget {
   const NotesPage({super.key, required this.ark});
   final Ark ark;
@@ -23,7 +26,11 @@ class NotesPageState extends State<NotesPage> {
   final _words = TextEditingController(), _focus = FocusNode();
   var _kind = Kind.all;
   int? _colour;
-  String? _tag;
+  var _tags = <String>{};
+
+  /// The folder that's open, and whether the deleted ones are.
+  String? _folder;
+  bool _bin = false;
   ({String kind, String id, Note? note, Leaf? page})? _open;
 
   Ark get ark => widget.ark;
@@ -35,78 +42,242 @@ class NotesPageState extends State<NotesPage> {
     super.dispose();
   }
 
-  bool get searching => _words.text.isNotEmpty;
+  /// Whether a step back has something to undo here.
+  bool get deeper => _words.text.isNotEmpty || _folder != null || _bin;
 
   void search() => WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
-  void clear() => setState(_words.clear);
+  void clear() => setState(() {
+        final f = _folder;
+        if (_words.text.isNotEmpty) {
+          _words.clear();
+        } else if (_bin) {
+          _bin = false;
+        } else {
+          _folder = f != null && f.contains('/') ? f.split('/').first : null;
+        }
+      });
+
+  void _show(Kind k, {String? folder, bool bin = false}) => setState(() {
+        _kind = k;
+        _folder = folder;
+        _bin = bin;
+        if (k == Kind.pages) _colour = null;
+      });
 
   void open({Note? note, Leaf? page, bool isNote = true}) {
-    final wide = _wide;
+    if (page?.sticky ?? false) return go.Go.of(context).sticky(page);
     final it = (kind: isNote ? 'note' : 'page', id: note?.id ?? page?.id ?? Ark.newId(), note: note, page: page);
-    if (wide) return setState(() => _open = it);
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => isNote ? NotePage(ark: ark, id: it.id, note: note) : PageEditor(ark: ark, page: page)));
+    if (_wide) return setState(() => _open = it);
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => isNote ? NotePage(ark: ark, id: it.id, note: note) : PageEditor(ark: ark, page: page, folder: _folder ?? '')));
   }
 
-  bool _wide = false;
+  bool _wide = false, _side = false;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         _wide = box.maxWidth >= 820;
+        _side = box.maxWidth >= 1060;
         return ListenableBuilder(
           listenable: ark,
           builder: (context, _) {
             final o = _open;
+            if (_folder != null && !ark.folders.contains(_folder)) _folder = null;
             if (!_wide) return _list(context);
             return Row(children: [
-              SizedBox(width: (box.maxWidth * .34).clamp(330, 440), child: _list(context)),
+              if (_side) SizedBox(width: 226, child: _sidebar(context)),
+              SizedBox(width: (box.maxWidth * (_side ? .3 : .38)).clamp(320, 420), child: _list(context)),
               Expanded(
                 child: o == null
                     ? const Scaffold(body: Empty('Pick a note or page, or start a new one.', icon: Icons.edit_note_rounded))
                     : o.kind == 'note'
                         ? NotePage(key: ValueKey(o.id), ark: ark, id: o.id, note: o.note, onDone: () => setState(() => _open = null))
-                        : PageEditor(key: ValueKey(o.id), ark: ark, page: o.page, onDone: () => setState(() => _open = null)),
+                        : PageEditor(key: ValueKey(o.id), ark: ark, page: o.page, folder: _folder ?? '', onDone: () => setState(() => _open = null)),
               ),
             ]);
           },
         );
       });
 
+  int _in(String folder) => ark.study.pages.where((p) => p.section == folder || p.section.startsWith('$folder/')).length;
+
+  Future<void> _newFolder([String under = '']) async {
+    final name = await askWords(context, under.isEmpty ? 'New folder' : 'New folder in $under', hint: under.isEmpty ? 'Talks' : 'Public talks', yes: 'Make it');
+    if (name == null) return;
+    final path = Ark.tidyFolder('${under.isEmpty ? '' : '$under/'}${name.replaceAll('/', ' ')}');
+    await ark.addFolder(path);
+    if (mounted) _show(_kind == Kind.pages ? Kind.pages : Kind.all, folder: path);
+  }
+
+  Future<void> _rename(String f) async {
+    final up = f.contains('/') ? '${f.split('/').first}/' : '', name = await askWords(context, 'Rename folder', had: f.split('/').last, yes: 'Rename');
+    if (name == null) return;
+    final to = Ark.tidyFolder('$up${name.replaceAll('/', ' ')}');
+    if (to == f) return;
+    await ark.renameFolder(f, to);
+    if (mounted) setState(() => _folder = to);
+  }
+
+  Future<void> _drop(String f) async {
+    final up = f.contains('/') ? f.split('/').first : null, n = _in(f);
+    if (n > 0 && !await ask(context, 'Delete the folder "${f.split('/').last}"?', '${n == 1 ? 'The page in it stays and goes' : 'The $n pages in it stay and go'} ${up == null ? 'to All' : 'to $up'}.', yes: 'Delete folder')) return;
+    await ark.dropFolder(f);
+    if (mounted) setState(() => _folder = up);
+  }
+
+  Widget _sidebar(BuildContext context) {
+    final look = Look.of(context), study = ark.study;
+    Widget row(IconData icon, String name, int? n, bool on, VoidCallback tap, {double left = 0}) => Padding(
+          padding: EdgeInsets.only(left: left, bottom: 2),
+          child: Semantics(
+            selected: on,
+            child: Material(
+              color: on ? look.some : Colors.transparent,
+              borderRadius: BorderRadius.circular(12),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: tap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+                  child: Row(children: [
+                    Icon(icon, size: 19, color: look.accent),
+                    const SizedBox(width: 10),
+                    Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: look.ink))),
+                    if (n != null && n > 0) Text('$n', style: TextStyle(fontSize: 13, color: look.quiet)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+        );
+    final plain = _folder == null && !_bin, folders = ark.folders;
+    return Scaffold(
+      body: SafeArea(
+        right: false,
+        child: ListView(padding: const EdgeInsets.fromLTRB(10, 14, 4, 20), children: [
+          row(Icons.all_inbox_rounded, 'All', study.notes.length + study.pages.length, plain && _kind == Kind.all, () => _show(Kind.all)),
+          row(Icons.sticky_note_2_outlined, 'JW notes', study.notes.length, plain && _kind == Kind.notes, () => _show(Kind.notes)),
+          row(Icons.description_outlined, 'Pages', study.pages.length, plain && _kind == Kind.pages, () => _show(Kind.pages)),
+          if (ark.bible != null) row(Icons.menu_book_rounded, 'Bible', null, plain && _kind == Kind.bible, () => _show(Kind.bible)),
+          Padding(padding: const EdgeInsets.fromLTRB(10, 18, 0, 4), child: Row(children: [Expanded(child: Text('Folders', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet))), IconButton(tooltip: 'New folder', visualDensity: VisualDensity.compact, icon: const Icon(Icons.create_new_folder_outlined, size: 20), onPressed: _newFolder)])),
+          for (final f in folders) row(f == _folder ? Icons.folder_open_rounded : Icons.folder_outlined, f.split('/').last, _in(f), f == _folder, () => _show(Kind.pages, folder: f), left: f.contains('/') ? 18 : 0),
+          if (folders.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('Keep pages together, such as Talks.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet))),
+          const SizedBox(height: 16),
+          row(Icons.delete_outline_rounded, 'Recently deleted', ark.bin.length, _bin, () => _show(Kind.all, bin: true)),
+        ]),
+      ),
+    );
+  }
+
+  /// A folder as a box you can open, with what's in it.
+  Widget _box(Look look, String f, double width) => SizedBox(
+        width: width,
+        child: Panel(
+          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          onTap: () => _show(Kind.pages, folder: f),
+          child: Row(children: [
+            Icon(Icons.folder_rounded, size: 24, color: look.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink)),
+                Text(_in(f) == 1 ? '1 page' : '${_in(f)} pages', style: TextStyle(fontSize: 13, color: look.quiet)),
+              ]),
+            ),
+          ]),
+        ),
+      );
+
+  Widget _boxes(Look look, List<String> all) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: LayoutBuilder(builder: (context, box) {
+          final each = MediaQuery.textScalerOf(context).scale(10) > 14 || box.maxWidth < 300 ? 1 : (box.maxWidth / 190).floor().clamp(2, 4), w = (box.maxWidth - 8 * (each - 1)) / each;
+          return Wrap(spacing: 8, runSpacing: 8, children: [for (final f in all) _box(look, f, w - .01)]);
+        }),
+      );
+
+  Future<void> _allTags() async {
+    final got = await showDialog<Set<String>>(context: context, builder: (_) => _AllTags(all: ark.study.tags, had: _tags));
+    if (got != null && mounted) setState(() => _tags = got);
+  }
+
   Widget _list(BuildContext context) {
-    final look = Look.of(context), study = ark.study, words = _words.text;
+    final look = Look.of(context), study = ark.study, words = _words.text, folder = _folder;
+    if (_bin) {
+      return Scaffold(
+        appBar: AppBar(automaticallyImplyLeading: false, leading: _side ? null : IconButton(tooltip: 'Back to notes', icon: const Icon(Icons.arrow_back_rounded), onPressed: clear), title: const Text('Recently deleted')),
+        body: Bin(ark: ark),
+      );
+    }
     final want = words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     final pages = [
       if ((_kind == Kind.all || _kind == Kind.pages) && _colour == null)
         for (final p in study.pages)
-          if ((_tag == null || p.tags.contains(_tag)) && want.every('${p.title} ${p.plain} ${p.section} ${p.tags.join(' ')}'.toLowerCase().contains)) p,
+          if (_tags.every(p.tags.contains) && (folder == null || p.section == folder || (words.isNotEmpty && p.section.startsWith('$folder/'))) && want.every('${p.title} ${p.plain} ${p.section} ${p.tags.join(' ')}'.toLowerCase().contains)) p,
     ];
-    final notes = _kind == Kind.all || _kind == Kind.notes ? study.find(words, colour: _colour, tag: _tag) : const <Note>[];
+    final notes = folder == null && (_kind == Kind.all || _kind == Kind.notes) ? study.find(words, colour: _colour).where((n) => _tags.every(n.tags.contains)).toList() : const <Note>[];
     final verses = _kind == Kind.bible && ark.bible != null ? ark.bible!.find(words) : const <({int book, int chapter, int verse, String text})>[];
     final all = <(DateTime, Object)>[for (final p in pages) (p.changed, p), for (final n in notes) (n.changed, n)]..sort((a, b) => b.$1.compareTo(a.$1));
-    // The tags used most; the rest are a word away in the search.
-    final tags = {?_tag, ...study.tags.where((t) => words.trim().isNotEmpty && t.toLowerCase().contains(words.trim().toLowerCase())), ...study.tags}.take(6);
-    final now = DateTime.now(), bible = _kind == Kind.bible, count = bible ? verses.length : all.length;
+    final typed = words.trim().toLowerCase();
+    // The tags used most; all of them are behind the last chip.
+    final tags = {..._tags, ...study.tags.where((t) => typed.isNotEmpty && t.toLowerCase().contains(typed)), ...study.tags}.take(4);
+    final now = DateTime.now(), bible = _kind == Kind.bible, count = bible ? verses.length : all.length, large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final inside = [for (final f in ark.folders) if (folder == null ? !f.contains('/') : f.startsWith('$folder/')) f];
+    final boxes = typed.isEmpty && _tags.isEmpty && _colour == null && (folder != null ? inside.isNotEmpty : !_side && (_kind == Kind.all || _kind == Kind.pages));
     return Scaffold(
-      appBar: AppBar(title: const Text('Notes'), actions: [
-        IconButton(tooltip: 'New note', icon: const Icon(Icons.note_add_outlined), onPressed: () => open()),
-        Padding(padding: const EdgeInsets.only(left: 4, right: 14), child: MediaQuery.textScalerOf(context).scale(10) > 13
-              ? IconButton.filled(tooltip: 'New page', icon: const Icon(Icons.edit_rounded), onPressed: () => open(isNote: false))
-              : FilledButton.icon(onPressed: () => open(isNote: false), icon: const Icon(Icons.edit_rounded, size: 18), label: const Text('New page'))),
-      ]),
+      appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: folder == null ? null : IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => _folder = folder.contains('/') ? folder.split('/').first : null)),
+        title: Text(folder?.split('/').last ?? 'Notes'),
+        actions: [
+          if (folder != null)
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Folder',
+              icon: const Icon(Icons.more_horiz_rounded),
+              onSelected: (f) => f(),
+              itemBuilder: (_) => [
+                if (!folder.contains('/')) PopupMenuItem(value: () => _newFolder(folder), child: const Text('New folder in it')),
+                PopupMenuItem(value: () => _rename(folder), child: const Text('Rename')),
+                PopupMenuItem(value: () => _drop(folder), child: const Text('Delete folder')),
+              ],
+            ),
+          IconButton(tooltip: 'New sticky note', icon: Icon(Icons.push_pin_outlined, size: 21, color: look.quiet), onPressed: () => go.Go.of(context).sticky(null, folder: folder ?? '')),
+          if (folder == null) IconButton(tooltip: 'New note', icon: const Icon(Icons.note_add_outlined), onPressed: () => open()),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, right: 14),
+            child: large || folder != null || MediaQuery.sizeOf(context).width < 360
+                ? IconButton.filled(tooltip: 'New page', icon: const Icon(Icons.edit_rounded), color: Theme.of(context).colorScheme.onPrimary, onPressed: () => open(isNote: false))
+                : FilledButton.icon(onPressed: () => open(isNote: false), icon: const Icon(Icons.edit_rounded, size: 18), label: const Text('New page')),
+          ),
+        ],
+      ),
       body: CustomScrollView(slivers: [
         SliverList.list(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Search notes, pages and the Bible', controller: _words, focus: _focus, onChanged: (_) => setState(() {}))),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final (k, name) in [(Kind.all, 'All'), (Kind.pages, 'Pages'), (Kind.notes, 'JW notes'), if (ark.bible != null) (Kind.bible, 'Bible')]) Pill(name, on: _kind == k, onTap: () => setState(() => _kind = k)),
-            ]),
-          ),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: folder == null ? 'Search notes, pages and the Bible' : 'Search in this folder', controller: _words, focus: _focus, onChanged: (_) => setState(() {}))),
+          if (folder == null && !_side)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Segments<Kind>(
+                all: [(Kind.all, 'All', Icons.all_inbox_rounded), (Kind.pages, 'Pages', Icons.description_outlined), (Kind.notes, 'JW notes', Icons.sticky_note_2_outlined), if (ark.bible != null) (Kind.bible, 'Bible', Icons.menu_book_rounded)],
+                chosen: _kind,
+                onPick: _show,
+              ),
+            ),
+          if (boxes) _boxes(look, inside),
+          if (boxes && folder == null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 2, 8, 0),
+              child: Wrap(children: [
+                TextButton.icon(onPressed: _newFolder, icon: const Icon(Icons.create_new_folder_outlined, size: 19), label: const Text('New folder')),
+                if (ark.bin.isNotEmpty) TextButton.icon(onPressed: () => _show(_kind, bin: true), icon: const Icon(Icons.delete_outline_rounded, size: 19), label: const Text('Recently deleted')),
+              ]),
+            ),
           if (!bible && (tags.isNotEmpty || study.colours.isNotEmpty))
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                for (final t in tags) Pill(t, icon: _tag == t ? Icons.check_rounded : null, on: _tag == t, onTap: () => setState(() => _tag = _tag == t ? null : t)),
-                if (_kind != Kind.pages && study.colours.isNotEmpty) Dots(only: study.colours, chosen: _colour, size: 20, onPick: (c) => setState(() => _colour = _colour == c ? null : c)),
+                for (final t in tags) Tag(t, on: _tags.contains(t), onTap: () => setState(() => _tags = _tags.contains(t) ? ({..._tags}..remove(t)) : {..._tags, t})),
+                if (study.tags.length > tags.length) Semantics(button: true, child: InkWell(borderRadius: BorderRadius.circular(10), onTap: _allTags, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), child: Text('All tags', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: look.accent))))),
+                if (folder == null && _kind != Kind.pages && study.colours.isNotEmpty) Dots(only: study.colours, chosen: _colour, size: 20, onPick: (c) => setState(() => _colour = _colour == c ? null : c)),
               ]),
             ),
           const SizedBox(height: 10),
@@ -114,7 +285,13 @@ class NotesPageState extends State<NotesPage> {
             Padding(
               padding: const EdgeInsets.all(30),
               child: Text(
-                bible ? (words.trim().isEmpty ? 'Type words to find verses.' : 'No verses match.') : study.notes.isEmpty && study.pages.isEmpty ? 'Nothing here yet. Pages are for longer notes: talks, projects, studies. They stay in Ark.' : 'Nothing matches.',
+                bible
+                    ? (typed.isEmpty ? 'Type words to find verses.' : 'No verses match.')
+                    : typed.isNotEmpty || _tags.isNotEmpty || _colour != null
+                        ? 'Nothing matches.'
+                        : folder != null
+                            ? 'Nothing in this folder yet. New pages and sticky notes made here go in it.'
+                            : 'Nothing here yet. Pages are for longer notes: talks, projects, studies. They stay in Ark.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet),
               ),
@@ -125,14 +302,15 @@ class NotesPageState extends State<NotesPage> {
           itemBuilder: (context, i) {
             if (bible) {
               final v = verses[i];
-              return _card(look, '${books[v.book - 1].name} ${v.chapter}${v.verse == 0 ? '' : ':${v.verse}'}', null, () => go.Go.of(context).verse(v.book, v.chapter, v.verse), Text(v.text.replaceAll('\n', ' '), style: TextStyle(fontFamily: serif, fontSize: 17, height: 1.4, color: look.ink)));
+              return _card(look, '${ark.bible!.name(v.book)} ${v.chapter}${v.verse == 0 ? '' : ':${v.verse}'}', null, () => go.Go.of(context).verse(v.book, v.chapter, v.verse), Text(v.text.replaceAll('\n', ' '), style: TextStyle(fontFamily: serif, fontSize: 17, height: 1.4, color: look.ink)));
             }
             final day = dayName(all[i].$1, now), first = i == 0 || dayName(all[i - 1].$1, now) != day, item = all[i].$2;
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               if (first) Padding(padding: EdgeInsets.fromLTRB(20, i == 0 ? 2 : 14, 20, 6), child: Semantics(header: true, child: Text(day, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet)))),
               switch (item) {
                 final Note n => _card(look, n.place, n.colour, () => open(note: n), NoteText(note: n, lines: 2, size: 16, from: false), on: _wide && _open?.id == n.id),
-                final Leaf p => _card(look, p.section.isEmpty ? 'Page' : p.section, null, () => open(page: p, isNote: false), PageText(p), icon: Icons.description_outlined, on: _wide && _open?.id == p.id),
+                final Leaf p when p.sticky => _card(look, p.section.isEmpty || folder != null ? 'Sticky note' : folderName(p.section), 0, () => open(page: p, isNote: false), StickyText(ark: ark, page: p), icon: Icons.push_pin_outlined, back: Color.alphaBlend(look.paper(p.colour), look.card)),
+                final Leaf p => _card(look, p.section.isEmpty || folder != null ? 'Page' : folderName(p.section), null, () => open(page: p, isNote: false), PageText(p), icon: Icons.description_outlined, on: _wide && _open?.id == p.id),
                 _ => const SizedBox.shrink(),
               },
             ]);
@@ -143,23 +321,113 @@ class NotesPageState extends State<NotesPage> {
     );
   }
 
-  Widget _card(Look look, String where, int? colour, VoidCallback tap, Widget words, {IconData? icon, bool on = false}) => Padding(
+  Widget _card(Look look, String where, int? colour, VoidCallback tap, Widget words, {IconData? icon, bool on = false, Color? back}) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
         child: Panel(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          colour: on ? look.some : null,
+          colour: on ? look.some : back,
           onTap: tap,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Row(children: [
               if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 16, color: look.accent)),
               if ((colour ?? 0) > 0) Container(width: 11, height: 11, margin: const EdgeInsets.only(right: 8), decoration: BoxDecoration(color: look.dot(colour!), shape: BoxShape.circle)),
-              Expanded(child: Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent))),
+              Expanded(child: Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: back == null ? look.accent : look.ink.withValues(alpha: .75)))),
             ]),
             const SizedBox(height: 3),
             words,
           ]),
         ),
       );
+}
+
+/// Every tag, to pick one or several.
+class _AllTags extends StatefulWidget {
+  const _AllTags({required this.all, required this.had});
+  final List<String> all;
+  final Set<String> had;
+  @override
+  State<_AllTags> createState() => _AllTagsState();
+}
+
+class _AllTagsState extends State<_AllTags> {
+  final _words = TextEditingController();
+  late final _on = {...widget.had};
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), q = _words.text.trim().toLowerCase();
+    final some = widget.all.where((t) => t.toLowerCase().contains(q)).toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    return AlertDialog(
+      title: const Text('All tags'),
+      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+      content: SizedBox(
+        width: 460,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          DecoratedBox(decoration: BoxDecoration(color: look.soft, borderRadius: BorderRadius.circular(30)), child: SearchPill(hint: 'Find a tag', controller: _words, onChanged: (_) => setState(() {}))),
+          const SizedBox(height: 14),
+          Flexible(
+            child: SingleChildScrollView(
+              child: Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final t in some) Tag(t, on: _on.contains(t), onTap: () => setState(() => _on.remove(t) ? null : _on.add(t))),
+                if (some.isEmpty) Text('No tag has that in it.', style: TextStyle(color: look.quiet)),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+      actions: [
+        if (_on.isNotEmpty) TextButton(onPressed: () => setState(_on.clear), child: const Text('Clear')),
+        FilledButton(onPressed: () => Navigator.pop(context, _on), child: Text(_on.isEmpty ? 'Show everything' : _on.length == 1 ? 'Show 1 tag' : 'Show with all ${_on.length}')),
+      ],
+    );
+  }
+}
+
+/// A sticky note in a list. Its points are ticked off right here.
+class StickyText extends StatelessWidget {
+  const StickyText({super.key, required this.ark, required this.page});
+  final Ark ark;
+  final Leaf page;
+
+  void _tick(int i) {
+    final rich = page.rich, l = rich.lines[i];
+    rich.lines[i] = RichLine(l.pieces, {...l.block, 'list': l.block['list'] == 'checked' ? 'unchecked' : 'checked'});
+    ark.savePage(page.id, text: rich.text, rich: rich.kept);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), lines = page.rich.lines, words = TextStyle(fontFamily: serif, fontSize: 16, height: 1.35, color: look.ink);
+    final some = [for (final (i, l) in lines.indexed) if (l.words.trim().isNotEmpty) (i, l)];
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (page.title.isNotEmpty) Text(page.title, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.3, fontWeight: FontWeight.w700, color: look.ink)),
+      for (final (i, l) in some.take(6))
+        if (l.block['list'] case final list when list == 'checked' || list == 'unchecked')
+          Semantics(
+            checked: list == 'checked',
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => _tick(i),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Padding(padding: const EdgeInsets.only(right: 9, top: 1), child: Icon(list == 'checked' ? Icons.check_circle_rounded : Icons.circle_outlined, size: 20, color: list == 'checked' ? look.accent : look.ink.withValues(alpha: .6))),
+                  Expanded(child: Text(l.words, style: list == 'checked' ? words.copyWith(decoration: TextDecoration.lineThrough, color: look.ink.withValues(alpha: .6)) : words)),
+                ]),
+              ),
+            ),
+          )
+        else
+          Text(l.words, maxLines: 2, overflow: TextOverflow.ellipsis, style: words),
+      if (some.length > 6) Text('${some.length - 6} more', style: TextStyle(fontSize: 13, color: look.ink.withValues(alpha: .7))),
+    ]);
+  }
 }
 
 class PageText extends StatelessWidget {
@@ -170,8 +438,8 @@ class PageText extends StatelessWidget {
     final look = Look.of(context);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(page.title.isEmpty ? 'No title' : page.title, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.3, fontWeight: FontWeight.w700, color: look.ink)),
-      if (page.plain.isNotEmpty) Text(page.plain.replaceAll('\n', '  '), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 16, height: 1.4, color: look.quiet)),
-      if (page.tags.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(page.tags.join(', '), style: TextStyle(fontSize: 13, color: look.quiet))),
+      if (page.plain.isNotEmpty) Text(glance(page.plain), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 16, height: 1.4, color: look.quiet)),
+      if (page.tags.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(page.tags.map((t) => '#$t').join('  '), style: TextStyle(fontSize: 13, color: look.quiet))),
     ]);
   }
 }
@@ -189,25 +457,36 @@ class NotePage extends StatefulWidget {
 
 class _NotePageState extends State<NotePage> {
   late int _colour = widget.note?.colour ?? 0;
+  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null);
 
   @override
   Widget build(BuildContext context) {
-    final n = widget.note, at = n?.at, onDone = widget.onDone, ark = widget.ark, back = Look.of(context).wash(_colour);
+    final n = widget.note, at = n?.at, onDone = widget.onDone, ark = widget.ark, back = Look.of(context).wash(_colour), large = MediaQuery.textScalerOf(context).scale(10) > 13;
+    final tools = Tools(sheet: _sheet, below: ark.toolsBelow);
     return Scaffold(
       backgroundColor: back,
       appBar: AppBar(backgroundColor: back, automaticallyImplyLeading: onDone == null, title: const Text('Note'), actions: [
-        if (n?.chapter != null) TextButton.icon(onPressed: () => go.Go.of(context).verse(n!.book!, n.chapter!, n.verse), icon: const Icon(Icons.menu_book_rounded, size: 19), label: Text(MediaQuery.textScalerOf(context).scale(10) > 13 ? 'Bible' : 'Open in the Bible')),
-        if (n?.book == null && at?.document != null) TextButton.icon(onPressed: () => go.Go.of(context).document(at!.publication, at.document!, paragraph: n!.paragraph), icon: const Icon(Icons.auto_stories_rounded, size: 19), label: Text(MediaQuery.textScalerOf(context).scale(10) > 13 ? 'Article' : 'Open the article')),
+        if (n?.chapter != null) TextButton.icon(onPressed: () => go.Go.of(context).verse(n!.book!, n.chapter!, n.verse), icon: const Icon(Icons.menu_book_rounded, size: 19), label: Text(large ? 'Bible' : 'Open in the Bible')),
+        if (n?.book == null && at?.document != null) TextButton.icon(onPressed: () => go.Go.of(context).document(at!.publication, at.document!, paragraph: n!.paragraph), icon: const Icon(Icons.auto_stories_rounded, size: 19), label: Text(large ? 'Article' : 'Open the article')),
         const SizedBox(width: 10),
       ]),
-      body: ListView(padding: EdgeInsets.fromLTRB(12, 4, 12, 24 + MediaQuery.paddingOf(context).bottom), children: [
-        Center(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: ark.sheet),
-            child: NoteForm(ark: ark, id: widget.id, note: n, onColour: (c) => setState(() => _colour = c), put: n == null ? const Put(null) : null, big: true, onDone: onDone ?? () => Navigator.of(context).pop()),
+      body: SafeArea(
+        top: false,
+        child: Column(children: [
+          if (!ark.toolsBelow) tools,
+          Expanded(
+            child: ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 24), children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: ark.sheet),
+                  child: NoteForm(ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? const Put(null) : null, big: true, onDone: onDone ?? () => Navigator.of(context).pop()),
+                ),
+              ),
+            ]),
           ),
-        ),
-      ]),
+          if (ark.toolsBelow) tools,
+        ]),
+      ),
     );
   }
 }

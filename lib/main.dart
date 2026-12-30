@@ -52,7 +52,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.hidden) _left = DateTime.now();
     if (state == AppLifecycleState.resumed && _left != null) {
-      if (DateTime.now().difference(_left!) > const Duration(minutes: 1)) widget.ark.lockNow();
+      if (DateTime.now().difference(_left!) >= Duration(seconds: widget.ark.lockAfter)) widget.ark.lockNow();
       _left = null;
       widget.ark.syncNow();
     }
@@ -66,12 +66,12 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           return MaterialApp(
             title: 'Ark',
             debugShowCheckedModeBanner: false,
-            theme: Look.named(ark.choice('palette', 'Lilac'), dark: false).theme,
-            darkTheme: Look.named(ark.choice('palette', 'Lilac'), dark: true).theme,
+            theme: Look.named(ark.palette, dark: false, tint: ark.tint).theme,
+            darkTheme: Look.named(ark.palette, dark: true, tint: ark.tint).theme,
             localizationsDelegates: FlutterQuillLocalizations.localizationsDelegates,
             themeMode: ark.theme,
             // Over everything, so a locked Ark shows no open page either.
-            builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves), child: Stack(children: [
+            builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves, textScaler: _Scaled(MediaQuery.textScalerOf(context), ark.appSize)), child: Stack(children: [
               ExcludeSemantics(excluding: ark.locked, child: ExcludeFocus(excluding: ark.locked, child: child!)),
               if (ark.locked) Positioned.fill(child: Locked(ark: ark)),
             ])),
@@ -83,4 +83,20 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           );
         },
       );
+}
+
+/// The device's own letter size, times Ark's.
+@immutable
+class _Scaled extends TextScaler {
+  const _Scaled(this.device, this.by);
+  final TextScaler device;
+  final double by;
+  @override
+  double scale(double fontSize) => device.scale(fontSize) * by;
+  @override
+  double get textScaleFactor => scale(14) / 14;
+  @override
+  bool operator ==(Object other) => other is _Scaled && other.device == device && other.by == by;
+  @override
+  int get hashCode => Object.hash(device, by);
 }

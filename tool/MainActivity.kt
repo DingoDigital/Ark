@@ -1,8 +1,18 @@
 package com.dingo.ark
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.IBinder
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,6 +25,16 @@ class MainActivity : FlutterFragmentActivity() {
     private var toSave: ByteArray? = null
     private var saving: MethodChannel.Result? = null
 
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        // The screen's fastest picture rate, at the size it has now.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val now = display?.mode
+            val best = display?.supportedModes?.filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now.physicalHeight }?.maxByOrNull { it.refreshRate }
+            if (best != null) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        }
+    }
+
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
         // Opened again from the recent apps: that share was dealt with then.
@@ -24,6 +44,16 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "take" -> take(result)
                     "save" -> save(call.argument("name")!!, call.argument("bytes")!!, result)
+                    // A locked Ark doesn't show in the recent apps either, nor in screenshots.
+                    "private" -> {
+                        if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                        result.success(null)
+                    }
+                    "recording" -> {
+                        val service = Intent(this, RecordingService::class.java)
+                        if (call.arguments != true) stopService(service) else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service)
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -92,4 +122,18 @@ class MainActivity : FlutterFragmentActivity() {
     }
 
     private companion object { const val SAVE = 7301 }
+}
+
+/** Only there while a recording is made: without it Android mutes the microphone once the screen is off. */
+class RecordingService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.O)
+    override fun onStartCommand(intent: Intent?, flags: Int, id: Int): Int {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("recording", "Recording", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(this, 0, packageManager.getLaunchIntentForPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
+        val note = Notification.Builder(this, "recording").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Ark is recording").setContentIntent(open).setOngoing(true).build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(1, note)
+        return START_NOT_STICKY
+    }
 }

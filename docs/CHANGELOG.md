@@ -41,3 +41,46 @@
    Windows had the stock icon until now. (0.4.0.) "Perfect. Use that icon."
 12. [~] 2026-12-30. Movement in tasteful places; highlights made in Ark, now
    that the counting of words proved right. (0.5.0.)
+13. [x] 2026-12-30. After trying 0.5.0, a long list (0.6.0):
+   - a. Verse box: drags 1:1, opens in the middle.
+   - b. The new icon on Ark.exe.
+   - c. Publications: no plus on every line; tap a line for a small plus. Notes
+     on a highlighted span.
+   - d. Boxes for letters that can't be drawn, in the note editor.
+   - e. Editor's button bar above the title.
+   - f. The place label: what it does; "pdos" and other unknown names.
+   - g. Workbook and Watchtower: arrows to the week before and after.
+   - h. Library: this week's outlined; noted publications in order; the top
+     redone; categories, filters, sorting.
+   - i. Full speed on desktop.
+   - j. A note beside the text keeps its size when it's opened to edit, and the
+     cursor lands where it was tapped.
+   - k. Bible letters and app letters sized apart.
+   - l. No rainbow in the top left corner.
+   - m. Notes: kinds (pages, JW notes) look different from tags; all tags in a
+     box to pick from.
+   - n. Conflicts: empty gives way to what has words; two notes always both
+     stay; a highlight is judged by seeing it in its place, one button a
+     device; bookmarks there too.
+   - o. Pages: sections with subsections, after Apple Notes.
+   - p. Languages and translations, on the Bible screen and for the verse box.
+   - q. Android: no scripture bubbles in a note; the "5" on Settings.
+   - r. Security: how safe is it. Settings thought through five times; new
+     looks and theme colours.
+   - s. Every page at every size; nothing clipped or touching (Devices, name).
+   - t. A polishing round, as the average user would meet it.
+   - u. Saving shown while writing; "Saved... waiting for connection" offline.
+   - v. Sticky notes: short, with ticks, among the pages.
+   Found on the way: the icon was already on Ark.exe in build 10, Windows showed
+   the old one from its cache; "pdos" is in no public list, so it's most likely
+   a private file; the "5" counted open questions (gone); the desktop repainted
+   all text on every frame.
+14. [x] 2026-12-30. A Browse tab for what's in the database and had no place,
+   with a box of numbers; a simple audio tab that records and takes files; the
+   planner filled and brought up to date; what's still open from the outset
+   (in STATE). "Push/make the files."
+15. [x] 2026-12-30. Own private files, added by hand on each device, kept only
+   there, never cleared to save space; their highlights and notes sync.
+   EPUB, Word, text and web pages. PDF is still open.
+16. [~] 2026-12-30. Sign the app with his own key. The build is ready for it; it
+   needs his two secrets on GitHub (`docs/PIPELINE.md`).

@@ -3,8 +3,10 @@ import 'dart:io';
 import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
+import 'audio.dart';
 import 'backups.dart';
 import 'book_map.dart';
+import 'browse.dart';
 import 'chapter.dart';
 import 'go.dart';
 import 'library.dart';
@@ -13,12 +15,13 @@ import 'motion.dart';
 import 'notes.dart';
 import 'parts.dart';
 import 'questions.dart';
+import 'rich.dart' show glance;
 import 'settings.dart';
 import 'rainbow.dart';
 import 'scripture.dart';
 import 'study.dart';
 import 'verse_box.dart';
-import 'writing.dart' show PageEditor;
+import 'writing.dart' show PageEditor, folderName, openSticky;
 
 /// Home, Bible, Library, Notes and Settings. Each keeps its own open pages.
 class Home extends StatefulWidget {
@@ -43,7 +46,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   final _seen = {Tab.home};
   final _navs = {for (final t in Tab.values) t: GlobalKey<NavigatorState>()};
   final _deep = <Tab, bool>{};
-  final _notes = GlobalKey<NotesPageState>(), _body = GlobalKey(), _bible = GlobalKey<BibleTabState>();
+  final _notes = GlobalKey<NotesPageState>(), _library = GlobalKey<LibraryPageState>(), _body = GlobalKey(), _bible = GlobalKey<BibleTabState>();
 
   Ark get ark => widget.ark;
 
@@ -83,6 +86,24 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     if (search) WidgetsBinding.instance.addPostFrameCallback((_) => _notes.currentState?.search());
   }
 
+  /// What doesn't fit in the bar of a phone.
+  Future<void> _more() async {
+    final to = await showModalBottomSheet<Tab>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Look.of(context).card,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final (t, i, name, under) in const [(Tab.audio, Icons.mic_none_rounded, 'Audio', 'Record, and keep sound files'), (Tab.browse, Icons.dataset_outlined, 'Browse', 'Counts, playlists, typed answers, bookmarks'), (Tab.settings, Icons.tune_rounded, 'Settings', 'JW Library, devices, look, security')]) Line(icon: i, title: name, under: under, onTap: () => Navigator.pop(context, t)),
+          ]),
+        ),
+      ),
+    );
+    if (to != null && mounted) _go(to);
+  }
+
   void _verse(int book, int chapter, [int? verse]) {
     final at = Spot(book, chapter, verse: verse);
     // Beside the books on a wide window; from elsewhere on top, so back returns.
@@ -90,41 +111,45 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     _push(ChapterPage(ark: ark, start: at));
   }
 
-  void _page(Leaf? p) => _push(PageEditor(ark: ark, page: p));
+  void _page(Leaf? p, {String folder = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder));
+  void _sticky(Leaf? p, {String folder = ''}) => openSticky(context, ark, page: p, folder: folder);
 
   Cite? _cite;
-  Offset _moved = Offset.zero;
+  final _place = BoxPlace();
 
-  /// Over whatever is open, in the corner until it's dragged somewhere.
-  Widget _box(Cite c) => LayoutBuilder(builder: (context, box) {
-        final width = (box.maxWidth - 24).clamp(200.0, 430.0), most = box.maxHeight * .42, room = Offset(box.maxWidth - width - 24, box.maxHeight * .55);
-        final by = Offset(_moved.dx.clamp(room.dx > 0 ? -room.dx : 0.0, 0.0), _moved.dy.clamp(-room.dy, 0.0));
-        return Stack(children: [
-          Positioned(
-            right: 12 - by.dx,
-            bottom: 12 - by.dy,
+  void _close() => setState(() {
+        _cite = null;
+        _place.middle();
+      });
+
+  /// Over whatever is open: in the middle, until it's dragged somewhere.
+  Widget _box(Cite c) => LayoutBuilder(
+        builder: (context, box) => CustomSingleChildLayout(
+          delegate: BoxLayout(_place),
+          child: RepaintBoundary(
             child: VerseBox(
-              key: ValueKey(c),
               ark: ark,
               cite: c,
-              width: width,
-              most: most,
+              width: (box.maxWidth - 24).clamp(200.0, 430.0),
+              most: box.maxHeight * .42,
+              place: _place,
               onOpen: () {
-                setState(() => _cite = null);
+                _close();
                 _verse(c.book, c.chapter, c.first);
               },
-              onClose: () => setState(() => _cite = null),
-              onDrag: (d) => setState(() => _moved = by + d),
+              onClose: _close,
             ),
           ),
-        ]);
-      });
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final look = Look.of(context), wide = box.maxWidth >= 720, low = box.maxHeight < 620, questions = ark.questions.length;
-        const tabs = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.menu_book_outlined, Icons.menu_book_rounded, 'Bible'), (Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library'), (Icons.sticky_note_2_outlined, Icons.sticky_note_2_rounded, 'Notes'), (Icons.tune_rounded, Icons.tune_rounded, 'Settings')];
-        Widget icon(IconData i, int t, Color c) => Badge(isLabelVisible: t == 4 && questions > 0, backgroundColor: look.fill, textColor: Colors.white, label: Text('$questions'), child: Icon(i, size: wide ? 29 : 25, color: c));
+        final look = Look.of(context), wide = box.maxWidth >= 720, low = box.maxHeight < 700, tight = box.maxHeight < 480;
+        const tabs = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.menu_book_outlined, Icons.menu_book_rounded, 'Bible'), (Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library'), (Icons.sticky_note_2_outlined, Icons.sticky_note_2_rounded, 'Notes'), (Icons.mic_none_rounded, Icons.mic_rounded, 'Audio'), (Icons.dataset_outlined, Icons.dataset_rounded, 'Browse'), (Icons.tune_rounded, Icons.tune_rounded, 'Settings')];
+        Widget icon(IconData i, Color c) => Icon(i, size: wide ? 29 : 25, color: c);
+        // A dot where a recording is being made.
+        Widget taping(Tab? t, Widget child) => t != null && t != Tab.audio ? child : ListenableBuilder(listenable: ark.tape, builder: (context, _) => Badge(isLabelVisible: ark.tape.going, smallSize: 10, backgroundColor: const Color(0xFFD04A52), child: child));
         final body = Go(
           key: _body,
           ark: ark,
@@ -133,6 +158,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           document: (p, d, {paragraph}) => _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: paragraph)),
           publication: (p) => _push(VolumePage(ark: ark, publication: p)),
           page: _page,
+          sticky: _sticky,
           note: (n) => _push(NotePage(ark: ark, id: n.id, note: n)),
           newNote: () => _push(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
@@ -152,8 +178,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                           onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => switch (t) {
                             Tab.home => Dashboard(ark: ark),
                             Tab.bible => BibleTab(key: _bible, ark: ark),
-                            Tab.library => LibraryPage(ark: ark),
+                            Tab.library => LibraryPage(key: _library, ark: ark),
                             Tab.notes => NotesPage(key: _notes, ark: ark),
+                            Tab.audio => AudioPage(ark: ark),
+                            Tab.browse => BrowsePage(ark: ark),
                             Tab.settings => SettingsPage(ark: ark),
                           }),
                         ),
@@ -169,8 +197,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             final nav = _navs[_tab]!.currentState!;
             if (nav.canPop()) {
               nav.pop();
-            } else if (_tab == Tab.notes && (_notes.currentState?.searching ?? false)) {
+            } else if (_tab == Tab.notes && (_notes.currentState?.deeper ?? false)) {
               _notes.currentState!.clear();
+            } else if (_tab == Tab.library && (_library.currentState?.deeper ?? false)) {
+              _library.currentState!.clear();
             } else {
               _go(Tab.home);
             }
@@ -186,11 +216,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   child: SafeArea(
                     right: false,
                     child: SizedBox(
-                      width: 116,
+                      width: tight ? 92 : 116,
                       child: SingleChildScrollView(
                         padding: EdgeInsets.symmetric(vertical: low ? 4 : 14),
                         child: Column(children: [
-                          if (!low) const Padding(padding: EdgeInsets.only(top: 6, bottom: 18), child: Rainbow(size: 58)),
                           for (final (i, (off, on, name)) in tabs.indexed)
                             Semantics(
                               button: true,
@@ -205,9 +234,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(vertical: low ? 3 : 10, horizontal: 6),
                                   child: Column(children: [
-                                    AnimatedContainer(duration: const Duration(milliseconds: 160), width: 84, height: low ? 38 : 50, alignment: Alignment.center, decoration: BoxDecoration(color: _tab.index == i ? look.railOn : look.railOn.withValues(alpha: 0), borderRadius: BorderRadius.circular(25)), child: AnimatedScale(scale: _tab.index == i ? 1.08 : 1, duration: Duration(milliseconds: still(context) ? 0 : 260), curve: Curves.easeOutBack, child: icon(_tab.index == i ? on : off, i, _tab.index == i ? look.railOnInk : look.railInk))),
+                                    AnimatedContainer(duration: const Duration(milliseconds: 160), width: tight ? 68 : 84, height: low ? 38 : 50, alignment: Alignment.center, decoration: BoxDecoration(color: _tab.index == i ? look.railOn : look.railOn.withValues(alpha: 0), borderRadius: BorderRadius.circular(25)), child: AnimatedScale(scale: _tab.index == i ? 1.08 : 1, duration: Duration(milliseconds: still(context) ? 0 : 260), curve: Curves.easeOutBack, child: taping(Tab.values[i], icon(_tab.index == i ? on : off, _tab.index == i ? look.railOnInk : look.railInk)))),
                                     SizedBox(height: low ? 0 : 5),
-                                    if (!low || !one) FittedBox(child: Text(name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _tab.index == i ? (look.rail == look.page ? look.ink : Colors.white) : look.railInk))),
+                                    if (!tight && (!low || !one)) FittedBox(child: Text(name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _tab.index == i ? (look.rail == look.page ? look.ink : Colors.white) : look.railInk))),
                                   ]),
                                 ),
                               ),
@@ -225,7 +254,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     reverseDuration: Duration(milliseconds: still(context) ? 0 : 130),
                     switchInCurve: Curves.easeOutCubic,
                     layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [for (final b in before) IgnorePointer(child: b), ?now]),
-                    transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), alignment: Alignment.bottomRight, child: child)),
+                    transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), child: child)),
                     child: switch (_cite) { null => null, final c => KeyedSubtree(key: ValueKey(c), child: _box(c)) },
                   ),
                 )])),
@@ -238,10 +267,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     indicatorColor: look.railOn,
                     elevation: 0,
                     labelBehavior: one ? NavigationDestinationLabelBehavior.alwaysHide : null,
-                    selectedIndex: _tab.index,
-                    onDestinationSelected: (i) => _go(Tab.values[i]),
+                    selectedIndex: _tab.index.clamp(0, 4),
+                    onDestinationSelected: (i) => i == 4 ? _more() : _go(Tab.values[i]),
                     labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: look.ink)),
-                    destinations: [for (final (i, (off, on, name)) in tabs.indexed) NavigationDestination(icon: icon(off, i, look.quiet), selectedIcon: icon(on, i, look.dark || look.railOnInk != Colors.white ? look.railOnInk : Colors.white), label: name)],
+                    destinations: [
+                      for (final (i, (off, on, name)) in [...tabs.take(4), (Icons.more_horiz_rounded, Icons.more_horiz_rounded, 'More')].indexed)
+                        NavigationDestination(icon: taping(i == 4 ? null : Tab.values[i], icon(off, look.quiet)), selectedIcon: taping(i == 4 ? null : Tab.values[i], icon(on, look.dark || look.railOnInk != Colors.white ? look.railOnInk : Colors.white)), label: name),
+                    ],
                   ),
           ),
         );
@@ -282,8 +314,8 @@ class BibleTabState extends State<BibleTab> {
             final ark = widget.ark, study = ark.study, at = _wide ? _at ??= _first() : _at;
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
             final books = Scaffold(
-              appBar: AppBar(title: const Text('Bible'), actions: [IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Go.of(context).tab(Tab.notes, search: true)), const SizedBox(width: 10)]),
-              body: BookMap(study: study, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), below: [
+              appBar: AppBar(title: const Text('Bible'), actions: [if (!_wide) BibleButton(ark: ark), IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Go.of(context).tab(Tab.notes, search: true)), const SizedBox(width: 10)]),
+              body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), below: [
                 if (marks.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 22), child: Heading('Bookmarks', flush: true)),
                 if (marks.isNotEmpty)
                   Panel(
@@ -448,7 +480,7 @@ class Dashboard extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Text(n.place, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent)),
                     if (n.title.isNotEmpty) Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, fontWeight: FontWeight.w700, color: look.ink)),
-                    if (n.text.isNotEmpty) Text(n.text.replaceAll('\n', '  '), maxLines: n.title.isEmpty ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 16, height: 1.35, color: look.quiet)),
+                    if (n.text.isNotEmpty) Text(glance(n.text), maxLines: n.title.isEmpty ? 2 : 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 16, height: 1.35, color: look.quiet)),
                   ]),
                 ),
               ]),
@@ -472,11 +504,12 @@ class Dashboard extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text(p.title.isEmpty ? 'No title' : p.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, fontWeight: FontWeight.w700, color: look.ink)),
-                Text([if (p.section.isNotEmpty) p.section, dayName(p.changed, now)].join(', '), style: TextStyle(fontSize: 13, color: look.quiet)),
+                Text(p.title.isNotEmpty ? p.title : p.plain.trim().isEmpty ? 'No title' : glance(p.plain.trim().split('\n').first), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.35, fontWeight: FontWeight.w700, color: look.ink)),
+                Text([if (p.sticky) 'Sticky note', if (p.section.isNotEmpty) folderName(p.section), dayName(p.changed, now)].join(', '), style: TextStyle(fontSize: 13, color: look.quiet)),
               ]),
             ),
           ),
+        Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: TextButton.icon(onPressed: () => Go.of(context).sticky(null), icon: const Icon(Icons.sticky_note_2_outlined, size: 18), label: const Text('New sticky note')))),
       ]),
     );
   }

@@ -1,6 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:ark/ark.dart';
+import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/mark_bar.dart';
 import 'package:ark/parts.dart';
@@ -20,7 +23,22 @@ import 'try_ark.dart';
 
 const phone = Size(390, 844), surface = Size(1280, 800);
 
-Finder tab(String name) => find.byKey(ValueKey('tab $name')).evaluate().isNotEmpty ? find.byKey(ValueKey('tab $name')) : find.byType(NavigationDestination).at(['Home', 'Bible', 'Library', 'Notes', 'Settings'].indexOf(name));
+/// Goes to a tab. On a phone some are behind More.
+Future<void> to(WidgetTester t, String name) async {
+  if (find.byKey(ValueKey('tab $name')).evaluate().isNotEmpty) {
+    await t.ensureVisible(find.byKey(ValueKey('tab $name')));
+    await t.tap(find.byKey(ValueKey('tab $name')));
+  } else {
+    final i = ['Home', 'Bible', 'Library', 'Notes'].indexOf(name);
+    await t.tap(find.byType(NavigationDestination).at(i < 0 ? 4 : i));
+    await settle(t);
+    if (i < 0) {
+      await t.ensureVisible(find.widgetWithText(Line, name).last);
+      await t.tap(find.widgetWithText(Line, name).last);
+    }
+  }
+  await settle(t);
+}
 
 Future<void> press(WidgetTester t, Finder f) async {
   // Lists build what's near; go down until it's there.
@@ -63,31 +81,37 @@ void main() {
         await settle(t);
         void good(String what) => expect(t.takeException(), isNull, reason: what);
         good('home');
-        Future<void> to(String name) async {
-          await t.tap(tab(name));
-          await settle(t);
+        Future<void> go(String name) async {
+          await to(t, name);
           good(name);
         }
 
-        await to('Bible');
+        await go('Bible');
         await press(t, find.text('Ro'));
         good('chapter');
-        await to('Library');
-        await to('Notes');
+        await go('Library');
+        await go('Notes');
         await press(t, find.byTooltip('New note'));
         good('new note');
         await t.binding.handlePopRoute();
         await settle(t);
-        await to('Settings');
-        for (final group in ['Look', 'Reading', 'Editor', 'Devices', 'Publications', 'Security', 'Bin', 'About', 'JW Library']) {
+        await go('Audio');
+        await go('Browse');
+        for (final part in ['Typed answers', 'Bookmarks', 'Highlights', 'Files']) {
+          await press(t, find.textContaining(part));
+          good('Browse, $part');
+        }
+        await go('Settings');
+        Finder row(String g) => find.byWidgetPredicate((w) => w is Line && w.title == g && w.icon != null);
+        for (final group in ['Appearance', 'Reading', 'Notes', 'Devices', 'Downloads', 'Security', 'About', 'JW Library']) {
           final list = find.byType(ListView).hitTestable().first;
           await t.drag(list, const Offset(0, 3000), warnIfMissed: false);
           await settle(t);
-          for (var i = 0; i < 40 && find.widgetWithText(Line, group).hitTestable().evaluate().isEmpty; i++) {
+          for (var i = 0; i < 40 && row(group).hitTestable().evaluate().isEmpty; i++) {
             await t.drag(list, const Offset(0, -80), warnIfMissed: false);
             await t.pumpAndSettle();
           }
-          await t.tap(find.widgetWithText(Line, group).hitTestable().first);
+          await t.tap(row(group).hitTestable().first);
           await settle(t);
           good(group);
           if (find.byType(BackButton).hitTestable().evaluate().isNotEmpty) {
@@ -101,8 +125,7 @@ void main() {
 
   testWidgets('phone: a book opens at its newest note, and back returns', (t) async {
     await open(t, phone);
-    await t.tap(tab('Bible'));
-    await settle(t);
+    await to(t, 'Bible');
     await press(t, find.text('Ro'));
     expect(find.text('Romans 12'), findsOneWidget);
     expect(find.text('What shapes my thinking').hitTestable(), findsOneWidget);
@@ -131,8 +154,7 @@ void main() {
 
   testWidgets('Surface: books and chapter side by side', (t) async {
     await open(t, surface);
-    await t.tap(tab('Bible'));
-    await settle(t);
+    await to(t, 'Bible');
     expect(find.text('Hebrew-Aramaic Scriptures'), findsOneWidget);
     expect(find.text('Romans 12'), findsOneWidget);
     await press(t, find.text('Pr'));
@@ -184,8 +206,7 @@ void main() {
   for (final size in [phone, surface]) {
     testWidgets('a verse number writes a note right there, no questions asked (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, bible: true);
-      await t.tap(tab('Bible'));
-      await settle(t);
+      await to(t, 'Bible');
       await press(t, find.text('Ro'));
       await t.tap(find.bySemanticsLabel('Verse 2, write a note'));
       await settle(t);
@@ -217,8 +238,7 @@ void main() {
 
   testWidgets('a note on the whole chapter goes to its very start', (t) async {
     final ark = await open(t, phone, samples: false, bible: true);
-    await t.tap(tab('Bible'));
-    await settle(t);
+    await to(t, 'Bible');
     await press(t, find.text('Ro'));
     await press(t, find.text('Note on this chapter'));
     await write(t, 'About all of it');
@@ -259,7 +279,7 @@ void main() {
   testWidgets('a scripture in a note opens the floating box, and from there the Bible', (t) async {
     final ark = await open(t, surface, samples: false, bible: true);
     await t.runAsync(() => ark.saveNote('n', title: 'T', text: 'See Gen 1:5, 6 today', put: const Put(null)));
-    await t.runAsync(() => ark.choose('bubbles', true));
+    await t.runAsync(() => ark.setBubbles(true));
     await settle(t);
     await press(t, find.text('T'));
     await t.tap(find.text('Genesis 1:5, 6'));
@@ -292,8 +312,7 @@ void main() {
     expect(ark.study.bookmarks.single.title, 'Romans 12');
     await t.runAsync(() => ark.saveNote(Ark.newId(), title: 'From Ark', text: 'x', add: {'New'}, put: const Put(Place.verse(40, 5), block: [2, 3])));
     await settle(t);
-    await t.tap(tab('Settings'));
-    await settle(t);
+    await to(t, 'Settings');
     await press(t, find.text('JW Library'));
     await press(t, find.text('Make a file to restore'));
     await t.tap(find.text('Nothing new since'));
@@ -307,24 +326,182 @@ void main() {
     expect(out.holding.keys.where((k) => k.startsWith('note/')), hasLength(5));
   });
 
-  testWidgets('a question is answered with a tap', (t) async {
+  testWidgets('a highlight in two colours is judged on the page itself', (t) async {
+    final ark = await open(t, phone, samples: false, bible: true);
+    await t.runAsync(() async {
+      await ark.take(await Ark.look(madeUp()), ours: true);
+      await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute('update UserMark set ColorIndex = 5 where UserMarkId = 1'))), ours: false);
+    });
+    await settle(t);
+    expect(ark.questions.length, 1);
+    await press(t, find.text('1 question for you'));
+    await press(t, find.text('Romans 12:2'));
+    expect(find.byType(Dialog), findsOneWidget);
+    expect(find.descendant(of: find.byType(Dialog), matching: find.byType(MarkedText)), findsWidgets);
+    await t.tap(find.descendant(of: find.byType(Dialog), matching: find.text('Other')));
+    await settle(t);
+    await t.tap(find.text('Keep this one'));
+    await settle(t, until: () => ark.questions.isEmpty);
+    await settle(t);
+    expect(ark.study.marks.firstWhere((m) => m.id == 'M-1').colour, 5);
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.text('All answered.'), findsOneWidget);
+  });
+
+  testWidgets('two versions of a note both stay, and empty words give way', (t) async {
     final ark = await open(t, phone, samples: false);
     await t.runAsync(() async {
       await ark.take(await Ark.look(madeUp()), ours: true);
-      await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute("update Note set Content = 'Other words' where NoteId = 1"))), ours: false);
+      await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute("update Note set Content = 'Other words' where NoteId = 1; update Note set Content = '' where NoteId = 2; update Note set Content = 'Filled' where NoteId = 3"))), ours: false);
+      await ark.keepBoth();
     });
     await settle(t);
-    await press(t, find.text('1 question for you'));
-    await t.tap(find.text('Other words'));
-    await settle(t, until: () => ark.questions.isEmpty);
-    expect(find.text('All answered.'), findsOneWidget);
-    expect(ark.study.notes.firstWhere((n) => n.id == 'N-1').text, 'Other words');
+    expect(ark.questions, isEmpty);
+    expect(ark.study.notes.where((n) => n.title == 'On two verses').map((n) => n.text).toSet(), {'Line one\nLine two', 'Other words'});
+    expect(ark.study.notes.firstWhere((n) => n.id == 'N-2').text, 'No title here');
+    expect(ark.study.notes.firstWhere((n) => n.id == 'N-3').text, 'Filled');
+  });
+
+  testWidgets('a bookmark that differs is chosen, and goes into the file', (t) async {
+    final ark = await open(t, phone, samples: false);
+    await t.runAsync(() async {
+      await ark.take(await Ark.look(madeUp()), ours: true);
+      await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute("insert into Location values (9,40,5,null,null,0,'nwtsty',0,0,'Matthew 5'); update Bookmark set LocationId = 9, Title = 'Matthew 5', BlockIdentifier = 3"))), ours: false);
+    });
+    await settle(t);
+    final apart = ark.bookmarksApart.single;
+    await t.runAsync(() => ark.pickBookmark(apart.record, apart.other));
+    expect(ark.bookmarksApart, isEmpty);
+    expect(ark.study.bookmarks.single.title, 'Matthew 5');
+    final (_, holds) = (await t.runAsync(() async => Backup.open(madeUp()).merged(ark.records, DateTime.now())))!;
+    expect(holds['bookmark/nwtsty|0|0|||||1 0']!['place'], const Place.verse(40, 5).key);
+  });
+
+  testWidgets('the verse box follows the finger exactly, from the middle', (t) async {
+    final ark = await open(t, surface, samples: false, bible: true);
+    await t.runAsync(() => ark.saveNote('n', title: 'T', text: 'See Gen 1:5, 6 today', put: const Put(null)));
+    await settle(t);
+    await press(t, find.text('T'));
+    await t.tap(find.text('Genesis 1:5, 6'));
+    await settle(t);
+    final box = find.byType(VerseBox), at = t.getRect(box);
+    expect((at.center.dx - surface.width / 2).abs(), lessThan(60));
+    expect((at.center.dy - surface.height / 2).abs(), lessThan(20));
+    final g = await t.startGesture(at.topCenter + const Offset(0, 14), kind: PointerDeviceKind.mouse);
+    for (var i = 0; i < 10; i++) {
+      await g.moveBy(const Offset(-12, 7));
+      await t.pump(const Duration(milliseconds: 16));
+    }
+    await g.up();
+    await t.pumpAndSettle();
+    final moved = t.getRect(box).topLeft - at.topLeft;
+    expect((moved.dx + 120).abs(), lessThan(4));
+    expect((moved.dy - 70).abs(), lessThan(4));
+  });
+
+  testWidgets('folders hold pages, and a sticky note is ticked off in the list', (t) async {
+    final ark = await open(t, phone, samples: false);
+    final r = Rich.ops([{'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}]);
+    await t.runAsync(() async {
+      await ark.savePage('p', title: 'A talk', text: 'x', section: 'Talks/Public');
+      await ark.savePage('s', title: 'Study ideas', text: r.text, rich: r.kept, section: 'Talks', sticky: true);
+    });
+    await to(t, 'Notes');
+    expect(ark.folders, ['Talks', 'Talks/Public']);
+    await press(t, find.text('2 pages').hitTestable());
+    expect(find.text('Study ideas').hitTestable(), findsOneWidget);
+    expect(find.text('A talk').hitTestable(), findsNothing);
+    await press(t, find.text('Find a picture').hitTestable());
+    expect(ark.study.pages.firstWhere((p) => p.id == 's').rich.lines.first.block['list'], 'checked');
+    await press(t, find.text('1 page').hitTestable());
+    expect(find.text('A talk').hitTestable(), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('Study ideas').hitTestable(), findsOneWidget);
+    await t.runAsync(() => ark.renameFolder('Talks', 'Speaking'));
+    expect(ark.folders, ['Speaking', 'Speaking/Public']);
+    await t.runAsync(() => ark.dropFolder('Speaking/Public'));
+    expect(ark.study.pages.firstWhere((p) => p.id == 'p').section, 'Speaking');
+  });
+
+  testWidgets('a recording is kept encrypted, plays, and comes back from the bin', (t) async {
+    final native = TestNative()..sound = ('My talk.mp3', Uint8List.fromList([9, 9, 9]));
+    final ark = await open(t, phone, samples: false, native: native);
+    await to(t, 'Audio');
+    await t.tap(find.bySemanticsLabel('Record'));
+    for (var i = 0; i < 10; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.text('Recording'), findsOneWidget);
+    await t.tap(find.text('Stop and keep'));
+    await settle(t, until: () => ark.clips.isNotEmpty);
+    await settle(t);
+    expect(File(ark.tape.path).existsSync(), isFalse);
+    expect(await t.runAsync(() => ark.vault.file(ark.clips.single.file)), [1, 2, 3, 4]);
+    await t.tap(find.text('Add a file'));
+    await settle(t, until: () => ark.clips.length == 2);
+    final c = ark.clips.firstWhere((c) => c.title == 'My talk');
+    expect((c.type, c.size), ('mp3', 3));
+    await press(t, find.text('My talk'));
+    expect(ark.player.id, c.id);
+    expect(find.byType(Slider), findsOneWidget);
+    await press(t, find.byTooltip('More for My talk'));
+    await press(t, find.text('Delete'));
+    expect(ark.clips.length, 1);
+    await t.runAsync(() => ark.eraseAudio(ark.bin.single.record));
+    expect(ark.bin, isEmpty);
+    expect(await t.runAsync(() => ark.vault.hasFile(c.file)), isFalse);
+  });
+
+  testWidgets('browse counts everything, and shows what JW Library keeps to itself', (t) async {
+    final ark = await open(t, phone, samples: false);
+    await t.runAsync(() async => ark.take(await Ark.look(madeUp()), ours: true));
+    await to(t, 'Browse');
+    await settle(t, until: () => find.text('My list').evaluate().isNotEmpty);
+    expect(find.text('highlights'), findsOneWidget);
+    await press(t, find.text('A made-up item'));
+    await press(t, find.textContaining('Typed answers'));
+    expect(find.text('A typed answer'), findsOneWidget);
+  });
+
+  testWidgets('a file of one\'s own is read and marked like any other, and never leaves the device', (t) async {
+    final native = TestNative()..book = ('Private talk.txt', Uint8List.fromList(utf8.encode('First made-up part\n\nSecond made-up part')));
+    final ark = await open(t, phone, samples: false, native: native);
+    await to(t, 'Library');
+    await t.tap(find.byTooltip('Add a file'));
+    await settle(t);
+    await t.tap(find.text('Choose a file'));
+    await settle(t, until: () => find.text('Your own file. It stays on this device.').evaluate().isNotEmpty);
+    final f = ark.own.single;
+    await press(t, find.widgetWithText(Line, 'Private talk'));
+    await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
+    expect(find.byTooltip('Open in JW Library'), findsNothing);
+    final at = Place(symbol: f.key.split('|').first, language: 0, document: f.parts.single.document);
+    await t.runAsync(() async {
+      await ark.highlight(Put(at, title: 'Private talk'), [[1, 1, 0, 1]], 3);
+      await ark.saveNote('mine', title: 'On it', text: 'x', put: Put(at, block: [1, 2], title: 'Private talk'));
+    });
+    await settle(t);
+    expect(ark.study.notes.single.where, contains('Private talk'));
+    // Neither the words of the file nor its name is in anything that's sent.
+    final sent = jsonEncode([for (final r in ark.records.all) [r.key, r.values]]);
+    expect(sent.contains('Private'), isFalse);
+    expect(sent.contains('made-up'), isFalse);
+    // Clearing what was downloaded leaves it.
+    await t.runAsync(ark.shelf.clear);
+    expect((await t.runAsync(() async => (await ark.shelf.open(f.key)).contents))!.single.title, 'Private talk');
+    // JW Library's file is made without it, and still passes its check.
+    final (_, holds) = (await t.runAsync(() async => Backup.open(madeUp()).merged(ark.records, DateTime.now())))!;
+    expect(holds.containsKey('note/mine'), isFalse);
+    await t.runAsync(() => ark.dropOwn(f));
+    expect(await t.runAsync(() => ark.vault.hasFile(f.file)), isFalse);
+    expect(ark.study.notes.single.id, 'mine');
   });
 
   testWidgets('highlights sit on the words themselves', (t) async {
     final ark = await open(t, surface, bible: true);
-    await t.tap(tab('Bible'));
-    await settle(t);
+    await to(t, 'Bible');
     final marked = t.widgetList<MarkedText>(find.byType(MarkedText)).where((m) => m.marks.isNotEmpty).toList();
     expect(marked, isNotEmpty);
     expect(ark.counting.of, ark.study.marks.length);
@@ -334,8 +511,7 @@ void main() {
   for (final size in [phone, surface]) {
     testWidgets('words are highlighted, recoloured, noted and cleared (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, bible: true);
-      await t.tap(tab('Bible'));
-      await settle(t);
+      await to(t, 'Bible');
       await press(t, find.text('Ro'));
       final state = find.byType(MarkedText).evaluate().map((e) => (e as StatefulElement).state as MarkedTextState).firstWhere((s) => s.widget.block.pid == 2);
       final text = state.widget.block.text;
@@ -372,7 +548,7 @@ void main() {
       expect((ark.study.marks.single.id, ark.study.marks.single.colour), (m.id, 4));
 
       await touch();
-      await t.tap(find.byTooltip('Write a note on it'));
+      await t.tap(find.widgetWithText(TextButton, 'Note'));
       await settle(t);
       await write(t, 'About these words');
       final n = ark.study.notes.single;
@@ -394,8 +570,7 @@ void main() {
 
   testWidgets('a highlight can run over several verses, and goes when tapped elsewhere', (t) async {
     final ark = await open(t, surface, samples: false, bible: true);
-    await t.tap(tab('Bible'));
-    await settle(t);
+    await to(t, 'Bible');
     await press(t, find.text('Ro'));
     MarkedTextState verse(int v) => find.byType(MarkedText).evaluate().map((e) => (e as StatefulElement).state as MarkedTextState).firstWhere((s) => s.widget.block.pid == v);
     Offset at(int v, String w) => verse(v).place(verse(v).widget.block.text.indexOf(w), verse(v).widget.block.text.indexOf(w) + w.length)!.center;
@@ -426,10 +601,10 @@ void main() {
 
   testWidgets('an article is read here, and a note goes on its paragraph', (t) async {
     final ark = await open(t, phone, samples: false);
-    await t.tap(tab('Library'));
+    await to(t, 'Library');
+    await t.enterText(find.byType(TextField).hitTestable(), 'enjoy life forever!');
     await settle(t);
-    await scrollTo(t, find.text('Books and brochures'));
-    await press(t, find.text('Enjoy Life Forever!'));
+    await press(t, find.textContaining('An Interactive Bible Course'));
     await press(t, find.text('A Made-up Article'));
     await settle(t, until: () => find.bySemanticsLabel('Paragraph 1, write a note').evaluate().isNotEmpty);
     await t.tap(find.bySemanticsLabel('Paragraph 1, write a note'));

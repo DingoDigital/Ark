@@ -12,6 +12,7 @@ import 'motion.dart';
 import 'parts.dart';
 import 'passages.dart';
 import 'reader/article.dart';
+import 'reader/bible.dart';
 import 'study.dart';
 
 @immutable
@@ -61,7 +62,7 @@ class _ChapterPageState extends State<ChapterPage> {
   }
 
   int get _book => widget.start.book;
-  String get _name => '${books[_book - 1].name} $_chapter';
+  String get _name => '${widget.ark.bible?.name(_book) ?? books[_book - 1].name} $_chapter';
 
   /// Counts as read after a moment, not when leafing past.
   void _note() {
@@ -85,7 +86,7 @@ class _ChapterPageState extends State<ChapterPage> {
 
   Widget _page(BuildContext context) {
     final look = Look.of(context), book = books[_book - 1], ark = widget.ark, study = ark.study;
-    final used = study.chaptersIn(book.number), text = ark.bible?.chapter(_book, _chapter), pages = study.mentions(_book, _chapter);
+    final bible = ark.bible, used = study.chaptersIn(book.number), had = bible?.chapter(_book, _chapter), text = had == null || had.isEmpty ? null : had, pages = study.mentions(_book, _chapter);
     final held = {for (final v in study.chapter(book.number, _chapter)) v.verse: v};
     final verses = ({0, ...held.keys, ...?text?.keys, ...pages.keys}.toList()..sort());
     // Without the text, highlights are drawn to one scale in a chapter.
@@ -93,6 +94,7 @@ class _ChapterPageState extends State<ChapterPage> {
     final empty = text == null && held.isEmpty && pages.isEmpty;
     return Scaffold(
       appBar: AppBar(title: Text(_name), actions: [
+        BibleButton(ark: ark),
         IconButton(tooltip: 'Chapter before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _chapter > 1 ? () => _to(_chapter - 1) : null),
         IconButton(tooltip: 'Next chapter', icon: const Icon(Icons.chevron_right_rounded), onPressed: _chapter < book.chapters ? () => _to(_chapter + 1) : null),
         const SizedBox(width: 10),
@@ -122,11 +124,13 @@ class _ChapterPageState extends State<ChapterPage> {
               child: Passages(
               key: ValueKey(_chapter),
               ark: ark,
+              canMark: bible?.marks ?? false,
+              way: bible?.fromRight ?? false ? TextDirection.rtl : null,
               target: _chapter == widget.start.chapter ? widget.start.verse : null,
               onPage: (p) => Go.of(context).page(p),
               top: [
-                if (text == null) Padding(padding: const EdgeInsets.fromLTRB(12, 4, 0, 12), child: BibleOffer(ark: ark)),
-                if (empty) Padding(padding: const EdgeInsets.all(24), child: Text('Nothing in this chapter yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
+                if (bible == null) Padding(padding: const EdgeInsets.fromLTRB(12, 4, 0, 12), child: BibleOffer(ark: ark)) else if (text == null) Padding(padding: const EdgeInsets.all(24), child: Text('This Bible doesn\'t have this book yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
+                if (empty && had == null) Padding(padding: const EdgeInsets.all(24), child: Text('Nothing in this chapter yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
               ],
               all: [
                 for (final v in verses)
@@ -136,7 +140,7 @@ class _ChapterPageState extends State<ChapterPage> {
                     name: v == 0 ? _name : 'Verse $v',
                     addLabel: v == 0 ? 'Note on this chapter' : null,
                     block: text?[v] == null ? null : Block(BlockKind.text, pid: v, runs: [Run(text![v]!)]),
-                    marks: held[v]?.marks ?? const [],
+                    marks: [for (final m in held[v]?.marks ?? const <Mark>[]) bible == null || (bible.marks && bible.same(m.symbol, m.language)) ? m : m.elsewhere],
                     notes: held[v]?.notes ?? const [],
                     pages: pages[v] ?? const [],
                     bars: words,
@@ -176,6 +180,113 @@ class BibleOffer extends StatelessWidget {
                   if (wrong != null && context.mounted) say(context, wrong);
                 },
         ),
+      );
+}
+
+/// The language it's read in, and the way to change it.
+class BibleButton extends StatelessWidget {
+  const BibleButton({super.key, required this.ark});
+  final Ark ark;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, _) {
+        final small = MediaQuery.sizeOf(context).width < 480 || MediaQuery.textScalerOf(context).scale(10) > 13;
+        void open() => pickBible(context, ark);
+        return small ? IconButton(tooltip: 'Language: ${ark.bibleName(ark.bibleCode)}', icon: const Icon(Icons.translate_rounded), onPressed: open) : TextButton.icon(onPressed: open, icon: const Icon(Icons.translate_rounded, size: 19), label: Text(ark.bibleName(ark.bibleCode)));
+      });
+}
+
+/// Which Bible to read, or to show in the verse box.
+Future<void> pickBible(BuildContext context, Ark ark, {bool box = false}) => showDialog<void>(context: context, builder: (_) => _Bibles(ark: ark, box: box));
+
+class _Bibles extends StatefulWidget {
+  const _Bibles({required this.ark, required this.box});
+  final Ark ark;
+  final bool box;
+  @override
+  State<_Bibles> createState() => _BiblesState();
+}
+
+class _BiblesState extends State<_Bibles> {
+  final _words = TextEditingController();
+  List<Tongue>? _all;
+  String? _wrong, _going;
+
+  @override
+  void initState() {
+    super.initState();
+    Bible.tongues(widget.ark.folder!).then((l) => mounted ? setState(() => _all = l) : null, onError: (_) => mounted ? setState(() => _wrong = 'No connection to jw.org, so only what\'s on this device can be picked.') : null);
+  }
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(String code) async {
+    if (_going != null) return;
+    setState(() {
+      _going = code;
+      _wrong = null;
+    });
+    final wrong = await widget.ark.readIn(code, box: widget.box);
+    if (!mounted) return;
+    if (wrong == null) return Navigator.of(context).pop();
+    setState(() {
+      _going = null;
+      _wrong = wrong;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: widget.ark,
+        builder: (context, _) {
+          final look = Look.of(context), ark = widget.ark, now = widget.box ? ark.boxCode : ark.bibleCode, q = _words.text.trim().toLowerCase(), kept = ark.keptBibles;
+          bool fits(String name) => q.isEmpty || name.toLowerCase().contains(q);
+          final here = [for (final c in {...kept, Bible.english, Bible.old}) if (fits(ark.bibleName(c))) c], more = [for (final t in _all ?? const <Tongue>[]) if (!here.contains(t.code) && t.code != Bible.english && fits(t.name)) t];
+          Widget row(String code, String name, String under) => Padding(
+                padding: const EdgeInsets.only(bottom: 2),
+                child: Material(
+                  color: code == now ? look.some : Colors.transparent,
+                  borderRadius: BorderRadius.circular(14),
+                  clipBehavior: Clip.antiAlias,
+                  child: Line(
+                    title: name,
+                    under: _going == code && ark.fetching != null ? 'Downloading… ${(ark.fetching! * 100).round()}%' : under,
+                    end: code == now ? Icon(Icons.check_rounded, color: look.accent) : code.isEmpty || kept.contains(code) ? null : Icon(Icons.download_rounded, size: 20, color: look.quiet),
+                    onTap: () => _pick(code),
+                  ),
+                ),
+              );
+          return Dialog(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 460, maxHeight: 640),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 18, 14, 10),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(widget.box ? 'Bible in the verse box' : 'Read the Bible in', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: look.ink))),
+                  const SizedBox(height: 12),
+                  DecoratedBox(decoration: BoxDecoration(color: look.soft, borderRadius: BorderRadius.circular(30)), child: SearchPill(hint: 'Find a language', controller: _words, onChanged: (_) => setState(() {}))),
+                  if (_wrong != null) Padding(padding: const EdgeInsets.fromLTRB(8, 10, 8, 0), child: Text(_wrong!, style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
+                  const SizedBox(height: 8),
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: here.length + more.length + 1,
+                      itemBuilder: (context, i) {
+                        if (i == 0) return widget.box && q.isEmpty ? row('', 'The same as I read in', '') : const SizedBox.shrink();
+                        if (i <= here.length) return row(here[i - 1], ark.bibleName(here[i - 1]), kept.contains(here[i - 1]) ? 'On this device' : 'About 16 MB, from jw.org');
+                        return row(more[i - 1 - here.length].code, more[i - 1 - here.length].name, '');
+                      },
+                    ),
+                  ),
+                  Align(alignment: Alignment.centerRight, child: TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Close'))),
+                ]),
+              ),
+            ),
+          );
+        },
       );
 }
 

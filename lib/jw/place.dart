@@ -1,3 +1,5 @@
+import 'names.dart';
+
 /// Where a note or highlight sits, by what it points at and never by a
 /// device's own row number: JW Library's `Location` (docs/FORMAT.md).
 class Place {
@@ -29,22 +31,75 @@ class Place {
   String get publication => '${symbol ?? ''}|$issue';
 }
 
-const _titles = {
-  'w': 'The Watchtower', 'ws': 'The Watchtower (Simplified)', 'wp': 'The Watchtower (Public)', 'g': 'Awake!', //
-  'mwb': 'Life and Ministry Workbook', 'lff': 'Enjoy Life Forever!', 'lfb': 'Lessons You Can Learn From the Bible',
-  'nwtsty': 'Bible (Study Edition)', 'nwt': 'Bible', 'sjj': 'Sing Out Joyfully', 'it': 'Insight on the Scriptures',
-  'jy': 'Jesus: The Way, the Truth, the Life', 'od': 'Organized to Do Jehovah’s Will', 'es': 'Examining the Scriptures Daily',
-  'bhs': 'What Can the Bible Teach Us?', 'jr': 'God’s Word for Us Through Jeremiah', 'rr': 'Pure Worship of Jehovah', 'cl': 'Draw Close to Jehovah', 'ia': 'Imitate Their Faith', 'lv': 'Keep Yourselves in God’s Love',
-  'lvs': 'How to Remain in God’s Love', 'th': 'Apply Yourself to Reading and Teaching', 'be': 'Theocratic Ministry School Education', 'lr': 'Learn From the Great Teacher', 'bt': 'Bearing Thorough Witness',
-  'wcg': 'Walk Courageously With God', 'fg': 'Good News From God!', 'hf': 'Your Family Can Be Happy', 'll': 'Listen to God and Live Forever',
+/// Where a publication belongs on the shelf.
+enum Sort {
+  watchtower('Watchtower'),
+  workbook('Workbook'),
+  book('Books'),
+  brochure('Brochures'),
+  daily('Daily text'),
+  awake('Awake!'),
+  tract('Tracts'),
+  yearbook('Yearbooks'),
+  bible('Bibles'),
+  programme('Programmes'),
+  series('From jw.org'),
+  own('My files'),
+  other('Other');
+
+  const Sort(this.label);
+  final String label;
+}
+
+typedef Known = ({String symbol, String name, Sort sort, int year, bool text});
+
+/// Every publication Ark knows by name, by its symbol.
+final Map<String, Known> publications = {
+  for (final (s, n, k) in const [('w', 'The Watchtower', Sort.watchtower), ('ws', 'The Watchtower (Simplified)', Sort.watchtower), ('wp', 'The Watchtower (Public)', Sort.watchtower), ('g', 'Awake!', Sort.awake), ('mwb', 'Life and Ministry Workbook', Sort.workbook)]) s: (symbol: s, name: n, sort: k, year: 0, text: true),
+  for (final l in catalogue.trim().split('\n'))
+    if (l.split('|') case [final s, final k, final y, final n])
+      s: (
+        symbol: s, name: n, year: int.parse(y), text: k.endsWith('+'), //
+        sort: switch (k[0]) { 'k' => Sort.book, 'r' => Sort.brochure, 't' => Sort.tract, 'd' => Sort.daily, 'y' => Sort.yearbook, 's' => Sort.series, 'p' => Sort.programme, 'b' => Sort.bible, _ => Sort.other },
+      ),
 };
+
+/// Some symbols carry their year, such as `w08` or `g93`.
+Known? _known(String symbol) => publications[symbol] ?? publications[symbol.replaceAll(RegExp(r'\d+$'), '')];
+
+/// The issues of a magazine or the workbook that can be read here, newest
+/// first, as `Place.publication` writes them.
+List<String> issuesOf(String symbol, DateTime now) {
+  String key(int year, int month) => '$symbol|$year${'$month'.padLeft(2, '0')}00';
+  final wanted = switch (symbol) {
+    'w' => [for (var d = DateTime(now.year, now.month + 2); d.year > 2015; d = DateTime(d.year, d.month - 1)) key(d.year, d.month)],
+    'mwb' => [for (var d = DateTime(now.year, now.month + 3); d.year > 2015; d = DateTime(d.year, d.month - 1)) if (d.year < 2021 || d.month.isOdd) key(d.year, d.month)],
+    'g' => _awake,
+    'wp' => _public,
+    _ => const [0],
+  };
+  return [for (final w in wanted) if (w is String) w else if (w is int && w < (now.year * 100 + now.month + 2) * 100) '$symbol|$w'];
+}
+
+const _awake = [20261100, 20251100, 20241100, 20231100, 20220700, 20211100, 20210700, 20210300, 20201100, 20200700, 20200300, 20191100, 20190700, 20190300, 20181100, 20180700, 20180300, 20171200, 20171000, 20170800, 20170600, 20170400, 20170200, 20161200, 20161000, 20160800, 20160600, 20160400, 20160200];
+const _public = [20260900, 20250900, 20240700, 20230500, 20220500, 20210900, 20210500, 20210100, 20200900, 20200500, 20200100, 20190900, 20190500, 20190100, 20180900, 20180500, 20180100, 20171100, 20170900, 20170700, 20170500, 20170300, 20170100, 20161100, 20160900, 20160700, 20160500, 20160300, 20160100];
+
+/// The files added on this device, and what they're called. Only ever here.
+Map<String, String> ownNames = const {};
+
+/// A place in a file JW Library doesn't know. It stays between Ark's devices.
+bool isOwnPlace(Object? place) => place is String && place.startsWith('own-');
+
+Sort sortOf(String publication) => ownNames.containsKey(publication) || isOwnPlace(publication) ? Sort.own : _known(publication.split('|').first)?.sort ?? Sort.other;
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /// "The Watchtower, January 2026" for `w|20260100`.
 String publicationName(String publication) {
+  if (ownNames[publication] case final String name) return name;
+  if (isOwnPlace(publication)) return 'A file on another device';
   final [symbol, issue] = publication.split('|');
-  final name = _titles[symbol] ?? _titles[symbol.replaceAll(RegExp(r'\d+$'), '')] ?? (symbol.isEmpty ? 'Other' : symbol);
+  final name = _known(symbol)?.name ?? (symbol.isEmpty ? 'Other' : 'Publication "$symbol"');
   final i = int.parse(issue);
   if (i == 0) return name;
   final year = i ~/ 10000, month = i ~/ 100 % 100, day = i % 100;

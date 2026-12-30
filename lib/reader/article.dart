@@ -52,7 +52,10 @@ class Article {
 
   static final _spaces = RegExp(r'[ \t\r\n]+');
 
-  static Article read(int id, String page) {
+  /// [from] is where the page was in a file of someone's own, which can be laid
+  /// out in any way: every piece of text counts, and gets a number if the file
+  /// has none.
+  static Article read(int id, String page, {String? from}) {
     final body = html.parse(page).body!, asides = <String, String>{}, blocks = <Block>[];
     for (final a in body.querySelectorAll('.extScrpCite, .groupFootnote [id^=footnote]')) {
       asides[a.id] = [
@@ -65,12 +68,13 @@ class Article {
       if (c.any(const {'groupExt', 'groupFootnote', 'gen-field', 'dc-screenReaderText', 'pageNum'}.contains)) return;
       if (name == 'img') {
         final src = e.attributes['src'] ?? '';
-        if (src.isNotEmpty) blocks.add(Block(BlockKind.picture, picture: src, about: e.attributes['alt'] ?? '', boxed: boxed));
+        final to = from == null ? src : _inside(from, src);
+        if (to.isNotEmpty) blocks.add(Block(BlockKind.picture, picture: to, about: e.attributes['alt'] ?? '', boxed: boxed));
         return;
       }
       final kind = switch (name) {
         'h1' => BlockKind.heading,
-        'h2' || 'h3' || 'h4' => BlockKind.subheading,
+        'h2' || 'h3' || 'h4' || 'h5' || 'h6' => BlockKind.subheading,
         'figcaption' => BlockKind.caption,
         'p' when e.parent?.localName == 'figcaption' => BlockKind.caption,
         'p' => c.contains('qu')
@@ -82,8 +86,28 @@ class Article {
                     : BlockKind.text,
         _ => null,
       };
-      final inner = e.children.any((x) => const {'p', 'div', 'ul', 'ol', 'figure'}.contains(x.localName));
-      if (kind == null || inner) {
+      final inner = e.children.any((x) => (from == null ? const {'p', 'div', 'ul', 'ol', 'figure'} : _boxes).contains(x.localName));
+      if (from != null && kind == null && !inner && !_boxes.contains(name) && const {'svg', 'style', 'head', 'title', 'math'}.contains(name)) return;
+      final loose = from != null && kind == null && !inner && name != 'body' && e.text.trim().isNotEmpty;
+      if (from != null && (kind == null || inner) && !loose && e.nodes.any((n) => n is Text && n.data.trim().isNotEmpty)) {
+        // Words between the paragraphs: each stretch is one of its own.
+        var p = Element.tag('p');
+        void done() {
+          if (p.text.trim().isNotEmpty) walk(p, boxed, item || name == 'li');
+          p = Element.tag('p');
+        }
+
+        for (final n in [...e.nodes]) {
+          if (n is Element && (_boxes.contains(n.localName) || n.localName == 'img')) {
+            done();
+            walk(n, boxed, item || name == 'li');
+          } else {
+            p.append(n.clone(true));
+          }
+        }
+        return done();
+      }
+      if ((kind == null || inner) && !loose) {
         for (final x in e.children) {
           walk(x, boxed || c.contains('boxContent') || c.contains('blockTeach'), item || name == 'li');
         }
@@ -94,11 +118,28 @@ class Article {
       }
       final runs = _runs(e);
       if (runs.isEmpty) return;
-      blocks.add(Block(kind, pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed));
+      blocks.add(Block(kind ?? (item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed));
     }
 
     walk(body, false, false);
+    if (from != null && blocks.every((b) => b.pid == null)) {
+      var n = 0;
+      return Article(id, [for (final b in blocks) b.kind == BlockKind.picture ? b : Block(b.kind, pid: ++n, runs: b.runs, number: b.number, boxed: b.boxed)], asides);
+    }
     return Article(id, blocks, asides);
+  }
+
+  static const _boxes = {'p', 'div', 'ul', 'ol', 'li', 'figure', 'section', 'article', 'main', 'header', 'footer', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'blockquote', 'dl', 'dt', 'dd', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'center'};
+
+  /// Where a picture is in the same file; nothing outside it is ever fetched.
+  static String _inside(String from, String src) {
+    final to = Uri.tryParse(src);
+    if (to == null || to.hasScheme || to.hasAuthority) return '';
+    try {
+      return Uri.decodeComponent(Uri(path: from).resolveUri(to).path);
+    } catch (_) {
+      return '';
+    }
   }
 
   static List<Run> _runs(Element e) {

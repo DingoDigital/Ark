@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'look.dart';
+import 'motion.dart';
 
 /// Small pieces several screens share.
 class Heading extends StatelessWidget {
@@ -16,9 +17,12 @@ class Heading extends StatelessWidget {
 
 /// A rounded card.
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.colour, this.onTap});
+  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.colour, this.onTap, this.onTapAt});
   final Widget child;
   final EdgeInsets padding;
+
+  /// Told before [onTap], where on the screen the tap was.
+  final ValueChanged<Offset>? onTapAt;
   final Color? colour;
   final VoidCallback? onTap;
   @override
@@ -28,7 +32,7 @@ class Panel extends StatelessWidget {
       color: colour ?? look.card,
       clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(borderRadius: look.cardShape, side: look.edged && colour == null ? BorderSide(color: look.line) : BorderSide.none),
-      child: onTap == null ? inner : InkWell(onTap: onTap, child: inner),
+      child: onTap == null ? inner : InkWell(onTap: onTap, onTapUp: onTapAt == null ? null : (d) => onTapAt!(d.globalPosition), child: inner),
     );
   }
 }
@@ -68,6 +72,125 @@ class Line extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A few choices in one box, for the main way of looking at something.
+class Segments<T> extends StatelessWidget {
+  const Segments({super.key, required this.all, required this.chosen, required this.onPick});
+  final List<(T, String, IconData?)> all;
+  final T chosen;
+  final ValueChanged<T> onPick;
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), large = MediaQuery.textScalerOf(context).scale(10) > 14;
+    return LayoutBuilder(builder: (context, box) {
+      final icons = box.maxWidth / all.length > 104;
+      return Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(16)),
+        child: Row(children: [
+          for (final (v, name, icon) in all)
+            Expanded(
+              child: Semantics(
+                button: true,
+                selected: v == chosen,
+                child: Material(
+                  color: v == chosen ? look.card : Colors.transparent,
+                  elevation: v == chosen && !look.dark ? 1 : 0,
+                  shadowColor: Colors.black38,
+                  borderRadius: BorderRadius.circular(12),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onPick(v),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 38),
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          if (icon != null && icons && !large) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 18, color: v == chosen ? look.accent : look.quiet)),
+                          Text(name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: v == chosen ? look.ink : look.quiet)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ]),
+      );
+    });
+  }
+}
+
+/// A tag: an outline and a # tell it from the pills that do something.
+class Tag extends StatelessWidget {
+  const Tag(this.text, {super.key, this.on = false, this.onTap, this.onClose});
+  final String text;
+  final bool on;
+  final VoidCallback? onTap, onClose;
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      button: onTap != null,
+      selected: on,
+      child: Material(
+        color: on ? look.fill : Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: on ? look.fill : look.much, width: 1.3)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(9, 0, onClose == null ? 10 : 0, 0),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 32),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('#', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: on ? Colors.white : look.accent)),
+                const SizedBox(width: 3),
+                Flexible(child: Text(text, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: on ? Colors.white : look.ink))),
+                if (onClose != null)
+                  InkResponse(onTap: onClose, radius: 16, child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.close_rounded, size: 14, color: look.quiet, semanticLabel: 'Take off $text'))),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Asks for a few words, such as a folder's name.
+Future<String?> askWords(BuildContext context, String title, {String had = '', String hint = '', required String yes}) => showDialog<String>(context: context, builder: (_) => _Words(title, had, hint, yes));
+
+class _Words extends StatefulWidget {
+  const _Words(this.title, this.had, this.hint, this.yes);
+  final String title, had, hint, yes;
+  @override
+  State<_Words> createState() => _WordsState();
+}
+
+class _WordsState extends State<_Words> {
+  late final _c = TextEditingController(text: widget.had)..selection = TextSelection(baseOffset: 0, extentOffset: widget.had.length);
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  void _done() => _c.text.trim().isEmpty ? null : Navigator.pop(context, _c.text.trim());
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: Text(widget.title),
+        content: TextField(controller: _c, autofocus: true, textCapitalization: TextCapitalization.sentences, onSubmitted: (_) => _done(), decoration: InputDecoration(hintText: widget.hint, filled: true, fillColor: Look.of(context).soft, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          FilledButton(onPressed: _done, child: Text(widget.yes)),
+        ],
+      );
 }
 
 /// A small pill that can be chosen.
@@ -190,11 +313,14 @@ class Narrow extends StatelessWidget {
   final List<Widget> children;
   final double bottom, width;
   @override
-  Widget build(BuildContext context) => ListView(
-        padding: EdgeInsets.only(bottom: bottom + MediaQuery.paddingOf(context).bottom),
-        children: [
-          Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children))),
-        ],
+  Widget build(BuildContext context) => Glide(
+        builder: (scroll) => ListView(
+          controller: scroll,
+          padding: EdgeInsets.only(bottom: bottom + MediaQuery.paddingOf(context).bottom),
+          children: [
+            Center(child: ConstrainedBox(constraints: BoxConstraints(maxWidth: width), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children))),
+          ],
+        ),
       );
 }
 

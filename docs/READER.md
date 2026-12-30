@@ -40,6 +40,22 @@ Reading says how many fit.
 - Not every publication is offered as EPUB: those open in JW Library.
 - `ARK_BIBLE=1 flutter test test/reader` tries it on the real jw.org.
 
+## Languages
+- Bibles come from jw.org by language and are offered in Reading and on the Bible
+  page; the verse box has its own choice. Highlights belong to words, so one
+  is on its words only in the language it was made in, else a bar.
+
+## Own files (`lib/reader/own.dart`)
+- His private files, added by hand: EPUB, .docx, .txt, .html. The file stays on
+  this device (`own files`, never sent, not counted in the space and never
+  cleared). Not in the repo, a test or the mailbox, and neither is the file's
+  name.
+- Highlights and notes on it sync like any. The key is made from the contents,
+  so the same file added on another device finds them; where the document
+  numbers match notes he has, it's JW Library's own name for it.
+- Places on `own-` files don't exist in JW Library, so they're left out of its
+  file (`_apart`), and their notes stay in Ark.
+
 ## Making highlights (`lib/marking.dart`, `lib/mark_bar.dart`)
 Luca compared Ark's highlights with JW Library's and found them right
 (2026-12-30), so Ark makes them too, counted the same way.
