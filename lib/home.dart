@@ -221,7 +221,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   }
 
   void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
-  void _sticky(Leaf? p, {String folder = ''}) => openSticky(context, ark, page: p, folder: folder);
+  void _sticky(Leaf? p, {String folder = '', String? id, VoidCallback? onKept}) => openSticky(_navs[_tab]!.currentContext!, ark, page: p, folder: folder, id: id, onKept: onKept);
 
   /// The floating boxes, the one in front last. [what] is a [Cite] or a [PubCite].
   List<({Object what, BoxPlace place})> _boxes = [];
@@ -356,9 +356,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         );
         final typing = MediaQuery.viewInsetsOf(context).bottom > 0, alone = _alone == _tab, one = MediaQuery.textScalerOf(context).scale(10) > 15;
         return PopScope(
-          canPop: _tab == Tab.home && !(_deep[_tab] ?? false),
+          canPop: _tab == Tab.home && !_boxed && !(_deep[_tab] ?? false),
           onPopInvokedWithResult: (popped, _) {
             if (popped) return;
+            if (_boxed) return _back();
             final nav = _navs[_tab]!.currentState!;
             if (nav.canPop()) {
               nav.pop();

@@ -4,7 +4,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import 'bubble.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'look.dart';
@@ -316,7 +315,7 @@ class _RichViewState extends State<RichView> {
     var at = 0;
     for (final p in l.pieces) {
       if (p.part case final b?) {
-        out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: BubbleView(b, size: size)));
+        out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: PartView(b, style: TextStyle(fontSize: size), home: widget.home)));
         at += p.text.length;
         continue;
       }
@@ -335,6 +334,49 @@ class _RichViewState extends State<RichView> {
       at = end;
     }
     return out;
+  }
+}
+
+/// Plain words in a list, in which a reference can be tapped all the same.
+class Cited extends StatefulWidget {
+  const Cited(this.text, {super.key, required this.style, this.most});
+  final String text;
+  final TextStyle style;
+  final int? most;
+  @override
+  State<Cited> createState() => _CitedState();
+}
+
+class _CitedState extends State<Cited> {
+  final _taps = <TapGestureRecognizer>[];
+  void _clear() {
+    for (final t in _taps) {
+      t.dispose();
+    }
+    _taps.clear();
+  }
+
+  @override
+  void dispose() {
+    _clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    _clear();
+    final go = Go.maybeOf(context), look = Look.of(context), out = <InlineSpan>[];
+    var at = 0;
+    for (final r in go == null ? const <({int start, int end, Object to})>[] : go.ark.refs(widget.text)) {
+      if (r.start < at) continue;
+      _taps.add(TapGestureRecognizer()..onTap = () => go!.open(r.to));
+      out
+        ..add(TextSpan(text: widget.text.substring(at, r.start)))
+        ..add(TextSpan(text: widget.text.substring(r.start, r.end), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click, style: TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent.withValues(alpha: .45))));
+      at = r.end;
+    }
+    out.add(TextSpan(text: widget.text.substring(at)));
+    return Text.rich(TextSpan(children: out), style: widget.style, maxLines: widget.most, overflow: widget.most == null ? null : TextOverflow.ellipsis);
   }
 }
 

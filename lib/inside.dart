@@ -33,6 +33,7 @@ class PartView extends StatelessWidget {
         final TablePart t => _TableView(t, style: style, onChange: onChange, onDrop: onDrop),
         final ClipPart c => ClipCard(id: c.id, onDrop: onDrop),
         final Bubble b => BubbleView(b, size: style.fontSize!),
+        final Pin p => PinView(p, size: style.fontSize!, writing: onDrop != null),
         final ScrollPart s => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: ScrollLink(id: s.id, home: home, onDrop: onDrop)),
       };
 }
@@ -44,12 +45,12 @@ class PartBuilder extends EmbedBuilder {
   final String key;
   final String home;
 
-  /// A bubble stands among the words; the rest has a line to itself.
+  /// A bubble or a pin stands among the words; the rest has a line to itself.
   @override
-  bool get expanded => key != 'bubble';
+  bool get expanded => key != 'bubble' && key != 'pin';
   @override
   WidgetSpan buildWidgetSpan(Widget widget) => WidgetSpan(alignment: PlaceholderAlignment.middle, child: widget);
-  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble']) PartBuilder(k, home: home)];
+  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble', 'pin']) PartBuilder(k, home: home)];
 
   @override
   Widget build(BuildContext context, EmbedContext embedContext) {
@@ -61,10 +62,10 @@ class PartBuilder extends EmbedBuilder {
     }
 
     final style = embedContext.textStyle, view = PartView(part, style: style, home: home, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
-    // Only its name goes along under the finger, except for a bubble.
+    // Only its name goes along under the finger, except for a bubble or a pin.
     return Movable(
       what: (from: c, at: () => node.documentOffset),
-      feedback: part is Bubble ? BubbleView(part, size: style.fontSize ?? 17, lifted: true) : _Carried(part),
+      feedback: switch (part) { Bubble() => BubbleView(part, size: style.fontSize ?? 17, lifted: true), Pin() => PinView(part, size: (style.fontSize ?? 17) * 1.15, writing: true), _ => _Carried(part) },
       child: view,
     );
   }

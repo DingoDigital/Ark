@@ -43,7 +43,7 @@ void main() {
     testWidgets('a study with a picture, a table and a study in it (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, native: TestNative()..picture = madeUpPicture());
       Future<void> add(String what) async {
-        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or study'));
+        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study'));
         await settle(t);
         await t.ensureVisible(find.text(what).last);
         await settle(t);

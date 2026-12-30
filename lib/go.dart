@@ -24,7 +24,9 @@ class Go extends InheritedWidget {
   final void Function(String publication, int document, {int? paragraph}) document;
   final void Function(String publication) publication;
   final void Function(Leaf? page, {String folder, String? id, String under}) page;
-  final void Function(Leaf? page, {String folder}) sticky;
+
+  /// A sticky note; for a new one [id], and what to do once it's kept.
+  final void Function(Leaf? page, {String folder, String? id, VoidCallback? onKept}) sticky;
   final void Function(Note note) note;
   final VoidCallback newNote;
   final void Function(Tab tab, {bool search}) tab;

@@ -23,14 +23,14 @@ void main() {
       {'insert': 'First '}, {'insert': verse('Rom 12:2-4').op}, {'insert': ' leads to '}, {'insert': const Bubble(PubCite('w|20180600', 'w18.06 7 ¶16', page: 7, from: 16, to: 16)).op}, {'insert': '\nThen more\n'}, {'insert': const ClipPart('a1').op}, {'insert': '\n'}, //
     ]);
     expect(r.lines.length, 3);
-    expect(r.lines[0].pieces.map((p) => p.part?.name ?? p.text), ['First ', 'Romans 12:2-4', ' leads to ', 'w18.06 7 ¶16']);
+    expect(r.lines[0].pieces.map((p) => p.part?.words ?? p.text), ['First ', 'Romans 12:2-4', ' leads to ', 'w18.06 7 ¶16']);
     expect(r.text, 'First Romans 12:2-4 leads to w18.06 7 ¶16\nThen more');
     expect(r.written, isNot(contains('Romans')));
     final again = Rich.parse(r.kept)!;
     expect(again.kept, r.kept);
     expect(Rich.on(r.text, r.kept).changed, isFalse);
-    expect((again.lines[0].pieces[1].part!.to as Cite).verses, [(2, 4)]);
-    expect(again.lines[0].pieces[3].part!.to, const PubCite('w|20180600', 'w18.06 7 ¶16', page: 7, from: 16, to: 16));
+    expect(((again.lines[0].pieces[1].part! as Bubble).to as Cite).verses, [(2, 4)]);
+    expect((again.lines[0].pieces[3].part! as Bubble).to, const PubCite('w|20180600', 'w18.06 7 ¶16', page: 7, from: 16, to: 16));
     // What a file brought along isn't written down anywhere.
     expect(jsonOf(Bubble(plain(const PubCite('w|20180600', 'a', document: 1, words: 'Copied words')))), isNot(contains('Copied')));
   });
@@ -84,12 +84,12 @@ void main() {
       final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
       c.updateSelection(const TextSelection.collapsed(offset: 12), ChangeSource.local);
       await t.pump();
-      await t.tap(find.byTooltip('Add a bubble, audio, picture, table or study').hitTestable());
+      await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
       await settle(t);
       await t.tap(find.text('Bubble').hitTestable());
       await settle(t);
       expect(find.byType(BubbleView), findsOneWidget);
-      expect(of(c).lines.first.pieces[1].part?.name, 'Romans 12:2');
+      expect(of(c).lines.first.pieces[1].part?.words, 'Romans 12:2');
 
       // Held and dragged to the second line.
       final from = t.getCenter(find.byType(BubbleView));
@@ -116,7 +116,7 @@ void main() {
       expect(find.byType(BubbleView), findsOneWidget);
       await t.pump(const Duration(seconds: 2));
       await settle(t);
-      expect(ark.study.page('s')!.rich.lines[1].pieces.any((p) => p.part?.name == 'Romans 12:2'), isTrue);
+      expect(ark.study.page('s')!.rich.lines[1].pieces.any((p) => p.part?.words == 'Romans 12:2'), isTrue);
       expect(t.takeException(), isNull);
     });
   }
@@ -165,7 +165,7 @@ void main() {
     await t.tap(find.text('A new study'));
     await settle(t);
     await t.runAsync(() => f.timeout(const Duration(seconds: 2)));
-    expect(ark.study.pages.single.rich.lines.single.pieces.first.part?.name, 'Romans 1:16');
+    expect(ark.study.pages.single.rich.lines.single.pieces.first.part?.words, 'Romans 1:16');
     expect(ark.study.pages.single.name, 'Romans 1:16');
   });
 }

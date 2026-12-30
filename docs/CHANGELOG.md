@@ -163,3 +163,7 @@
    top of the page. It stays at the end.
 51. [~] 2026-12-30. A note on a whole chapter wasn't at the chapter in JW Library. In
    Ark's file it's on the first verse now, also those restored before.
+52. [~] 2026-12-30. Sticky notes: bullet points, and their references open, in the note and
+   in the list. The phone's back button closes a floating box first.
+53. [~] 2026-12-30. Sticky notes pinned to a place in a study, new or there already. A tap
+   on the pin brings the note up, and the note says where it's pinned.

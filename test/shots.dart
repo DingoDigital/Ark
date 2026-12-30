@@ -34,6 +34,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'jw/made_up.dart';
@@ -350,7 +351,7 @@ void main() {
         await shot(t, '$name-32-study');
         await t.tap(find.byTooltip('Write').hitTestable());
         await settle(t);
-        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or study').hitTestable());
+        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
         await shot(t, '$name-33-study-write');
         await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -220));
         await settle(t);
@@ -404,6 +405,39 @@ void main() {
         await shot(t, '$name-37-bookmarks');
         await t.tap(find.byTooltip(RegExp('^Change ')).hitTestable().first);
         await shot(t, '$name-38-bookmark-menu');
+      });
+      await part('pin', () async {
+        await t.runAsync(() async {
+          final n = Rich.ops(const [{'insert': 'Compare Romans 12:2'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'See w18.06 7'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Look for a picture'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}]);
+          await ark.savePage('n1', title: 'What made the difference', text: n.text, rich: n.kept, section: 'Talks', sticky: true, colour: 1);
+          await ark.savePage('n2', title: 'Ask about this', text: 'x', section: 'Talks', sticky: true, colour: 3);
+          await ark.savePage('n3', title: 'No colour', text: 'x', section: 'Talks', sticky: true);
+          final r = Rich.ops([
+            {'insert': 'What changes a person?'}, {'insert': '\n', 'attributes': {'header': 2}}, //
+            {'insert': 'It starts with the mind'}, {'insert': const Pin('n1').op}, {'insert': ' and that leads to what is done, day after day, until it is a habit.\nThen it shows'}, {'insert': const Pin('n2').op}, {'insert': ' in how others are treated.\nA last line'}, {'insert': const Pin('n3').op}, {'insert': '\n'},
+          ]);
+          await ark.savePage('pins', title: 'Being transformed', text: r.text, rich: r.kept, section: 'Talks');
+        });
+        await go('Notes');
+        await t.tap(find.text('Talks').hitTestable().first);
+        await shot(t, '$name-60-pin-list');
+        await tab('Being transformed');
+        await shot(t, '$name-61-pin-read');
+        await t.tap(find.byTooltip('What made the difference').hitTestable());
+        await shot(t, '$name-62-pin-open');
+        await t.tapAt(t.getTopLeft(find.byType(QuillEditor).last) + const Offset(150, 14));
+        await settle(t);
+        await t.tap(find.textContaining('Open Romans').hitTestable());
+        await settle(t);
+        await shot(t, '$name-63-pin-verse');
+        await back();
+        await back();
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
+        await shot(t, '$name-64-pin-write');
+        await t.tap(find.text('Sticky note').hitTestable().last);
+        await shot(t, '$name-65-pin-pick');
       });
       await part('bubble', () async {
         await t.runAsync(() async {

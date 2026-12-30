@@ -149,13 +149,19 @@ How each area works and why. Read the section before changing it.
 - A page's `section` is its folder; "Talks/Public talks" is a folder in a
   folder; an empty one is kept as a `folder` record. After Apple Notes: boxes on
   a phone, a list at the side from 1060 wide.
-- A sticky note is a page with `sticky`: colour, short, ticked off in the list.
+- A sticky note is a page with `sticky`: colour, short, ticked off in the list. It opens
+  over the page (`pop(under: true)`), not over all of Ark: the floating boxes come on
+  top of it, and `Go` is there for its references.
 - Kinds (All, Pages, JW notes, Bible) are a switch; tags are outlined with #.
 
 ## Parts of a study (`lib/inside.dart`, `lib/bubble.dart`, `lib/player.dart`)
 - Pictures, tables, studies in studies, recordings and bubbles (a verse or a
   publication) are each one piece in `rich`. Drag one about; it drops between words
   or on a line of its own.
+- A pin (`Pin`) stands among the words like a bubble and holds only a sticky note's id.
+  A new note is pinned when it's first kept. Deleted, its pin is faint while writing
+  and unseen while reading. Ark before 0.12 doesn't know pins and drops them from a
+  study that's changed there.
 - "Study" is the name on screen since 0.7.0 (his pick; before: page, then scroll). In
   the data it's still `page`, a part of one still `scroll`: never rename those.
 - A recording's wave is kept with it; drag along it to seek.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:desktop_drop/desktop_drop.dart';
@@ -383,7 +384,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     if (to != _drop) HapticFeedback.selectionClick();
     setState(() {
       _drop = to;
-      _line = partAt(sheet.control, what.at()) is Bubble ? Rect.fromLTWH(top.dx - 1.5, top.dy, 3, caret.height) : Rect.fromLTWH(0, top.dy + (caret.height > 60 ? 0 : caret.height), me.size.width, 3);
+      _line = partAt(sheet.control, what.at()) is Small ? Rect.fromLTWH(top.dx - 1.5, top.dy, 3, caret.height) : Rect.fromLTWH(0, top.dy + (caret.height > 60 ? 0 : caret.height), me.size.width, 3);
     });
     final s = Scrollable.maybeOf(context);
     if (s != null) (_edge ??= EdgeDraggingAutoScroller(s, velocityScalar: 24)).startAutoScrollIfNecessary(Rect.fromCenter(center: at, width: 40, height: 90));
@@ -527,7 +528,7 @@ class _ToolsState extends State<Tools> {
     Widget opens(IconData icon, String name, String id, {bool on = false}) => button(icon, name, () => setState(() => _open = _open == id ? '' : id), on: on || _open == id);
     final gap = Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 5), color: look.ink.withValues(alpha: .14));
     List<Widget> row() => [
-          if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, audio, picture, table or study', 'add'),
+          if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, sticky note, audio, picture, table or study', 'add'),
           if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
           set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
           set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
@@ -1189,7 +1190,7 @@ Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String ti
 
 /// A study, with everything the note form has and more.
 class PageEditor extends StatefulWidget {
-  const PageEditor({super.key, required this.ark, this.page, this.id, this.under = '', this.folder = '', this.sticky = false, this.onDone});
+  const PageEditor({super.key, required this.ark, this.page, this.id, this.under = '', this.folder = '', this.sticky = false, this.onDone, this.onKept});
   final Ark ark;
   final Leaf? page;
 
@@ -1204,17 +1205,21 @@ class PageEditor extends StatefulWidget {
 
   /// Beside a list: what to do when it's deleted. Else it closes itself.
   final VoidCallback? onDone;
+
+  /// A new one has something in it for the first time.
+  final VoidCallback? onKept;
   @override
   State<PageEditor> createState() => _PageEditorState();
 }
 
-/// Sticky notes open over whatever is on the screen.
-Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folder = ''}) => pop<void>(
+/// Sticky notes open over whatever page is on the screen.
+Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folder = '', String? id, VoidCallback? onKept}) => pop<void>(
       context: context,
+      under: true,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
         insetPadding: const EdgeInsets.all(16),
-        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: PageEditor(ark: ark, page: page, folder: folder, sticky: true)),
+        child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: PageEditor(ark: ark, page: page, folder: folder, id: id, onKept: onKept, sticky: true)),
       ),
     );
 
@@ -1256,7 +1261,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   void _added(Part p) {
     final c = _sheet.control;
     c.updateSelection(TextSelection.collapsed(offset: c.document.length - 1), ChangeSource.local);
-    p is Bubble ? insertBubbles(c, [p]) : insertPart(c, p);
+    p is Small ? insertBubbles(c, [p]) : insertPart(c, p);
     setState(() {});
     saveNow();
   }
@@ -1266,6 +1271,18 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (makeBubbles(c, ark)) return;
     final all = await askBubbles(context, ark);
     if (all != null && mounted) insertBubbles(c, all);
+  }
+
+  /// One that's there already, or a new one: that's pinned as soon as there's
+  /// something in it.
+  Future<void> _pin() async {
+    final to = await pickSticky(context, ark);
+    if (to == null || !mounted) return;
+    if (to.isNotEmpty) return insertBubbles(_sheet.control, [Pin(to)]);
+    final id = Ark.newId();
+    Go.of(context).sticky(null, id: id, folder: _section, onKept: () {
+      if (mounted) insertBubbles(_sheet.control, [Pin(id)]);
+    });
   }
 
   Future<void> _clip() async {
@@ -1344,10 +1361,12 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> Function()? job() {
     if (_deleted) return null;
     final title = _title.text.trim(), rich = _sheet.changed ? _sheet.rich : null, section = _section, fresh = _fresh;
-    if (fresh && title.isEmpty && (rich == null || rich.lines.every((l) => l.part == null && l.words.trim().isEmpty))) return null;
+    if (fresh && title.isEmpty && (rich == null || rich.lines.every((l) => l.part == null && l.words.trim().isEmpty && l.pieces.every((p) => p.part == null)))) return null;
     final add = _tags.difference(_hadTags), drop = _hadTags.difference(_tags);
     if (!fresh && title == _hadTitle && rich == null && section == _hadSection && _colour == _hadColour && add.isEmpty && drop.isEmpty) return null;
     final newTitle = fresh || title != _hadTitle ? title : null, newSection = fresh || section != _hadSection ? section : null, colour = (fresh && widget.sticky) || _colour != _hadColour ? _colour : null;
+    // The last save comes while the window goes: nothing may be drawn then.
+    if (fresh && widget.onKept != null) Future.microtask(widget.onKept!);
     _fresh = false;
     _hadTitle = title;
     _hadSection = section;
@@ -1406,19 +1425,45 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         const SizedBox(height: 8),
         Flexible(child: SingleChildScrollView(child: SheetField(ark: ark, sheet: _sheet, style: words, minHeight: 90))),
         const SizedBox(height: 10),
+        ..._pinned(),
         Dots(chosen: _colour, none: true, onPick: (c) => _set(() => _colour = c)),
         Row(children: [
           Expanded(child: SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75))),
-          IconButton(tooltip: 'To do', icon: const Icon(Icons.checklist_rounded), onPressed: () {
-            final on = _sheet.control.getSelectionStyle().attributes.containsKey('list');
-            _sheet.control.formatSelection(on ? Attribute.clone(Attribute.unchecked, null) : Attribute.unchecked);
-          }),
-          IconButton(tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
-          IconButton(tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
-          IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: () => Navigator.of(context).pop()),
+          ListenableBuilder(
+            listenable: _sheet.control,
+            builder: (context, _) {
+              final now = _sheet.control.getSelectionStyle().attributes['list']?.value;
+              Widget list(IconData icon, String name, Attribute<Object?> a, bool on) => IconButton(tooltip: name, isSelected: on, icon: Icon(icon), color: on ? look.accent : null, visualDensity: VisualDensity.compact, style: IconButton.styleFrom(backgroundColor: on ? look.ink.withValues(alpha: .1) : null), onPressed: () => _sheet.control.formatSelection(on ? Attribute.clone(a, null) : a));
+              return Row(mainAxisSize: MainAxisSize.min, children: [
+                list(Icons.format_list_bulleted_rounded, 'List', Attribute.ul, now == 'bullet'),
+                list(Icons.checklist_rounded, 'To do', Attribute.unchecked, now == 'unchecked' || now == 'checked'),
+              ]);
+            },
+          ),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: () => Navigator.of(context).pop()),
         ]),
       ]),
     );
+  }
+
+  /// The studies this sticky note is pinned in, to go there.
+  List<Widget> _pinned() {
+    final mark = jsonEncode(Pin(_id).op), all = ark.study.pages.where((p) => !p.sticky && (p.kept?.contains(mark) ?? false)).take(3).toList();
+    if (all.isEmpty) return const [];
+    return [
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final p in all)
+          Tooltip(message: 'Pinned in this study', child: Pill(p.name, icon: Icons.push_pin_rounded, onTap: () {
+            final go = Go.of(context);
+            Navigator.of(context).pop();
+            // Under this window already, if it's open.
+            if (!openScrolls.containsKey(p.id)) go.page(p);
+          })),
+      ]),
+      const SizedBox(height: 10),
+    ];
   }
 
   @override
@@ -1427,7 +1472,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(

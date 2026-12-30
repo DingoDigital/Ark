@@ -467,6 +467,15 @@ class StickyText extends StatelessWidget {
     ark.savePage(page.id, text: rich.text, rich: rich.kept);
   }
 
+  /// Which one of its numbered list a line is.
+  static int _nth(List<RichLine> lines, int i) {
+    var n = 1;
+    while (i >= n && lines[i - n].block['list'] == 'ordered') {
+      n++;
+    }
+    return n;
+  }
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), lines = page.rich.lines, words = TextStyle(fontFamily: serif, fontSize: 16, height: 1.35, color: look.ink);
@@ -484,13 +493,21 @@ class StickyText extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Padding(padding: const EdgeInsets.only(right: 9, top: 1), child: Icon(list == 'checked' ? Icons.check_circle_rounded : Icons.circle_outlined, size: 20, color: list == 'checked' ? look.accent : look.ink.withValues(alpha: .6))),
-                  Expanded(child: Text(l.words, style: list == 'checked' ? words.copyWith(decoration: TextDecoration.lineThrough, color: look.ink.withValues(alpha: .6)) : words)),
+                  Expanded(child: Cited(l.words, style: list == 'checked' ? words.copyWith(decoration: TextDecoration.lineThrough, color: look.ink.withValues(alpha: .6)) : words)),
                 ]),
               ),
             ),
           )
+        else if (l.block['list'] case final list when list == 'bullet' || list == 'ordered')
+          Padding(
+            padding: EdgeInsets.fromLTRB(16.0 * ((l.block['indent'] as int?) ?? 0), 2, 0, 2),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(width: 29, child: Text(list == 'bullet' ? '•' : l.sign(_nth(lines, i)).trim(), textAlign: TextAlign.center, style: words.copyWith(color: look.accent, fontWeight: FontWeight.w700))),
+              Expanded(child: Cited(l.words, most: 2, style: words)),
+            ]),
+          )
         else
-          Text(l.words, maxLines: 2, overflow: TextOverflow.ellipsis, style: words),
+          Cited(l.words, most: 2, style: words),
       if (some.length > 6) Text('${some.length - 6} more', style: TextStyle(fontSize: 13, color: look.ink.withValues(alpha: .7))),
     ]);
   }

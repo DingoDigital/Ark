@@ -54,6 +54,59 @@ class BubbleView extends StatelessWidget {
   }
 }
 
+/// A sticky note that's pinned to a place in a study: a small slip in the
+/// note's own colour. A tap brings the note up.
+class PinView extends StatelessWidget {
+  const PinView(this.pin, {super.key, required this.size, this.writing = false});
+  final Pin pin;
+  final double size;
+
+  /// Then the pin of a deleted note stays to be seen, so it can be taken out.
+  final bool writing;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), go = Go.maybeOf(context);
+    if (go == null) return const SizedBox.shrink();
+    return ListenableBuilder(
+      listenable: go.ark,
+      builder: (context, _) {
+        final ark = go.ark, p = ark.study.page(pin.id), gone = ark.records['page/${pin.id}']?.gone ?? false;
+        if (p == null && !writing) return const SizedBox.shrink();
+        final name = p?.name ?? (gone ? 'A deleted sticky note. Tap to bring it back' : 'This sticky note isn\'t on this device yet'), side = size * 1.45, c = p?.colour ?? 0;
+        return Tooltip(
+          message: name,
+          // Holding it picks it up.
+          triggerMode: TooltipTriggerMode.manual,
+          excludeFromSemantics: true,
+          child: Semantics(
+            button: true,
+            label: p == null ? name : 'Sticky note: $name',
+            excludeSemantics: true,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: p != null ? () => go.sticky(p) : gone ? () => ark.restore('page', pin.id) : () => say(context, '$name.'),
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                  child: Opacity(
+                    opacity: p == null ? .45 : 1,
+                    child: DecoratedBox(
+                      decoration: ShapeDecoration(color: c == 0 ? look.much : look.dot(c), shape: Look.bend(side * .32)),
+                      child: SizedBox.square(dimension: side, child: Icon(p == null ? Icons.push_pin_outlined : Icons.push_pin_rounded, size: side * .64, color: look.dark && c > 0 ? Colors.black87 : look.ink.withValues(alpha: .85))),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
 /// Something in a study that's being dragged: where it stands now.
 typedef Moving = ({QuillController from, int Function() at});
 
@@ -82,7 +135,7 @@ void movePart(QuillController c, int from, int to) {
   final part = partAt(c, from);
   if (part == null || to == from || to == from + 1) return;
   final text = c.document.toPlainText();
-  if (part is Bubble) {
+  if (part is Small) {
     c.document.delete(from, 1);
     final at = _among(c, to > from ? to - 1 : to);
     c.document.insert(at, blockOf(part));
@@ -115,7 +168,7 @@ void movePart(QuillController c, int from, int to) {
 int _among(QuillController c, int at) {
   final text = c.document.toPlainText(), from = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1, end = text.indexOf('\n', at);
   for (var i = from; i < (end < 0 ? text.length : end); i++) {
-    if (text[i] != Embed.kObjectReplacementCharacter || partAt(c, i) is Bubble) continue;
+    if (text[i] != Embed.kObjectReplacementCharacter || partAt(c, i) is Small) continue;
     final to = at > i ? i + 1 : i;
     c.document.insert(to, '\n');
     return at > i ? to + 1 : to;
@@ -153,14 +206,16 @@ bool makeBubbles(QuillController c, Ark ark) {
 /// A reference without what it said, which is never kept.
 Object plain(Object to) => to is PubCite && to.words.isNotEmpty ? to.named(to.name) : to;
 
-/// Puts bubbles where the cursor is, with a space between.
-void insertBubbles(QuillController c, List<Bubble> all) {
+/// Puts bubbles or a pin where the cursor is, with a space between.
+void insertBubbles(QuillController c, List<Small> all) {
   var at = c.selection.isValid ? c.selection.end.clamp(0, c.document.length - 1) : c.document.length - 1;
   at = _among(c, at);
   for (final b in all) {
     c.document.insert(at, blockOf(b));
-    c.document.insert(at + 1, ' ');
-    at += 2;
+    at++;
+    // One space, not two, and none after a pin at the end of a line.
+    if (b is Pin && c.document.toPlainText()[at].trim().isEmpty) continue;
+    c.document.insert(at++, ' ');
   }
   c.updateSelection(TextSelection.collapsed(offset: at), ChangeSource.local);
 }
@@ -208,9 +263,13 @@ class _AskState extends State<_Ask> {
 /// Which study something goes in: one of them, or '' for a new one.
 Future<String?> pickScroll(BuildContext context, Ark ark) => pop<String>(context: context, builder: (_) => _Scrolls(ark));
 
+/// Which sticky note is pinned here, in the same way.
+Future<String?> pickSticky(BuildContext context, Ark ark) => pop<String>(context: context, builder: (_) => _Scrolls(ark, sticky: true));
+
 class _Scrolls extends StatefulWidget {
-  const _Scrolls(this.ark);
+  const _Scrolls(this.ark, {this.sticky = false});
   final Ark ark;
+  final bool sticky;
   @override
   State<_Scrolls> createState() => _ScrollsState();
 }
@@ -219,21 +278,21 @@ class _ScrollsState extends State<_Scrolls> {
   String _q = '';
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), all = widget.ark.study.pages.where((p) => !p.sticky && p.name.toLowerCase().contains(_q)).take(40).toList();
+    final look = Look.of(context), sticky = widget.sticky, all = widget.ark.study.pages.where((p) => p.sticky == sticky && p.name.toLowerCase().contains(_q)).take(40).toList();
     return AlertDialog(
-      title: const Text('Put it in a study'),
+      title: Text(sticky ? 'Pin a sticky note here' : 'Put it in a study'),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
       content: SizedBox(
         width: 400,
         height: 360,
         child: Column(children: [
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: SearchPill(hint: 'Find a study', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: SearchPill(hint: sticky ? 'Find a sticky note' : 'Find a study', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
           const SizedBox(height: 8),
           Expanded(
             child: ListView(children: [
-              Line(icon: Icons.add_rounded, title: 'A new study', onTap: () => Navigator.pop(context, '')),
-              for (final p in all) Line(icon: Icons.history_edu_rounded, title: p.name, onTap: () => Navigator.pop(context, p.id)),
-              if (all.isEmpty && _q.isNotEmpty) Padding(padding: const EdgeInsets.all(18), child: Text('No study is called that.', style: TextStyle(color: look.quiet))),
+              Line(icon: Icons.add_rounded, title: sticky ? 'A new sticky note' : 'A new study', onTap: () => Navigator.pop(context, '')),
+              for (final p in all) Line(icon: sticky ? Icons.push_pin_rounded : Icons.history_edu_rounded, title: p.name, end: p.colour > 0 && sticky ? Container(width: 16, height: 16, decoration: BoxDecoration(color: look.dot(p.colour), shape: BoxShape.circle)) : null, onTap: () => Navigator.pop(context, p.id)),
+              if (all.isEmpty && _q.isNotEmpty) Padding(padding: const EdgeInsets.all(18), child: Text(sticky ? 'No sticky note is called that.' : 'No study is called that.', style: TextStyle(color: look.quiet))),
             ]),
           ),
         ]),
@@ -255,10 +314,10 @@ Future<void> putInScroll(BuildContext context, Ark ark, Part part) async {
     add(part);
   } else {
     final had = ark.study.page(id)?.rich ?? Rich([]);
-    final last = had.lines.isEmpty || had.lines.last.part != null || had.lines.last.pieces.any((p) => p.part == null && p.text.trim().isNotEmpty) || part is! Bubble;
+    final last = had.lines.isEmpty || had.lines.last.part != null || had.lines.last.pieces.any((p) => p.part == null && p.text.trim().isNotEmpty) || part is! Small;
     final now = Rich([
       if (last) ...had.lines else ...had.lines.take(had.lines.length - 1),
-      if (part is Bubble) RichLine([if (!last) ...had.lines.last.pieces, Piece(part.name, const {}, part: part), const Piece(' ', {})], const {}) else RichLine([], const {}, part: part),
+      if (part is Small) RichLine([if (!last) ...had.lines.last.pieces, Piece(part.words, const {}, part: part), const Piece(' ', {})], const {}) else RichLine([], const {}, part: part),
     ]);
     await ark.savePage(id, title: to.isEmpty ? '' : null, text: now.text, rich: now.kept, section: to.isEmpty ? '' : null);
   }

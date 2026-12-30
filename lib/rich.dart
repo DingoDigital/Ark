@@ -50,7 +50,7 @@ class Rich {
     for (final o in ops) {
       if (o is! Map) continue;
       final got = Part.from(o['insert']);
-      if (got is Bubble) {
+      if (got is Small) {
         own();
         now.add(Piece(got.words, const {}, part: got));
         continue;
@@ -298,8 +298,8 @@ class RichLine {
 class Piece {
   const Piece(this.text, this.style, {this.part});
 
-  /// A bubble among the words; [text] is then its name.
-  final Bubble? part;
+  /// A bubble or a pin among the words; [text] is then what it says.
+  final Small? part;
   final String text;
   final Map<String, Object?> style;
 }
@@ -326,6 +326,8 @@ sealed class Part {
           return ScrollPart(data);
         case 'clip':
           return ClipPart(data);
+        case 'pin':
+          return data.isEmpty ? null : Pin(data);
         case 'bubble':
           final j = jsonDecode(data) as Map<String, Object?>;
           if (j['pub'] != null) return Bubble(PubCite.fromJson(j));
@@ -386,10 +388,26 @@ class ClipPart extends Part {
   String get words => '';
 }
 
+/// What stands among the words, not on a line of its own.
+sealed class Small extends Part {
+  const Small();
+}
+
+/// Marks a place in a study with a sticky note, which a tap brings up. The
+/// note is a page of its own and is shown as it is now.
+class Pin extends Small {
+  const Pin(this.id);
+  final String id;
+  @override
+  Map<String, Object?> get op => {'pin': id};
+  @override
+  String get words => '';
+}
+
 /// A scripture or a place in a publication as a thing of its own, which stands
 /// among the words and can be dragged about. [to] is a [Cite] or a [PubCite];
 /// only the place is kept, never what's written there.
-class Bubble extends Part {
+class Bubble extends Small {
   const Bubble(this.to);
   final Object to;
   String get name => switch (to) { final Cite c => c.name, final PubCite p => p.name, _ => '' };

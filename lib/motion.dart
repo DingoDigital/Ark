@@ -153,10 +153,12 @@ class _GiveState extends State<Give> with SingleTickerProviderStateMixin {
 
 /// A window in the middle: it comes forward out of the page, and goes back
 /// into it.
-Future<T?> pop<T>({required BuildContext context, required WidgetBuilder builder, bool barrierDismissible = true}) {
+/// [under]: only over the page, so Ark's floating boxes still come on top.
+Future<T?> pop<T>({required BuildContext context, required WidgetBuilder builder, bool barrierDismissible = true, bool under = false}) {
   final dark = Theme.of(context).brightness == Brightness.dark, look = Theme.of(context);
   return showGeneralDialog<T>(
     context: context,
+    useRootNavigator: !under,
     barrierDismissible: barrierDismissible,
     barrierLabel: 'Close',
     barrierColor: Colors.black.withValues(alpha: dark ? .55 : .3),
