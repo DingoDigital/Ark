@@ -1,22 +1,19 @@
 # Where Ark stands (2026-12-30)
 
-**0.6.0** (build 11), pushed to `main` on his word: his long list after 0.5.0
-(CHANGELOG 13), Browse, Audio, own files (14, 15).
+**0.7.0** is on the working branch, not on `main`: he hasn't said "push".
+0.6.0 (build 11) is what's on `main`. New: his list (CHANGELOG 17 to 24).
 
-To try, in this order:
-1. Mark some words in Ark, in a verse and in an article.
-2. Make a file to restore, and restore it on the device that matters least.
-3. Are the new highlights on the same words there?
-4. Make a new backup there and bring it in: Ark should say nothing was lost.
+Waits for him:
+1. The secret `JWPUB_KEY` on GitHub (the two for signing are there and work).
+2. A name instead of "scrolls": Studies, Journals, Canvases, Folios, Workbooks.
+   Then change it everywhere.
+3. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
+4. Settings, About on the phone: how many pictures a second. Tell the hub.
+5. A new highlight made in Ark, restored in JW Library: on the same words?
+6. After 2027-01-01: a fresh backup from each device (`tool/inspect_backup.py`).
 
-Needs him: the signing secrets (CHANGELOG 16); a fresh backup from each device
-after JW Library's 2027-01-01 overhaul (Ark refuses unknown formats until then).
-
-Still open from the outset: pictures, tables and sub-pages in pages; changing
-bookmarks in Ark; a QR code to add a device; backups by itself every day;
-one-tap way back and history; reading JW Library's folder on Windows; Ark
-updating itself; a note on a whole book; audio on every device; iPhone.
-New: PDF as an own file, changing the recovery key.
+Still open from the outset: a note on a whole book; audio on every device;
+changing the recovery key; iPhone. More on the planner.
 
 The app icon is his pick: the paper boat with a written sail, on paper waves at
 sunset (`icon.svg`, `node tool/icons.mjs`).

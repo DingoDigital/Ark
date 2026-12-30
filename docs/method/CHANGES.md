@@ -2,6 +2,9 @@
 
 Newest first. The bold part is the entry's id: keep it exactly when copying.
 
+- **2026-12-30, Ark, 1** `brainstorm/`: a skill (`/brainstorm`). When Luca says
+  "brainstorm" about any Dingo product: ten quick rounds of ideas, sifted, and the
+  good ones on that product's planner (METHOD). `catch_up.sh` links it like `spar`.
 - **2026-12-25, Dingo Digital, 1** Starter: a new site feels like an app from the start
   (opens inside the installed Dingo Digital app, first picture, a common way in
   from the front page), the planner is prepared by `planner/make.mjs`, and

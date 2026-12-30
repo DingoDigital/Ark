@@ -87,6 +87,36 @@ How each area works and why. Read the section before changing it.
 - A sticky note is a page with `sticky`: colour, short, ticked off in the list.
 - Kinds (All, Pages, JW notes, Bible) are a switch; tags are outlined with #.
 
+## Parts of a scroll (`lib/inside.dart`, `lib/bubble.dart`, `lib/player.dart`)
+- Pictures, tables, scrolls in scrolls, recordings and bubbles (a verse or a
+  publication) are each one piece in `rich`. Drag one about; it drops between words
+  or on a line of its own.
+- A recording's wave is kept with it; drag along it to seek.
+
+## Backups and history (`lib/copies.dart`, `lib/history.dart`)
+- Once a day the whole vault is written anew into a sealed `ark-<day>.arkcopy`,
+  opened again and compared. 7 daily, 4 weekly, 6 monthly. On Windows also to a
+  folder of his, with the pictures.
+- Going back never erases: `Records.asOf` rebuilds a day from the changes, and what's
+  chosen is written as new changes, so it can be undone and syncs like the rest.
+  What was made since stays unless ticked.
+- An opened backup gets a new device name, and the old vault is moved aside.
+
+## JW Library's folder on Windows (`lib/jw/folder.dart`)
+- Reads `userData.db` and its log as bytes, twice, until both are the same; works
+  the log in in memory. Never opens the database in place, never writes there.
+- Every 15 minutes (or as chosen) and when Ark comes to the front. It only offers;
+  taking in is a tap, and goes through the same `takeIn` as a backup.
+- "Test it" in Settings makes a report of sizes and counts, no words.
+
+## Keys, window, files (`lib/desktop.dart`, `lib/window.dart`)
+- Ark's keys are heard after the page had its turn; those with Alt before it.
+- The window's place is in `window.json` beside the vault.
+
+## Updates (`lib/update.dart`)
+- Looks at the Releases page once a day. Android asks the person; on Windows the
+  new Ark takes the old one's place (`--replace`), with a log beside it.
+
 ## Questions (`lib/questions.dart`)
 - Empty gives way to words, and two notes always both stay (`keepBoth`): neither
   is asked. What's left is shown on its real page, one button a device.

@@ -84,3 +84,19 @@
    EPUB, Word, text and web pages. PDF is still open.
 16. [~] 2026-12-30. Sign the app with his own key. The build is ready for it; it
    needs his two secrets on GitHub (`docs/PIPELINE.md`).
+17. [~] 2026-12-30. PDF and .jwpub as private files. (The restore test: fine at
+   first look.) (0.7.0.)
+18. [~] 2026-12-30. Six points (0.7.0): pictures, tables, pages in pages; changing
+   bookmarks, a tag manager; a device added by QR; daily backups, history, undo;
+   JW Library's folder on Windows read now and then, never taken in by itself,
+   and what a desktop needs; Ark updates itself. And a skill: "brainstorm" on any
+   Dingo product (`docs/method/brainstorm`), run on Ark the same day.
+19. [x] 2026-12-30. "Bible" in the search was a filter, not a tag, and verses were
+   only searched with it on. Now it's "Verses", and All finds them too. (0.7.0.)
+20. [~] 2026-12-30. The button bar comes along when the page scrolls; 120 pictures a
+   second on Android (needs his phone's number). (0.7.0.)
+21. [~] 2026-12-30. Another name for "scrolls" (his pick is open); recordings in
+   them; scriptures and references tappable everywhere; bubbles to drag. (0.7.0.)
+22. [x] 2026-12-30. Everything checked in landscape and dark.
+23. [~] 2026-12-30. His own signing key made; two of three secrets work.
+24. [x] 2026-12-30. The QR code both ways, as the desktop has no camera. (0.7.0.)

@@ -57,14 +57,19 @@ to have seen all of it. When unsure: no. The worst that does is ask.
 - Off until a second device is added or the switch is turned on.
 - Deploy: `relay/deploy.sh`.
 
+## Adding a device by QR (`lib/vault/join.dart`)
+- Either side shows the code, the one with the camera scans it. The code holds only
+  a room and a public key; the recovery key crosses the room sealed (X25519), after
+  both show the same four digits and he agrees.
+- A room on the Worker: three letters, each written once, 10 minutes.
+
 ## Limits, known
 - The whole history is kept. 20,000 notes are 3 MB and open in 0.3 s, so
   there's room; tidying can come later.
 - A device put back from an old copy that writes before syncing is detected
   and shown, not repaired.
-- Backups themselves aren't synced, only what's in them. A file to restore is
+- JW Library's backups themselves aren't synced, only what's in them. A file to restore is
   made on the Ark device that took in that JW Library's backup.
 - One JW Library should go through one Ark device.
 - Audio and own files never go to the mailbox. A recording's title does.
-- Adding a device means typing the key. A QR code is next.
 - A key can't be changed yet. If it leaked: start over with a new one.

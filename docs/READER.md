@@ -10,7 +10,8 @@ What was found on 2026-12-29, and what was built.
   text or put it on a server; free, non-commercial apps that download EPUB,
   PDF, MP3 or MP4 files from the public pages are allowed.
 - So: each device downloads for itself. Never in the repo, the app or the
-  mailbox. Plain EPUB only, never the scrambled `.jwpub`.
+  mailbox. What Ark downloads is plain EPUB, never the scrambled `.jwpub`
+  (one he adds himself as his own file is another matter: below).
 - JW Library's own downloads can't be read on Android (private to it).
 
 ## The Bible (built: `lib/reader/bible.dart`)
@@ -46,7 +47,7 @@ Reading says how many fit.
   is on its words only in the language it was made in, else a bar.
 
 ## Own files (`lib/reader/own.dart`)
-- His private files, added by hand: EPUB, .docx, .txt, .html. The file stays on
+- His private files, added by hand: PDF, `.jwpub`, EPUB, .docx, .txt, .html. The file stays on
   this device (`own files`, never sent, not counted in the space and never
   cleared). Not in the repo, a test or the mailbox, and neither is the file's
   name.
@@ -55,6 +56,16 @@ Reading says how many fit.
   numbers match notes he has, it's JW Library's own name for it.
 - Places on `own-` files don't exist in JW Library, so they're left out of its
   file (`_apart`), and their notes stay in Ark.
+
+- PDF: as text to mark, or as pages. A scan has only pages.
+- `.jwpub`: opened with a value that comes from the build
+  (`String.fromEnvironment('JWPUB')`, the GitHub secret `JWPUB_KEY`). Without it
+  Ark says it can't open them. Never write that value in the repo.
+
+## References (`lib/reader/quote.dart`)
+- Scriptures and references to other publications can be tapped in everything,
+  linked or plain, also in notes and scrolls. They open in the floating box.
+- What jw.org doesn't offer as readable text needs its `.jwpub`; the box says so.
 
 ## Making highlights (`lib/marking.dart`, `lib/mark_bar.dart`)
 Luca compared Ark's highlights with JW Library's and found them right

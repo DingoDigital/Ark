@@ -20,7 +20,7 @@ import 'reading.dart';
 import 'study.dart' show Mark;
 import 'welcome.dart';
 
-const appVersion = '0.6.0';
+const appVersion = '0.7.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {

@@ -34,7 +34,7 @@ Newest at the top of each list. Choices for Luca are also on the planner.
    first; read the text later (Reader item), test the counting against
    real highlights before writing any.
 5. **Publication text is scrambled in .jwpub files**, and on Android those
-   files are private to JW Library. Reading them inside Ark means our own
+   files are private to JW Library. (Since 0.7.0 one he adds himself can be read.) Reading them inside Ark means our own
    downloads and a decoding step that a JW Library update can break.
    Personal use only, as agreed. Luca wants to explore it: a short study
    first (planner: "Find out: how far can Ark read the publications?").
@@ -68,7 +68,8 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 
 - What the Jan 1 overhaul changed (a fresh backup from each device).
 - How bookmarks behave across devices (slot clashes) once merged.
-- Where JW Library for Windows keeps `userData.db` (Store app LocalState?).
+- Where JW Library for Windows keeps `userData.db`: "Test it" in Settings, JW
+  Library, on the Surface says so.
 - Whether JW Library on Android offers Ark in its backup share sheet.
 - Whether `jwlibrary:///finder?bible=BBCCCVVV` links open a verse on both.
 - The six highlight colours as JW Library shows them (for Ark's palette).
