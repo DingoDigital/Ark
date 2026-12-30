@@ -11,6 +11,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'ark.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'version.dart';
 
 /// Which build this is; 0 for one that wasn't made by the build machine.
 const thisBuild = int.fromEnvironment('BUILD');
@@ -61,6 +62,17 @@ class Updates extends ChangeNotifier {
   Newer? newer;
   File? _ready;
   bool get ready => _ready != null;
+
+  /// What the other devices, or the notes on this one, were kept with, when
+  /// that's too new for this Ark: it has to be updated before they go on.
+  int? _behind;
+  int? get behind => _behind;
+  set behind(int? n) {
+    if (n == _behind) return;
+    _behind = n;
+    notifyListeners();
+    if (n != null && newer == null && possible) look(quiet: true).ignore();
+  }
 
   /// How far the download is, from 0 to 1.
   double? going;
@@ -334,11 +346,30 @@ class UpdateCard extends StatelessWidget {
         listenable: updates,
         builder: (context, _) {
           final look = Look.of(context), u = updates, n = u.newer;
-          if (n == null) return const SizedBox.shrink();
+          final behind = u.behind != null, raises = n != null && (formatIn(n.name) ?? 0) > arkFormat;
+          if (n == null && !behind) return const SizedBox.shrink();
+          Widget words(String s) => Padding(padding: const EdgeInsets.only(top: 6), child: Text(s, style: TextStyle(fontSize: 14, height: 1.4, color: look.ink)));
+          const waiting = 'Another device has a newer Ark that keeps things in a new way. Until this one is updated they wait for each other. Nothing is lost: what you write here goes across after.';
+          if (n == null) {
+            return Panel(
+              colour: look.some,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Text('Update Ark on this device', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: look.ink)),
+                if (u.ark.stage != Stage.failed) words(waiting),
+                if (u.said.isNotEmpty) words(u.said),
+                const SizedBox(height: 14),
+                Wrap(spacing: 10, runSpacing: 6, children: [
+                  if (u.possible) FilledButton(onPressed: u.looking ? null : u.look, child: Text(u.looking ? 'Looking…' : 'Look for it')),
+                  TextButton(onPressed: () => launchUrl(Uri.parse(Newer.page), mode: LaunchMode.externalApplication), child: const Text('Releases page')),
+                ]),
+              ]),
+            );
+          }
           return Panel(
             colour: look.some,
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Text(n.name.isEmpty ? 'A newer Ark' : '${n.name} is out', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: look.ink)),
+              if (behind) ...[if (u.ark.stage != Stage.failed) words(waiting)] else if (raises) words('This one keeps things in a new way, so update every device. Until then they wait for each other, and nothing is lost.'),
               if (n.news.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(n.news, maxLines: 6, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.45, color: look.ink))),
               if (u.said.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(u.said, style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
               if (u.portable) Padding(padding: const EdgeInsets.only(top: 6), child: Text('This is the portable Ark: close it, and unpack the new one over it or beside it. Your notes stay.', style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),

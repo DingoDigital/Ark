@@ -21,7 +21,12 @@ This page wins where they differ.
   use these names: never change them). No store (Luca,
   2026-12-29); the Play job does nothing without its secret. iPhone only
   with `[ios]` in the commit message.
-- Versions: `pubspec.yaml`. What's new, in plain words: `whatsnew.txt`.
+- Versions (Luca, 2026-12-30): each release raises the **third** number (0.13.1,
+  0.13.2). The **middle** one only goes up when an older Ark couldn't live with
+  what this one keeps or sends; it's `arkFormat` in `lib/version.dart`. Rules and
+  steps: `docs/SYNC.md`, "Versions". `test/vault/versions_test.dart` guards it: never
+  change its sample file or its list of rules to get green, raise the number.
+- Version in `pubspec.yaml` and `lib/version.dart`. What's new: `whatsnew.txt`.
 - Checks: `flutter analyze`, `flutter test`.
 
 ## Privacy (this repo is public)

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 
+import '../version.dart';
 import 'change.dart';
 import 'keys.dart';
 
@@ -15,6 +16,12 @@ class VaultError implements Exception {
   String toString() => message;
 }
 
+/// A newer Ark kept this, in a way this one doesn't know. It's left as it is.
+class NewerArk extends VaultError {
+  const NewerArk(this.format) : super('This was last used by a newer Ark (0.$format), and this one is 0.$arkFormat. Update Ark on this device, and everything is there. Nothing was changed.');
+  final int format;
+}
+
 /// One thing to write; see [Change.fields].
 typedef Edit = ({String kind, String id, Map<String, Object?> fields});
 
@@ -22,9 +29,13 @@ typedef Edit = ({String kind, String id, Map<String, Object?> fields});
 /// of it encrypted before it reaches the disk. How it's laid out and why:
 /// docs/SYNC.md.
 class Vault {
-  Vault._(this._path, this._file, this._secret, this._key, this.device);
+  Vault._(this._path, this._file, this._secret, this._key, this.device, this.format);
 
   final String _path, device;
+
+  /// What this Ark writes ([arkFormat]), and what the file was written as.
+  final int format;
+  int _was = firstFormat;
   final RandomAccessFile _file;
   final Secret _secret;
   final SecretKey _key;
@@ -42,7 +53,7 @@ class Vault {
 
   /// [device] is this installation's own name, kept with the key and not in
   /// the file: a copied file must not pass for the device it came from.
-  static Future<Vault> open(String path, Secret secret, {required String device}) async {
+  static Future<Vault> open(String path, Secret secret, {required String device, int format = arkFormat}) async {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(device)) throw ArgumentError.value(device, 'device');
     final file = await File(path).open(mode: FileMode.append);
     try {
@@ -57,22 +68,48 @@ class Vault {
         // New, or the very first write never finished: nothing is in it.
         await file.truncate(0);
         final salt = randomBytes(_saltSize);
-        final v = Vault._(path, file, secret, await secret.key('file', salt), device);
+        final v = Vault._(path, file, secret, await secret.key('file', salt), device, format);
         await file.setPosition(0);
         await file.writeFrom([..._magic, ...salt]);
-        await v._append({'l': <String, Object?>{}});
+        await v._append({'l': <String, Object?>{}, ..._mark(format)});
         return v;
       }
       await file.setPosition(0);
       final all = await file.read(size);
       if (!_same(Uint8List.sublistView(all, 0, 10), _magic)) throw const VaultError('This is not an Ark vault.');
-      final v = Vault._(path, file, secret, await secret.key('file', Uint8List.sublistView(all, 10, _headSize)), device);
+      final v = Vault._(path, file, secret, await secret.key('file', Uint8List.sublistView(all, 10, _headSize)), device, format);
       await v._read(all);
+      if (v._was < format) await v._raise(all);
       return v;
     } catch (_) {
       await file.close();
       rethrow;
     }
+  }
+
+  static Map<String, Object?> _mark(int format) => {if (format > firstFormat) 'n': format};
+
+  /// Before this Ark writes the first thing an older one couldn't read, the
+  /// file as it was is put beside it. Only then does it say what it is now.
+  Future<void> _raise(Uint8List was) async {
+    final to = File('$_path.before-$format'), part = File('${to.path}.part');
+    try {
+      await part.writeAsBytes(was, flush: true);
+      final back = await part.readAsBytes();
+      if (back.length != was.length || !_same(back, was)) throw const FileSystemException('Not written whole');
+      await part.rename(to.path);
+    } on FileSystemException {
+      throw const VaultError('This Ark first puts a copy of your notes aside, and there wasn\'t room for it. Make some room and try again. Nothing was changed.');
+    }
+    await _append(_mark(format));
+    _was = format;
+  }
+
+  /// Throws, before anything of it is used, when a newer Ark wrote [piece].
+  static int _known(Map<String, Object?> piece, int format) {
+    final n = piece['n'];
+    if (n is int && n > format) throw NewerArk(n);
+    return n is int ? n : firstFormat;
   }
 
   static bool _same(List<int> a, List<int> b) {
@@ -103,7 +140,9 @@ class Vault {
         await _file.flush();
         break;
       }
-      _take(jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>);
+      final piece = jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>, n = _known(piece, format);
+      if (n > _was) _was = n;
+      _take(piece);
       _pieces++;
       at += 4 + size;
     }
@@ -192,28 +231,28 @@ class Vault {
   Future<Uint8List> copy({required bool away}) => _turn(() async {
         final salt = randomBytes(_saltSize), bytes = _secret.bytes, sum = records.digestBeside();
         final all = [for (final c in records.since(const {})) c.toJson()], local = {for (final e in _local.entries) if (!away || _travels(e.key)) e.key: e.value};
-        return _besides(bytes, salt, all, local, await sum);
+        return _besides(bytes, salt, all, local, await sum, format);
       });
 
   // On its own, so that nothing of the open file goes along.
-  static Future<Uint8List> _besides(Uint8List secret, Uint8List salt, List<Map<String, Object?>> all, Map<String, Object?> local, String digest) => Isolate.run(() => _sealCopy(secret, salt, all, local, digest));
+  static Future<Uint8List> _besides(Uint8List secret, Uint8List salt, List<Map<String, Object?>> all, Map<String, Object?> local, String digest, int format) => Isolate.run(() => _sealCopy(secret, salt, all, local, digest, format));
 
-  static Future<Uint8List> _sealCopy(Uint8List secret, Uint8List salt, List<Map<String, Object?>> all, Map<String, Object?> local, String digest) async {
+  static Future<Uint8List> _sealCopy(Uint8List secret, Uint8List salt, List<Map<String, Object?>> all, Map<String, Object?> local, String digest, int format) async {
     final out = BytesBuilder(copy: false)..add([..._magic, ...salt]), s = Secret(secret), key = await s.key('file', salt);
-    for (final (i, piece) in [{'l': local}, if (all.isNotEmpty) {'c': all}].indexed) {
+    for (final (i, piece) in [{'l': local, ..._mark(format)}, if (all.isNotEmpty) {'c': all}].indexed) {
       final sealed = await seal(gzip.encode(utf8.encode(jsonEncode(piece))), key, _number(i));
       out
         ..add(Uint8List(4)..buffer.asByteData().setUint32(0, sealed.length))
         ..add(sealed);
     }
     final done = out.takeBytes();
-    if ((await readCopy(done, s)).digest != digest) throw const VaultError('The copy wasn\'t the same, so it wasn\'t kept.');
+    if ((await readCopy(done, s, format: format)).digest != digest) throw const VaultError('The copy wasn\'t the same, so it wasn\'t kept.');
     return done;
   }
 
   /// What a vault or a copy holds, without opening it for writing. Every piece
   /// must be whole.
-  static Future<Records> readCopy(Uint8List all, Secret secret) async {
+  static Future<Records> readCopy(Uint8List all, Secret secret, {int format = arkFormat}) async {
     if (all.length < _headSize || !_same(Uint8List.sublistView(all, 0, 10), _magic)) throw const VaultError('This is not a backup made by Ark.');
     final key = await secret.key('file', Uint8List.sublistView(all, 10, _headSize)), out = Records();
     for (var at = _headSize, n = 0; at < all.length; n++) {
@@ -221,6 +260,7 @@ class Vault {
       final clear = size < sealRoom || all.length - at < 4 + size ? null : await unseal(Uint8List.sublistView(all, at + 4, at + 4 + size), key, _number(n));
       if (clear == null) throw VaultError(n == 0 ? 'That key doesn\'t open this backup.' : 'This backup is damaged.');
       final piece = jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>;
+      _known(piece, format);
       if (piece['c'] case final List<Object?> c) out.add(c.map((j) => Change.fromJson(j! as Map<String, Object?>)));
       at += 4 + size;
     }

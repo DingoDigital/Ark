@@ -166,6 +166,9 @@ class Rich {
           final s = _alike(was[k], now[j]);
           if (s > top) (best, top) = (k, s);
         }
+        // Written all over again, but it holds something without words: with as
+        // many lines as before it's still that one.
+        if (best < 0 && toI - i == toJ - j && lines[i].pieces.any((p) => p.part != null && p.text.isEmpty)) best = i;
         if (best >= 0) {
           out.add(_line(lines[best], now[j]));
           i = best + 1;
@@ -219,8 +222,18 @@ class Rich {
         keep[b[y].$1 + i] = a[x].$1 + i;
       }
     }
+    // What has no words of its own, such as a pin, stays between the same ones.
+    final mute = <(int, Piece)>[];
+    var at = 0;
+    for (final p in was.pieces) {
+      if (p.part != null && p.text.isEmpty) mute.add((at, p));
+      at += p.text.length;
+    }
     final pieces = <Piece>[];
     for (var i = 0; i < words.length; i++) {
+      while (mute.isNotEmpty && keep[i] != null && keep[i]! >= mute.first.$1) {
+        pieces.add(mute.removeAt(0).$2);
+      }
       // New letters are only styled inside a styled stretch, not at its edge.
       var l = i, r = i;
       while (l >= 0 && keep[l] == null) {
@@ -231,13 +244,13 @@ class Rich {
       }
       final inside = l >= 0 && r < words.length && jsonEncode(styles[keep[l]!]) == jsonEncode(styles[keep[r]!]);
       final style = l >= 0 && (l == i || inside) ? styles[keep[l]!] : const <String, Object?>{};
-      if (pieces.isNotEmpty && jsonEncode(pieces.last.style) == jsonEncode(style)) {
+      if (pieces.isNotEmpty && pieces.last.part == null && jsonEncode(pieces.last.style) == jsonEncode(style)) {
         pieces.last = Piece(pieces.last.text + words[i], pieces.last.style);
       } else {
         pieces.add(Piece(words[i], style));
       }
     }
-    return RichLine(pieces, block);
+    return RichLine([...pieces, for (final m in mute) m.$2], block);
   }
 
   static List<(int, String)> _split(String t, int from, int to) => [
@@ -309,12 +322,16 @@ class Piece {
 sealed class Part {
   const Part();
 
-  /// From the editor's own piece; null for what Ark doesn't know.
+  /// What the editor itself puts in for things pasted from elsewhere.
+  static const _foreign = {'image', 'video', 'formula', 'divider', 'custom', ''};
+
+  /// From the editor's own piece; null for what isn't Ark's.
   static Part? from(Object? insert) {
     if (insert is! Map || insert.length != 1) return null;
     try {
-      final data = insert.values.first as String;
-      switch (insert.keys.first) {
+      final data = insert.values.first as String, kind = insert.keys.first as String;
+      if (_foreign.contains(kind)) return null;
+      switch (kind) {
         case 'picture':
           final j = jsonDecode(data) as Map<String, Object?>;
           return Picture(j['file']! as String, (j['w']! as num).toDouble(), (j['h']! as num).toDouble(), size: j['size'] as String? ?? 'full', caption: drawn(j['caption'] as String? ?? '').replaceAll('\n', ' '));
@@ -332,6 +349,8 @@ sealed class Part {
           final j = jsonDecode(data) as Map<String, Object?>;
           if (j['pub'] != null) return Bubble(PubCite.fromJson(j));
           return Bubble(Cite(j['book']! as int, j['chapter']! as int, [for (final v in j['verses']! as List) ((v as List)[0] as int, v[1] as int)], 0, 0));
+        default:
+          return Newfangled({kind: data});
       }
     } catch (_) {} // spoiled: left out, the words stay
     return null;
@@ -384,6 +403,16 @@ class ClipPart extends Part {
   final String id;
   @override
   Map<String, Object?> get op => {'clip': id};
+  @override
+  String get words => '';
+}
+
+/// Something a newer Ark put here. It's shown as that, and stays just as it
+/// came, whatever is written around it.
+class Newfangled extends Small {
+  const Newfangled(this.op);
+  @override
+  final Map<String, Object?> op;
   @override
   String get words => '';
 }

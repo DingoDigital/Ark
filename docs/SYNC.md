@@ -63,6 +63,42 @@ to have seen all of it. When unsure: no. The worst that does is ask.
   both show the same four digits and he agrees.
 - A room on the Worker: three letters, each written once, 10 minutes.
 
+## Versions
+The middle number (`arkFormat`, `lib/version.dart`) says how things are kept and sent.
+Two devices with the same one always understand each other, whatever the third.
+
+**Raise only the third** for everything else, new things included, as long as:
+- a new kind of record needs no rule of its own (`_rules` in `change.dart`), or an old
+  Ark that keeps it without understanding it does no harm;
+- a new field may be missing, and may be left standing by an Ark that doesn't know it;
+- a new kind of part in a study has a name of its own (an older Ark shows "Made with a
+  newer Ark" and keeps it, since 0.13.1).
+
+**Raise the middle** when: the file, a letter or the sealing is laid out differently; a
+rule in `_rules` changes or a kind gets one; the digest changes; a field or a part
+that exists gets another meaning or shape; an older Ark would lose or spoil something
+by editing it.
+
+To raise it: `arkFormat` + 1 and the version to match. Old changes are never
+rewritten (two devices would have two versions of one change): read the older form in
+`Change.fromJson`, for good. Keep a new sample beside `kept_0_13.json`, and keep the old
+ones passing. Write in `whatsnew.txt` that every device needs it.
+
+**What an older Ark does with what's newer** (from 0.13.1):
+- Its own file (put back an older Ark on Windows): the first piece an Ark of a higher
+  number adds says so (`n`). It isn't opened and not a byte changes; the screen says
+  to update.
+- Before that first piece, the newer Ark puts the file as it was beside it
+  (`ark.vault.before-14`), read back whole. No room: it isn't raised.
+- A backup made by Ark says it too, and isn't opened by an older one.
+- The mailbox: a newer Ark first posts `{needs: 14}` in the oldest kind of letter, then its
+  own are sealed as `ark letter 14`. An older one stops there: takes nothing, posts
+  nothing, keeps what's written, says "Update Ark on this device" and looks for it.
+  Updated, it reads the box from the top and posts what waited.
+- A letter that opens but makes no sense stops it the same way, never skipped.
+- 0.13.0 and older know none of this: they pass the new letters over (and say two
+  devices don't agree), can't spoil them, and read them after an update.
+
 ## Limits, known
 - The whole history is kept. 20,000 notes are 3 MB and open in 0.3 s, so
   there's room; tidying can come later.

@@ -34,6 +34,7 @@ class PartView extends StatelessWidget {
         final ClipPart c => ClipCard(id: c.id, onDrop: onDrop),
         final Bubble b => BubbleView(b, size: style.fontSize!),
         final Pin p => PinView(p, size: style.fontSize!, writing: onDrop != null),
+        Newfangled() => const FromNewer(),
         final ScrollPart s => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: ScrollLink(id: s.id, home: home, onDrop: onDrop)),
       };
 }
@@ -47,7 +48,7 @@ class PartBuilder extends EmbedBuilder {
 
   /// A bubble or a pin stands among the words; the rest has a line to itself.
   @override
-  bool get expanded => key != 'bubble' && key != 'pin';
+  bool get expanded => key != 'bubble' && key != 'pin' && key != '';
   @override
   WidgetSpan buildWidgetSpan(Widget widget) => WidgetSpan(alignment: PlaceholderAlignment.middle, child: widget);
   static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble', 'pin']) PartBuilder(k, home: home)];
@@ -84,9 +85,17 @@ class _Carried extends StatelessWidget {
           Picture() => const Pill('Picture', icon: Icons.image_outlined),
           TablePart() => const Pill('Table', icon: Icons.table_chart_outlined),
           ClipPart() => const Pill('Recording', icon: Icons.graphic_eq_rounded),
+          Newfangled() => const FromNewer(),
           _ => const Pill('Study', icon: Icons.history_edu_rounded),
         },
       );
+}
+
+/// Where something stands that this Ark can't show yet. It isn't lost.
+class FromNewer extends StatelessWidget {
+  const FromNewer({super.key});
+  @override
+  Widget build(BuildContext context) => const Padding(padding: EdgeInsets.symmetric(vertical: 3), child: Pill('Made with a newer Ark', icon: Icons.system_update_rounded));
 }
 
 /// A picture from a web page or another program's own thing, pasted along.

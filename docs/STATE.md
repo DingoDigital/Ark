@@ -4,6 +4,8 @@
 
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
+**0.13.1**: version rules and their guards (CHANGELOG 59, `docs/SYNC.md` "Versions").
+
 **0.13.0** (build 31) is on `main` (with 0.10.1, 0.11 and 0.12): CHANGELOG 46 to 58. He wants finished versions
 on `main` so Ark offers them, a word when they're there, and no files sent (2026-12-30).
 

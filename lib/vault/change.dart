@@ -43,7 +43,7 @@ class Change {
         kind: j['k']! as String,
         id: j['i']! as String,
         fields: j['f']! as Map<String, Object?>,
-        seen: ((j['v'] ?? const <String, Object?>{}) as Map).cast<String, int>(),
+        seen: {for (final e in ((j['v'] ?? const <String, Object?>{}) as Map).entries) e.key as String: e.value as int},
         primary: j['p'] == 1,
       );
 }
@@ -73,6 +73,10 @@ const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'ti
 
 /// Where a note belongs isn't argued about either; its highlight stays put.
 bool _calm(String kind, String field) => _quiet.contains(field) || kind == 'note' && const {'mark', 'place', 'block'}.contains(field) || kind == 'answer' && field == 'place';
+
+/// Every kind with a rule of its own. Changing one of them is a change to how
+/// Ark keeps things (test/vault/versions_test.dart).
+Map<String, Rule> get rules => _rules;
 
 Rule ruleFor(String kind) => _rules[kind] ?? Rule.ask;
 

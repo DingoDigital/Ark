@@ -587,7 +587,7 @@ class Dashboard extends StatelessWidget {
                     Row(children: [Expanded(child: tiles[2]), gap, Expanded(child: tiles[3])]),
                   ],
                   gap,
-                  ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
+                  ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
                   FolderCard(ark: ark),
                   if (questions > 0) ...[
                     Panel(

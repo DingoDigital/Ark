@@ -35,8 +35,18 @@ void main() {
     expect(r.text, 'Before\nA made-up map\nAfter\nWho, Where; Paul, Rom 1:7\n\nEnd');
     expect(Rich.parse(r.kept)!.kept, r.kept);
     expect(r.isPlain, isFalse);
-    // What another Ark made and this one doesn't know, or is spoiled, is left out.
-    expect(Rich.ops([{'insert': {'map': 'x'}}, {'insert': {'table': '{"rows":[]}'}}, {'insert': 'Words\n'}]).text, 'Words');
+    // What's spoiled, or pasted from elsewhere, is left out.
+    expect(Rich.ops([{'insert': {'image': 'x'}}, {'insert': {'table': '{"rows":[]}'}}, {'insert': 'Words\n'}]).text, 'Words');
+    // What a newer Ark made stays as it came, on a line of its own or among the words.
+    const newer = [{'insert': 'One '}, {'insert': {'map': '{"x":1}'}}, {'insert': ' two\n'}, {'insert': {'chart': 'y'}}, {'insert': '\n'}, {'insert': 'End'}, {'insert': '\n'}];
+    expect(Rich.ops(newer).text, 'One  two\n\nEnd');
+    expect(Rich.ops([for (final o in Rich.ops(newer).ops) o]).ops, Rich.ops(newer).ops);
+    expect([for (final o in Rich.ops(newer).ops) if (o['insert'] is Map) o['insert']], [{'map': '{"x":1}'}, {'chart': 'y'}]);
+    // Also when the words around it were changed in JW Library.
+    expect(Rich.on('One more  two\n\nEnd', Rich.ops(newer).kept).rich.ops.take(3), [{'insert': 'One more '}, {'insert': {'map': '{"x":1}'}}, {'insert': ' two'}]);
+    expect(Rich.on('All other words here\n\nEnd', Rich.ops(newer).kept).rich.kept, contains('map'));
+    expect(Rich.on('Two', Rich.ops([{'insert': 'Two words '}, {'insert': const Pin('s').op}, {'insert': '\n'}]).kept).rich.kept, contains('pin'));
+    expect(Rich.on('One  two\n\nEnd, and more', Rich.ops(newer).kept).rich.kept, allOf(contains('chart'), contains('map')));
   });
 
   for (final size in [phone, surface]) {

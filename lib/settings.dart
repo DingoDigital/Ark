@@ -21,10 +21,10 @@ import 'reader/article.dart';
 import 'reader/words.dart';
 import 'reading.dart';
 import 'study.dart' show Mark;
+import 'version.dart';
 import 'welcome.dart';
 import 'writing.dart' show toolsUnder;
 
-const appVersion = '0.13.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {
@@ -315,7 +315,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _about(BuildContext context) => Narrow(children: [
-        ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: UpdateCard(updates: ark.updates))),
+        ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: UpdateCard(updates: ark.updates))),
         _panel([
           Line(title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
           UpdateLine(updates: ark.updates),

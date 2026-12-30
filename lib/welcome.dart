@@ -10,6 +10,7 @@ import 'copies.dart';
 import 'joining.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'update.dart' show UpdateCard;
 
 /// The first start, and anything that keeps Ark from opening.
 class Welcome extends StatefulWidget {
@@ -113,12 +114,13 @@ class _WelcomeState extends State<Welcome> {
                   style: words,
                 ),
                 const SizedBox(height: 26),
-                if (failed)
+                if (failed && ark.updates.behind != null) UpdateCard(updates: ark.updates),
+                if (failed && ark.updates.behind == null)
                   FilledButton(onPressed: _busy ? null : () => _do(() async {
                     await ark.start();
                     return null;
                   }), child: const Text('Try again')),
-                if (failed && _spare.isNotEmpty) ...[
+                if (failed && _spare.isNotEmpty && ark.updates.behind == null) ...[
                   const SizedBox(height: 22),
                   Text('Or open a backup Ark made here. What can\'t be opened now is kept beside it, not deleted. Whatever your other devices have since then comes back by itself.', style: words),
                   const SizedBox(height: 12),

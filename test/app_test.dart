@@ -17,7 +17,7 @@ import 'package:ark/parts.dart';
 import 'package:ark/questions.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
-import 'package:ark/settings.dart' show appVersion;
+import 'package:ark/version.dart';
 import 'package:ark/speed.dart';
 import 'package:ark/study.dart';
 import 'package:ark/verse_box.dart';

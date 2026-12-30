@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show setEquals;
 
+import '../version.dart';
 import 'change.dart';
 import 'keys.dart';
 import 'vault.dart';
@@ -43,6 +44,11 @@ class Round {
   /// Another device holding the same changes came to a different result, or
   /// two changes share a number. Should never happen; must be shown if it does.
   bool disagree = false;
+
+  /// The Ark the other devices have, when it's too new for this one. Then
+  /// nothing past that point is read, and nothing is posted: what's written
+  /// here waits in the vault until this Ark is updated.
+  int? newer;
 }
 
 /// Brings one vault and the mailbox level. Every step can be cut off anywhere
@@ -54,7 +60,11 @@ class Sync {
   final Secret secret;
   final DateTime Function() now;
 
-  static final _about = utf8.encode('ark letter 1');
+  int get format => vault.format;
+
+  /// A letter in a newer format doesn't even open in an older Ark. What says
+  /// so is itself a letter of the first kind, which every Ark reads.
+  static List<int> _about(int format) => utf8.encode('ark letter ${format == firstFormat ? 1 : format}');
   static const _perLetter = 200;
   late final _key = secret.key('letters');
 
@@ -62,6 +72,10 @@ class Sync {
     final round = Round(), key = await _key;
     var at = (vault.local('sync') as Map<String, Object?>?) ?? const {'epoch': '', 'upTo': 0, 'has': <String, Object?>{}};
     var epoch = at['epoch']! as String, upTo = at['upTo']! as int;
+    // What the box is known to be written in. An older Ark may have passed over
+    // letters it couldn't open: after an update they're all read once more.
+    var level = at['level'] as int? ?? firstFormat;
+    if (at['epoch'] != '' && (at['by'] as int? ?? firstFormat) != format) upTo = 0;
     // What the mailbox is known to have, from anyone.
     var has = (at['has']! as Map).cast<String, int>();
 
@@ -78,7 +92,7 @@ class Sync {
       final held = [for (final c in vault.records.waiting) arrived[(c.device, c.seq)]].nonNulls.toList();
       if (held.isNotEmpty && gap != null) held.add(gap);
       return {
-        'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has},
+        'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has, if (format > firstFormat) 'by': format, if (level > firstFormat) 'level': level},
         // Often hundreds of names, and seldom one more.
         if (!setEquals((vault.local('sync files') as List?)?.toSet(), boxed)) 'sync files': [...boxed!],
       };
@@ -94,20 +108,33 @@ class Sync {
         upTo = 0;
         has = {};
         boxed = {};
+        level = firstFormat;
         if (again) continue;
       }
       if (got.letters.isEmpty) break;
       final changes = <Change>[];
       for (final l in got.letters) {
+        final body = await _open(l.sealed, key, max(level, format)), theirs = <Change>[];
+        var needs = body?['needs'] is int ? body!['needs']! as int : firstFormat;
+        try {
+          theirs.addAll([for (final j in (body?['c'] ?? const []) as List) Change.fromJson(j as Map<String, Object?>)]);
+        } catch (_) {
+          // It opens, so it's ours and whole, but it says something this Ark
+          // has no idea of. Skipping it would lose it here for good.
+          needs = format + 1;
+        }
+        if (needs > format) {
+          round.newer = needs;
+          break;
+        }
+        level = max(level, needs);
         if (l.number != upTo + 1) gap ??= upTo + 1;
         upTo = l.number;
-        final body = await _open(l.sealed, key);
         if (body == null) {
           round.unreadable++;
           continue;
         }
-        for (final j in (body['c'] ?? const []) as List) {
-          final c = Change.fromJson(j as Map<String, Object?>);
+        for (final c in theirs) {
           changes.add(c);
           arrived[(c.device, c.seq)] = l.number;
         }
@@ -120,10 +147,19 @@ class Sync {
         if (body['check'] case final Map<String, Object?> check) {
           round.received += (await _receive(changes, save, () => has)).length;
           changes.clear();
-          if (canonical(check['seen']) == canonical(vault.records.seen) && check['digest'] != await vault.records.digestBeside()) round.disagree = true;
+          // Another format may count differently.
+          if ((check['n'] ?? firstFormat) == format && canonical(check['seen']) == canonical(vault.records.seen) && check['digest'] != await vault.records.digestBeside()) round.disagree = true;
         }
       }
       round.received += (await _receive(changes, save, () => has)).length;
+      if (round.newer != null) return round..waiting = vault.records.waiting.length;
+    }
+
+    // From here on older ones stop, instead of passing over what follows.
+    if (level < format) {
+      if (await mailbox.post([await _seal({'needs': format}, key, firstFormat)]) != epoch) return round..waiting = vault.records.waiting.length;
+      level = format;
+      await vault.receive(const [], local: save);
     }
 
     // Pictures first, so the words that show them never wait long.
@@ -132,7 +168,7 @@ class Sync {
       if (boxed!.contains(name) || !await vault.hasFile(name)) continue;
       final bytes = await vault.file(name);
       if (bytes.length > 1000000) continue; // more than a letter holds; none is made so big
-      if (await mailbox.post([await _seal({'f': {'name': name, 'data': base64Encode(bytes)}}, key)]) != epoch) return round..waiting = vault.records.waiting.length;
+      if (await mailbox.post([await _seal({'f': {'name': name, 'data': base64Encode(bytes)}}, key, format)]) != epoch) return round..waiting = vault.records.waiting.length;
       boxed.add(name);
       await vault.receive(const [], local: save);
     }
@@ -145,7 +181,7 @@ class Sync {
         part.add(missing[i]);
         size += jsonEncode(missing[i]).length;
       }
-      final to = await mailbox.post([await _seal({'c': part}, key)]);
+      final to = await mailbox.post([await _seal({'c': part}, key, format)]);
       if (to != epoch) return round..waiting = vault.records.waiting.length; // replaced just now: next round
       for (final c in part) {
         has[c.device] = c.seq;
@@ -158,7 +194,7 @@ class Sync {
     final today = now().toUtc().toIso8601String().substring(0, 10);
     if (vault.local('checked') != '$epoch $today' && vault.records.seen.isNotEmpty) {
       final seen = vault.records.seen, digest = await vault.records.digestBeside();
-      await mailbox.post([await _seal({'check': {'seen': seen, 'digest': digest}}, key)]);
+      await mailbox.post([await _seal({'check': {'seen': seen, 'digest': digest, if (format > firstFormat) 'n': format}}, key, format)]);
       await vault.receive(const [], local: () => {'checked': '$epoch $today'});
     }
     round.waiting = vault.records.waiting.length;
@@ -176,16 +212,19 @@ class Sync {
       });
 
   /// Rounded up in size, so the length says little about what's inside.
-  static Future<Uint8List> _seal(Map<String, Object?> body, key) async {
+  static Future<Uint8List> _seal(Map<String, Object?> body, key, int format) async {
     final small = gzip.encode(utf8.encode(jsonEncode(body)));
     final padded = Uint8List(((small.length + 4) / 1024).ceil() * 1024)
       ..buffer.asByteData().setUint32(0, small.length)
       ..setAll(4, small);
-    return seal(padded, key, _about);
+    return seal(padded, key, _about(format));
   }
 
-  static Future<Map<String, Object?>?> _open(Uint8List sealed, key) async {
-    final padded = await unseal(sealed, key, _about);
+  static Future<Map<String, Object?>?> _open(Uint8List sealed, key, int most) async {
+    Uint8List? padded;
+    for (var f = most; f >= firstFormat && padded == null; f--) {
+      padded = await unseal(sealed, key, _about(f));
+    }
     if (padded == null) return null;
     final size = ByteData.sublistView(padded).getUint32(0);
     return jsonDecode(utf8.decode(gzip.decode(Uint8List.sublistView(padded, 4, 4 + size)))) as Map<String, Object?>;

@@ -27,6 +27,7 @@ import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/tags.dart';
+import 'package:ark/vault/vault.dart' show NewerArk;
 import 'package:ark/writing.dart' show PageEditor, SheetField;
 import 'package:ark/update.dart';
 import 'package:ark/verse_box.dart';
@@ -132,6 +133,23 @@ void main() {
       }
 
       await part('home', () => shot(t, '$name-01-home'));
+      // Another device has an Ark this one can't follow; and its own notes were
+      // last used by one. (The last picture of its run: Ark is closed after it.)
+      await part('behind', () async {
+        await t.runAsync(() => ark.savePage('newer', title: 'With something newer', text: 'Before  after', rich: jsonEncode(const [{'insert': 'Before '}, {'insert': {'map': 'x'}}, {'insert': ' after'}, {'insert': '\n'}])));
+        ark.updates.behind = 14;
+        await shot(t, '$name-95-behind');
+        await go('Notes');
+        await tab('With something newer');
+        await shot(t, '$name-96-part');
+        if (!wide) await back();
+        ark.problem = const NewerArk(14).message;
+        ark.stage = Stage.failed;
+        ark.notifyListeners(); // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+        await shot(t, '$name-97-failed');
+        ark.stage = Stage.open;
+        ark.notifyListeners(); // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      });
       // Writing with the keyboard up, in the text and on the note's own page;
       // the settings that go with it, and a large box.
       await part('typing', () async {

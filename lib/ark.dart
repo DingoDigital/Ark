@@ -259,6 +259,9 @@ class Ark extends ChangeNotifier {
       // The key without its file: a new beginning, so a new name too. Two
       // devices must never write under one.
       await _open(secret, there ? k['device']! as String : null);
+    } on NewerArk catch (e) {
+      updates.behind = e.format;
+      _fail(e.message);
     } on VaultError catch (e) {
       _fail(e.message);
     } catch (e) {
@@ -1081,7 +1084,10 @@ class Ark extends ChangeNotifier {
       await keepBoth();
       syncTrouble = r.disagree || r.unreadable > 0 || records.clashes.isNotEmpty;
       final now = DateTime.now(), at = '${now.hour}:${'${now.minute}'.padLeft(2, '0')}';
-      syncState = syncTrouble
+      updates.behind = r.newer;
+      syncState = r.newer != null
+          ? 'Waiting for an update. Another device has a newer Ark (0.${r.newer}). What you write is saved here and goes across after.'
+          : syncTrouble
           ? 'Two devices don\'t agree. Nothing was lost; both versions are kept. Tell Claude about it.'
           : r.waiting > 0
               ? 'Waiting for the rest from another device'
