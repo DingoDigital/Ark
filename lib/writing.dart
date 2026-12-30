@@ -9,6 +9,7 @@ import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
 import 'ark.dart';
 import 'bubble.dart';
+import 'finder.dart';
 import 'go.dart';
 import 'history.dart';
 import 'inside.dart';
@@ -111,7 +112,7 @@ class SaveState extends StatelessWidget {
             label: said,
             excludeSemantics: true,
             child: LayoutBuilder(builder: (context, box) => Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(s == 'Not saved' ? Icons.error_outline_rounded : waits ? Icons.cloud_off_rounded : s == 'Saved' ? Icons.check_circle_outline_rounded : s.isEmpty ? Icons.edit_outlined : Icons.sync_rounded, size: 16, color: c),
+              Swap(child: Icon(key: ValueKey(s == 'Saved' ? '$waits' : s), s == 'Not saved' ? Icons.error_outline_rounded : waits ? Icons.cloud_off_rounded : s == 'Saved' ? Icons.check_circle_outline_rounded : s.isEmpty ? Icons.edit_outlined : Icons.sync_rounded, size: 16, color: c)),
               // No room for the word: the sign says it.
               if (box.maxWidth > 80) const SizedBox(width: 6),
               if (box.maxWidth > 80) Flexible(child: Text(said, maxLines: 2, style: TextStyle(fontFamily: round, fontSize: 13, height: 1.2, fontWeight: FontWeight.w600, color: c))),
@@ -156,6 +157,9 @@ class Sheet {
 
   /// Only read for now; the buttons are there, but start the writing first.
   final ValueNotifier<bool> reading;
+
+  /// The colour of the note it's in; null for a study.
+  final colour = ValueNotifier<int?>(null);
   VoidCallback? onChange, onWrite;
   late final StreamSubscription<void> _news;
   late String _start;
@@ -223,6 +227,7 @@ class Sheet {
     focus.dispose();
     scroll.dispose();
     reading.dispose();
+    colour.dispose();
   }
 }
 
@@ -332,7 +337,16 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         ),
       ),
     ));
-    if (sheet.home.isEmpty) return written;
+    // Word by word past the last word: to its end, not to the top of the page.
+    final typed = Actions(
+      actions: {
+        ExtendSelectionToNextWordBoundaryIntent: _ToTheEnd<ExtendSelectionToNextWordBoundaryIntent>(sheet.control),
+        ExtendSelectionToNextWordBoundaryOrCaretLocationIntent: _ToTheEnd<ExtendSelectionToNextWordBoundaryOrCaretLocationIntent>(sheet.control),
+        DeleteToNextWordBoundaryIntent: _ToTheEnd<DeleteToNextWordBoundaryIntent>(sheet.control),
+      },
+      child: written,
+    );
+    if (sheet.home.isEmpty) return typed;
     // Where something that's dragged would come to stand.
     return DragTarget<Moving>(
       onWillAcceptWithDetails: (d) => identical(d.data.from, sheet.control),
@@ -344,7 +358,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         if (to != null) movePart(sheet.control, d.data.at(), to);
       },
       builder: (context, over, _) => Stack(children: [
-        written,
+        typed,
         if (_line case final Rect r) Positioned.fromRect(rect: r, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(2))))),
       ]),
     );
@@ -374,6 +388,26 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
   }
 }
 
+/// The editor itself looks for the next word past the last one, finds none and
+/// starts again at the top. Everywhere else its own way is right.
+class _ToTheEnd<T extends DirectionalTextEditingIntent> extends Action<T> {
+  _ToTheEnd(this.c);
+  final QuillController c;
+  @override
+  Object? invoke(T intent) {
+    final s = c.selection, text = c.document.toPlainText(), end = text.length - 1;
+    if (!intent.forward || !s.isValid || text.substring(s.extentOffset.clamp(0, text.length)).trim().isNotEmpty) return callingAction?.invoke(intent);
+    if (intent is DeleteToNextWordBoundaryIntent) {
+      if (!s.isCollapsed) return callingAction?.invoke(intent);
+      if (s.extentOffset < end) c.replaceText(s.extentOffset, end - s.extentOffset, '', TextSelection.collapsed(offset: s.extentOffset));
+      return null;
+    }
+    final move = intent is ExtendSelectionToNextWordBoundaryIntent && intent.collapseSelection;
+    c.updateSelection(TextSelection(baseOffset: move ? end : s.baseOffset, extentOffset: end), ChangeSource.local);
+    return null;
+  }
+}
+
 class _Box extends QuillCheckboxBuilder {
   _Box(this.look, this.size, this.tall);
   final Look look;
@@ -383,19 +417,23 @@ class _Box extends QuillCheckboxBuilder {
       InkResponse(onTap: () => onChanged(!isChecked), radius: 18, child: Padding(padding: EdgeInsets.only(top: size * (tall - 1) / 2), child: Icon(isChecked ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: isChecked ? 'Done' : 'To do')));
 }
 
-/// The formatting buttons, on a bar of one height that stays where it is.
-/// Colours take the buttons' place for as long as one is picked.
+/// The formatting buttons: a slip of the note's own paper that floats over
+/// it, as wide as its buttons and never wider than the words. Colours take the
+/// buttons' place for as long as one is picked.
 class Tools extends StatefulWidget {
-  const Tools({super.key, required this.sheet, this.full = false, this.below = false, this.inside = false, this.adds});
+  const Tools({super.key, required this.sheet, this.full = false, this.inside = false, this.most = 860, this.adds});
   final Sheet sheet;
-  final bool full, below;
+  final bool full;
 
-  /// At the top of the page itself, see [RibbonTop].
+  /// On the note's own page, which has all of its colour.
   final bool inside;
+
+  /// As wide as the words get.
+  final double most;
 
   /// What can be put in besides words.
   final List<(IconData, String, VoidCallback)>? adds;
-  static const height = 54.0;
+  static const height = 62.0;
   @override
   State<Tools> createState() => _ToolsState();
 }
@@ -406,7 +444,7 @@ class _ToolsState extends State<Tools> {
 
   // Drawn again only when a button would look different, not for each letter.
   late String _was = _state;
-  String get _state => '${widget.sheet.reading.value} ${c.hasUndo} ${c.hasRedo} ${[for (final a in c.getSelectionStyle().attributes.values) '${a.key}=${a.value}']}';
+  String get _state => '${widget.sheet.reading.value} ${widget.sheet.colour.value} ${c.hasUndo} ${c.hasRedo} ${[for (final a in c.getSelectionStyle().attributes.values) '${a.key}=${a.value}']}';
   void _look() {
     if (_was == (_was = _state)) return;
     setState(() {});
@@ -415,16 +453,19 @@ class _ToolsState extends State<Tools> {
   void _hear(Sheet s) {
     s.control.addListener(_look);
     s.reading.addListener(_look);
+    s.colour.addListener(_look);
   }
 
   void _drop(Sheet s) {
     s.control.removeListener(_look);
     s.reading.removeListener(_look);
+    s.colour.removeListener(_look);
   }
 
   @override
   void initState() {
     super.initState();
+    _was = _state;
     _hear(widget.sheet);
   }
 
@@ -453,107 +494,165 @@ class _ToolsState extends State<Tools> {
     }
   }
 
+  /// The paper it lies on: the note's own, a little lighter.
+  Color _paper(Look look) => look.over(switch (widget.sheet.colour.value) { null => look.card, final c => widget.inside ? look.wash(c) : look.paper(c) });
+
   @override
-  Widget build(BuildContext context) => Builder(
-        builder: (context) {
-          final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full, off = widget.sheet.reading.value;
-          Widget button(IconData icon, String name, VoidCallback? act, {bool on = false}) => Padding(
-                padding: const EdgeInsets.all(1),
-                child: IconButton(
-                  tooltip: name,
-                  isSelected: on,
-                  icon: Icon(icon, size: 21),
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                  style: IconButton.styleFrom(foregroundColor: on ? look.railOnInk : look.ink, backgroundColor: on ? look.railOn : Colors.transparent, disabledForegroundColor: look.quiet.withValues(alpha: .4), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                  onPressed: act,
-                ),
-              );
-          Widget set(IconData icon, String name, Attribute<Object?> a) => button(icon, name, () => _set(a), on: now[a.key]?.value == a.value);
-          Widget opens(IconData icon, String name, String id, {bool on = false}) => button(icon, name, () => setState(() => _open = _open == id ? '' : id), on: on || _open == id);
-          final gap = Container(width: 1, height: 22, margin: const EdgeInsets.symmetric(horizontal: 6), color: look.line);
-          final row = [
-            button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
-            button(Icons.redo_rounded, 'Redo', c.hasRedo ? c.redo : null),
+  Widget build(BuildContext context) {
+    final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full, off = widget.sheet.reading.value, paper = _paper(look), ark = Go.maybeOf(context)?.ark;
+    final ink = off ? look.ink.withValues(alpha: .38) : look.ink;
+    Widget button(IconData icon, String name, VoidCallback? act, {bool on = false, bool strong = false}) => IconButton(
+          tooltip: name,
+          isSelected: on,
+          icon: Icon(icon, size: 21),
+          constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            foregroundColor: strong && !off ? look.accent : ink,
+            backgroundColor: on ? look.ink.withValues(alpha: look.dark ? .2 : .12) : Colors.transparent,
+            disabledForegroundColor: look.ink.withValues(alpha: .25),
+            shape: const CircleBorder(),
+          ),
+          onPressed: act,
+        );
+    Widget set(IconData icon, String name, Attribute<Object?> a) => button(icon, name, () => _set(a), on: now[a.key]?.value == a.value);
+    Widget opens(IconData icon, String name, String id, {bool on = false}) => button(icon, name, () => setState(() => _open = _open == id ? '' : id), on: on || _open == id);
+    final gap = Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 5), color: look.ink.withValues(alpha: .14));
+    List<Widget> row() => [
+          if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, audio, picture, table or study', 'add'),
+          if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
+          set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
+          set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
+          set(Icons.format_italic_rounded, 'Italic', Attribute.italic),
+          set(Icons.format_underlined_rounded, 'Underline', Attribute.underline),
+          if (full) set(Icons.format_strikethrough_rounded, 'Strike through', Attribute.strikeThrough),
+          opens(Icons.border_color_rounded, 'Highlight', 'background', on: now.containsKey('background')),
+          opens(Icons.format_color_text_rounded, 'Letter colour', 'color', on: now.containsKey('color')),
+          if (full) opens(Icons.format_size_rounded, 'Size and letters', 'size', on: now.containsKey('size') || now.containsKey('font')),
+          gap,
+          set(Icons.format_list_bulleted_rounded, 'List', Attribute.ul),
+          set(Icons.format_list_numbered_rounded, 'Numbered list', Attribute.ol),
+          set(Icons.checklist_rounded, 'To do', Attribute.unchecked),
+          set(Icons.format_quote_rounded, 'Quote', Attribute.blockQuote),
+          if (full) ...[
             gap,
-            if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, audio, picture, table or study', 'add'),
-            if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
-            set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
-            set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
-            set(Icons.format_italic_rounded, 'Italic', Attribute.italic),
-            set(Icons.format_underlined_rounded, 'Underline', Attribute.underline),
-            if (full) set(Icons.format_strikethrough_rounded, 'Strike through', Attribute.strikeThrough),
-            opens(Icons.border_color_rounded, 'Highlight', 'background', on: now.containsKey('background')),
-            opens(Icons.format_color_text_rounded, 'Letter colour', 'color', on: now.containsKey('color')),
-            if (full) opens(Icons.format_size_rounded, 'Size and letters', 'size', on: now.containsKey('size') || now.containsKey('font')),
-            gap,
-            set(Icons.format_list_bulleted_rounded, 'List', Attribute.ul),
-            set(Icons.format_list_numbered_rounded, 'Numbered list', Attribute.ol),
-            set(Icons.checklist_rounded, 'To do', Attribute.unchecked),
-            set(Icons.format_quote_rounded, 'Quote', Attribute.blockQuote),
-            if (full) ...[
-              gap,
-              button(Icons.format_indent_decrease_rounded, 'Less indent', () => c.indentSelection(false)),
-              button(Icons.format_indent_increase_rounded, 'More indent', () => c.indentSelection(true)),
-              set(Icons.format_align_center_rounded, 'Centre', Attribute.centerAlignment),
-              set(Icons.format_align_right_rounded, 'To the right', Attribute.rightAlignment),
+            button(Icons.format_indent_decrease_rounded, 'Less indent', () => c.indentSelection(false)),
+            button(Icons.format_indent_increase_rounded, 'More indent', () => c.indentSelection(true)),
+            set(Icons.format_align_center_rounded, 'Centre', Attribute.centerAlignment),
+            set(Icons.format_align_right_rounded, 'To the right', Attribute.rightAlignment),
+          ],
+          button(Icons.format_clear_rounded, 'Plain again', _clear),
+        ];
+    Widget dot(String key, String? hex, Color show, String name) {
+      final on = now[key]?.value == hex;
+      return Semantics(
+        button: true,
+        label: name,
+        child: InkResponse(
+          radius: 20,
+          onTap: () => c.formatSelection(Attribute.fromKeyValue(key, hex)),
+          child: AnimatedContainer(
+            duration: takes(context, 180),
+            width: 30,
+            height: 30,
+            margin: const EdgeInsets.all(5),
+            padding: EdgeInsets.all(on ? 3.5 : 2),
+            decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 2, color: look.ink.withValues(alpha: on ? .8 : 0))),
+            child: DecoratedBox(decoration: BoxDecoration(color: show, shape: BoxShape.circle, border: hex == null ? Border.all(color: look.quiet) : null), child: hex == null ? Icon(Icons.format_color_reset_rounded, size: 14, color: look.quiet) : null),
+          ),
+        ),
+      );
+    }
+
+    Widget pill(Widget child) => Padding(padding: const EdgeInsets.only(right: 6), child: child);
+    List<Widget> tray() => switch (_open) {
+          'add' => [
+              for (final (icon, name, act) in widget.adds ?? const <(IconData, String, VoidCallback)>[])
+                pill(Pill(name, icon: icon, onTap: () {
+                  setState(() => _open = '');
+                  act();
+                })),
             ],
-            button(Icons.format_clear_rounded, 'Plain again', _clear),
-          ];
-          Widget dot(String key, String? hex, Color show, String name) => Semantics(
-                button: true,
-                label: name,
-                child: InkResponse(
-                  radius: 20,
-                  onTap: () => c.formatSelection(Attribute.fromKeyValue(key, hex)),
-                  child: Container(width: 26, height: 26, margin: const EdgeInsets.all(6), decoration: BoxDecoration(color: show, shape: BoxShape.circle, border: Border.all(width: now[key]?.value == hex ? 2.5 : 1, color: now[key]?.value == hex ? look.ink : look.line)), child: hex == null ? Icon(Icons.format_color_reset_rounded, size: 15, color: look.quiet) : null),
-                ),
-              );
-          final tray = switch (_open) {
-            'add' => [
-                for (final (icon, name, act) in widget.adds ?? const <(IconData, String, VoidCallback)>[])
-                  Padding(padding: const EdgeInsets.only(right: 6), child: Pill(name, icon: icon, onTap: () {
-                    setState(() => _open = '');
-                    act();
-                  })),
-              ],
-            'background' => [dot('background', null, look.card, 'No highlight'), for (final (i, h) in paints.indexed) dot('background', h, look.dot(i + 1), colourNames[i])],
-            'color' => [dot('color', null, look.card, 'Usual colour'), for (final (i, h) in inks.indexed) dot('color', h, richStyle('color', h, look, 1)!.color!, const ['Purple', 'Blue', 'Green', 'Rust', 'Rose', 'Grey'][i])],
-            'size' => [
-                for (final (name, v) in const [('Small', 'small'), ('Normal', null), ('Large', 'large'), ('Huge', 'huge')]) Padding(padding: const EdgeInsets.only(right: 6), child: Pill(name, on: now['size']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('size', v)))),
-                gap,
-                for (final (name, v) in const [('Gentium', serif), ('Noto', sans), ('Nunito', round)]) Padding(padding: const EdgeInsets.only(right: 6), child: Pill(name, on: now['font']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('font', now['font']?.value == v ? null : v)))),
-              ],
-            _ => const <Widget>[],
-          };
-          final edge = BorderSide(color: look.line);
-          return ExcludeFocus(
-            child: GestureDetector(
-              onTap: off ? widget.sheet.onWrite : null,
-              child: Container(
-                height: Tools.height,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: look.card, border: widget.below ? Border(top: edge) : widget.inside ? Border(bottom: edge) : Border(bottom: edge, top: edge)),
-                child: Opacity(
-                  opacity: off ? .4 : 1,
-                  child: IgnorePointer(
-                    ignoring: off,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: SingleChildScrollView(
-                        key: ValueKey(_open),
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        child: Row(children: tray.isEmpty ? row : [button(Icons.arrow_back_rounded, 'All the buttons', () => setState(() => _open = '')), gap, ...tray]),
+          'background' => [dot('background', null, look.card, 'No highlight'), for (final (i, h) in paints.indexed) dot('background', h, look.dot(i + 1), colourNames[i])],
+          'color' => [dot('color', null, look.card, 'Usual colour'), for (final (i, h) in inks.indexed) dot('color', h, richStyle('color', h, look, 1)!.color!, const ['Purple', 'Blue', 'Green', 'Rust', 'Rose', 'Grey'][i])],
+          _ => [
+              for (final (name, v) in const [('Small', 'small'), ('Normal', null), ('Large', 'large'), ('Huge', 'huge')]) pill(Pill(name, on: now['size']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('size', v)))),
+              gap,
+              for (final (name, v) in const [('Gentium', serif), ('Noto', sans), ('Nunito', round)]) pill(Pill(name, on: now['font']?.value == v, onTap: () => c.formatSelection(Attribute.fromKeyValue('font', now['font']?.value == v ? null : v)))),
+            ],
+        };
+    final back = _open.isNotEmpty, paperless = paper.withValues(alpha: 0);
+    // The ends fade into the paper: more can be scrolled to.
+    Widget end(bool left) => Positioned(
+          left: left ? 0 : null,
+          right: left ? null : 0,
+          top: 0,
+          bottom: 0,
+          width: 12,
+          child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: left ? [paper, paperless] : [paperless, paper])))),
+        );
+    return ExcludeFocus(
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        onTap: off ? widget.sheet.onWrite : null,
+        child: SizedBox(
+          height: Tools.height,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: widget.most),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: RepaintBoundary(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(24), border: Border.all(color: look.ink.withValues(alpha: look.dark ? .12 : .06)), boxShadow: look.lifted),
+                    child: SizedBox(
+                      height: 46,
+                      child: IgnorePointer(
+                        ignoring: off,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 3),
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              if (back)
+                                button(Icons.arrow_back_rounded, 'All the buttons', () => setState(() => _open = ''))
+                              else if (ark != null)
+                                button(Icons.add_link_rounded, 'Link a scripture or publication', () => link(context), strong: true),
+                              Flexible(
+                                child: Stack(children: [
+                                  Swap(
+                                    from: .96,
+                                    align: Alignment.centerLeft,
+                                    child: SingleChildScrollView(
+                                      key: ValueKey(_open),
+                                      scrollDirection: Axis.horizontal,
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                                      child: Row(children: back ? tray() : row()),
+                                    ),
+                                  ),
+                                  end(true),
+                                  end(false),
+                                ]),
+                              ),
+                              button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
+                              if (c.hasRedo) button(Icons.redo_rounded, 'Redo', c.redo),
+                            ]),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          );
-        },
-      );
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> link(BuildContext context) => putLink(context, widget.sheet);
 }
 
 /// Type and pick, right where it is: never a list of everything.
@@ -626,7 +725,7 @@ class _TypeAheadState extends State<TypeAhead> {
         Container(
           constraints: const BoxConstraints(minWidth: 104, maxWidth: 260, minHeight: 34),
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: _on ? look.accent : look.much)),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: _on ? look.accent : On.edge(context))),
           child: IntrinsicWidth(
             child: Row(children: [
               if (widget.icon != null) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(widget.icon, size: 17, color: look.quiet)),
@@ -730,7 +829,7 @@ class NoteForm extends StatefulWidget {
   /// new one goes, and where the cursor was.
   final void Function(Note? now, Put? put, TextSelection cursor)? onWhole;
 
-  static Sheet sheetFor(Note? n, {bool reading = false}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading);
+  static Sheet sheetFor(Note? n, {bool reading = false, Put? put}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading)..colour.value = n?.colour ?? put?.colour ?? 0;
   @override
   State<NoteForm> createState() => _NoteFormState();
 }
@@ -739,7 +838,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   late bool _fresh = widget.note == null;
   late final _title = TextEditingController(text: widget.note?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
-  late final Sheet _sheet = widget.sheet ?? NoteForm.sheetFor(widget.note);
+  late final Sheet _sheet = widget.sheet ?? NoteForm.sheetFor(widget.note, put: widget.put);
   late String _hadTitle = (widget.note?.title ?? '').trim(), _hadText = widget.note?.text ?? '';
   late Set<String> _tags = {...?widget.note?.tags}, _hadTags = _tags;
   late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0, _hadColour = _colour;
@@ -770,6 +869,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     _carried = n != null && n.rich.changed;
     if (_carried) _before = n!.kept;
     if (n != null) saved.value = 'Saved';
+    _sheet.colour.value = _colour;
     _sheet
       ..onChange = _typed
       ..onWrite = _write;
@@ -878,7 +978,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     final leaves = _placing && note?.mark != null && _mark != null && ark.hasWords(_mark!) ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
     final delete = IconButton(tooltip: 'Delete note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), done = IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: widget.onDone);
     final dots = Dots(chosen: _colour, none: _mark == null || !ark.hasWords(_mark!), onPick: (c) {
-      _set(() => _colour = c);
+      _set(() => _sheet.colour.value = _colour = c);
       widget.onColour?.call(c);
     });
     final state = SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75));
@@ -1019,18 +1119,22 @@ class ReadOrWrite extends StatelessWidget {
           child: Semantics(
             button: true,
             selected: reading == r,
-            child: Material(
-              color: reading == r ? look.fill : Colors.transparent,
-              borderRadius: BorderRadius.circular(18),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(onTap: () => onChanged(r), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 8), child: Icon(icon, size: 20, color: reading == r ? Colors.white : look.accent))),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(19),
+              onTap: () => onChanged(r),
+              child: SizedBox(width: 48, height: 38, child: TweenAnimationBuilder(tween: ColorTween(end: reading == r ? Colors.white : look.accent), duration: takes(context, 220), builder: (_, c, _) => Icon(icon, size: 20, color: c))),
             ),
           ),
         );
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 6),
-      decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(18), border: Border.all(color: look.line)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [half(Icons.visibility_outlined, 'Read', true), half(Icons.edit_rounded, 'Write', false)]),
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(color: On.fill(context, plain: look.card), borderRadius: BorderRadius.circular(22), border: look.edged ? Border.all(color: look.line) : null),
+      child: Stack(children: [
+        // The coloured part glides over to what's on.
+        Positioned.fill(child: AnimatedAlign(duration: takes(context, 240), curve: Curves.easeOutCubic, alignment: Alignment(reading ? -1 : 1, 0), child: FractionallySizedBox(widthFactor: .5, heightFactor: 1, child: DecoratedBox(decoration: BoxDecoration(color: look.fill, borderRadius: BorderRadius.circular(19)))))),
+        Row(mainAxisSize: MainAxisSize.min, children: [half(Icons.visibility_outlined, 'Read', true), half(Icons.edit_rounded, 'Write', false)]),
+      ]),
     );
   }
 }
@@ -1039,7 +1143,7 @@ class ReadOrWrite extends StatelessWidget {
 String folderName(String path) => path.replaceAll('/', ' › ');
 
 /// Asks for a folder. An empty answer is no folder; null, nothing was picked.
-Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String title = 'Which folder?'}) => showDialog<String>(
+Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String title = 'Which folder?'}) => pop<String>(
       context: context,
       builder: (context) => ListenableBuilder(
         listenable: ark,
@@ -1098,7 +1202,7 @@ class PageEditor extends StatefulWidget {
 }
 
 /// Sticky notes open over whatever is on the screen.
-Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folder = ''}) => showDialog<void>(
+Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folder = ''}) => pop<void>(
       context: context,
       builder: (context) => Dialog(
         backgroundColor: Colors.transparent,
@@ -1316,14 +1420,14 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow, inside: true, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
         title: SaveState(saved: saved, ark: ark),
-        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: _history), IconButton(tooltip: 'Delete study', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
+        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), Tops([IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: _history), IconButton(tooltip: 'Delete study', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete)])],
       ),
       body: SafeArea(
         top: false,
@@ -1490,7 +1594,7 @@ class _RibbonState extends State<_Ribbon> with SingleTickerProviderStateMixin {
               offset: Offset(0, own ? home : down),
               child: Opacity(
                 opacity: own || widget.gone == 0 ? 1 : _down.value,
-                child: DecoratedBox(decoration: BoxDecoration(boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: own ? 0 : .10 * _down.value * widget.gone / Tools.height), blurRadius: 14, offset: const Offset(0, 3))]), child: child),
+                child: child,
               ),
             ),
           );

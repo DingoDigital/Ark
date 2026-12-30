@@ -7,6 +7,7 @@ import 'ark.dart';
 import 'bubble.dart';
 import 'go.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'player.dart';
 import 'reading.dart';
@@ -139,7 +140,7 @@ class _PictureView extends StatelessWidget {
       );
 
   Future<void> _change(BuildContext context) async {
-    final did = await showDialog<Object>(
+    final did = await pop<Object>(
       context: context,
       builder: (context) => _PictureSheet(p),
     );
@@ -268,7 +269,7 @@ class _TableView extends StatelessWidget {
 }
 
 /// Gives back the changed table, true to take it out, or null.
-Future<Object?> editTable(BuildContext context, TablePart t, {bool fresh = false}) => showDialog<Object>(context: context, barrierDismissible: false, builder: (_) => _TableSheet(t, fresh));
+Future<Object?> editTable(BuildContext context, TablePart t, {bool fresh = false}) => pop<Object>(context: context, barrierDismissible: false, builder: (_) => _TableSheet(t, fresh));
 
 class _TableSheet extends StatefulWidget {
   const _TableSheet(this.t, this.fresh);

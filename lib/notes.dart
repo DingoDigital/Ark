@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import 'ark.dart';
@@ -6,6 +8,7 @@ import 'go.dart' as go;
 import 'follow.dart';
 import 'go.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'questions.dart' show Bin;
 import 'reader/bible.dart' show Bible;
@@ -189,8 +192,8 @@ class NotesPageState extends State<NotesPage> {
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
           onTap: () => _show(Kind.pages, folder: f),
           child: Row(children: [
-            Icon(Icons.folder_rounded, size: 24, color: look.accent),
-            const SizedBox(width: 10),
+            const Sign(Icons.folder_rounded, tone: 3, size: 34),
+            const SizedBox(width: 11),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink)),
@@ -210,7 +213,7 @@ class NotesPageState extends State<NotesPage> {
       );
 
   Future<void> _allTags() async {
-    final got = await showDialog<Set<String>>(context: context, builder: (dialog) => _AllTags(all: ark.study.tags, had: _tags, onManage: () {
+    final got = await pop<Set<String>>(context: context, builder: (dialog) => _AllTags(all: ark.study.tags, had: _tags, onManage: () {
       Navigator.pop(dialog);
       go.Go.of(context).tags();
     }));
@@ -247,8 +250,8 @@ class NotesPageState extends State<NotesPage> {
       appBar: AppBar(
         automaticallyImplyLeading: false,
         leading: folder == null ? null : IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_rounded), onPressed: () => setState(() => _folder = folder.contains('/') ? folder.split('/').first : null)),
-        title: Text(folder?.split('/').last ?? 'Notes'),
-        actions: [
+        title: folder == null ? const Big('Notes') : Text(folder.split('/').last),
+        actions: [Tops([
           if (folder != null)
             PopupMenuButton<VoidCallback>(
               tooltip: 'Folder',
@@ -260,11 +263,12 @@ class NotesPageState extends State<NotesPage> {
                 PopupMenuItem(value: () => _drop(folder), child: const Text('Delete folder')),
               ],
             ),
-          IconButton(tooltip: 'New sticky note', icon: Icon(Icons.push_pin_outlined, size: 21, color: look.quiet), onPressed: () => go.Go.of(context).sticky(null, folder: folder ?? '')),
+          IconButton(tooltip: 'New sticky note', icon: const Icon(Icons.push_pin_outlined, size: 21), onPressed: () => go.Go.of(context).sticky(null, folder: folder ?? '')),
           if (folder == null) IconButton(tooltip: 'New note', icon: const Icon(Icons.note_add_outlined), onPressed: () => open()),
+        ]),
           Padding(
-            padding: const EdgeInsets.only(left: 4, right: 14),
-            child: large || folder != null || MediaQuery.sizeOf(context).width < 360
+            padding: const EdgeInsets.only(right: 14),
+            child: large || folder != null || _side || MediaQuery.sizeOf(context).width < 360
                 ? IconButton.filled(tooltip: 'New study', icon: const Icon(Icons.history_edu_rounded), color: Theme.of(context).colorScheme.onPrimary, onPressed: () => open(isNote: false))
                 : FilledButton.icon(onPressed: () => open(isNote: false), icon: const Icon(Icons.history_edu_rounded, size: 19), label: const Text('New study')),
           ),
@@ -306,7 +310,7 @@ class NotesPageState extends State<NotesPage> {
           if (count == 0 && cited.isEmpty && verses.isEmpty)
             Padding(
               padding: const EdgeInsets.all(30),
-              child: Text(
+              child: Column(children: [const Porthole(), const SizedBox(height: 14), Text(
                 typed.isNotEmpty || _tags.isNotEmpty || _colour != null
                     ? 'Nothing matches.'
                     : folder != null
@@ -314,19 +318,23 @@ class NotesPageState extends State<NotesPage> {
                         : 'Nothing here yet. Studies are for longer writing: talks, projects, research, with pictures and tables. They stay in Ark.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet),
-              ),
+              )]),
             ),
         ]),
         SliverList.builder(
           itemCount: count,
           itemBuilder: (context, i) {
             final day = dayName(all[i].$1, now), first = i == 0 || dayName(all[i - 1].$1, now) != day, item = all[i].$2;
+            // What came on the same day lies in one card. A sticky note is a
+            // slip of its own.
+            bool joins(int a, int b) => a >= 0 && b < count && !_slip(all[a].$2) && !_slip(all[b].$2) && dayName(all[a].$1, now) == dayName(all[b].$1, now);
+            final top = !joins(i - 1, i), low = !joins(i, i + 1);
             return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              if (first) Padding(padding: EdgeInsets.fromLTRB(20, i == 0 ? 2 : 14, 20, 6), child: Semantics(header: true, child: Text(day, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet)))),
+              if (first) Padding(padding: EdgeInsets.fromLTRB(22, i == 0 ? 2 : 16, 20, 7), child: Semantics(header: true, child: Text(day, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink)))),
               switch (item) {
-                final Note n => _card(look, n.place, n.colour, () => open(note: n), NoteText(note: n, lines: 2, size: 16, from: false), on: _wide && _open?.id == n.id),
+                final Note n => _card(look, n.place, n.colour, () => open(note: n), NoteText(note: n, lines: 2, size: 16, from: false), on: _wide && _open?.id == n.id, top: top, low: low),
                 final Leaf p when p.sticky => _card(look, p.section.isEmpty || folder != null ? 'Sticky note' : folderName(p.section), 0, () => open(page: p, isNote: false), StickyText(ark: ark, page: p), icon: Icons.push_pin_outlined, back: Color.alphaBlend(look.paper(p.colour), look.card)),
-                final Leaf p => _card(look, study.above(p) != null ? 'In ${study.above(p)!.name}' : p.section.isEmpty || folder != null ? 'Study' : folderName(p.section), null, () => open(page: p, isNote: false), PageText(p, holds: study.within(p.id).length), icon: Icons.history_edu_rounded, on: _wide && _open?.id == p.id),
+                final Leaf p => _card(look, study.above(p) != null ? 'In ${study.above(p)!.name}' : p.section.isEmpty || folder != null ? 'Study' : folderName(p.section), null, () => open(page: p, isNote: false), PageText(p, holds: study.within(p.id).length), icon: Icons.history_edu_rounded, on: _wide && _open?.id == p.id, top: top, low: low),
                 _ => const SizedBox.shrink(),
               },
             ]);
@@ -362,23 +370,38 @@ class NotesPageState extends State<NotesPage> {
         ),
       );
 
-  Widget _card(Look look, String where, int? colour, VoidCallback tap, Widget words, {IconData? icon, bool on = false, Color? back}) => Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-        child: Panel(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-          colour: on ? look.some : back,
+  static bool _slip(Object item) => item is Leaf && item.sticky;
+
+  Widget _card(Look look, String where, int? colour, VoidCallback tap, Widget words, {IconData? icon, bool on = false, Color? back, bool top = true, bool low = true}) {
+    final r = Radius.circular(look.shape.$1), shape = RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: top ? r : Radius.zero, bottom: low ? r : Radius.zero));
+    return Padding(
+      padding: EdgeInsets.fromLTRB(12, 0, 12, low ? 8 : 0),
+      child: Material(
+        color: back ?? look.card,
+        shape: shape,
+        child: InkWell(
+          customBorder: shape,
           onTap: tap,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Row(children: [
-              if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 16, color: look.accent)),
-              if ((colour ?? 0) > 0) Container(width: 11, height: 11, margin: const EdgeInsets.only(right: 8), decoration: BoxDecoration(color: look.dot(colour!), shape: BoxShape.circle)),
-              Expanded(child: Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: back == null ? look.accent : look.ink.withValues(alpha: .75)))),
-            ]),
-            const SizedBox(height: 3),
-            words,
+          child: Stack(children: [
+            if (on) Positioned.fill(child: Container(margin: const EdgeInsets.all(5), decoration: BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(max(8, look.shape.$1 - 5))))),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 13),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                Row(children: [
+                  if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 16, color: back == null ? look.accent : look.ink.withValues(alpha: .6))),
+                  if ((colour ?? 0) > 0) Container(width: 11, height: 11, margin: const EdgeInsets.only(right: 8), decoration: BoxDecoration(color: look.dot(colour!), shape: BoxShape.circle)),
+                  Expanded(child: Text(where, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: back == null ? look.accent : look.ink.withValues(alpha: .75)))),
+                ]),
+                const SizedBox(height: 3),
+                words,
+              ]),
+            ),
+            if (!low) const Positioned(left: 0, right: 0, bottom: 0, child: Hair(indent: 18, end: 18)),
           ]),
         ),
-      );
+      ),
+    );
+  }
 }
 
 /// Every tag, to pick one or several.
@@ -411,7 +434,7 @@ class _AllTagsState extends State<_AllTags> {
       content: SizedBox(
         width: 460,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          DecoratedBox(decoration: BoxDecoration(color: look.soft, borderRadius: BorderRadius.circular(30)), child: SearchPill(hint: 'Find a tag', controller: _words, onChanged: (_) => setState(() {}))),
+          SearchPill(inset: true, hint: 'Find a tag', controller: _words, onChanged: (_) => setState(() {})),
           const SizedBox(height: 14),
           Flexible(
             child: SingleChildScrollView(
@@ -510,15 +533,15 @@ class NotePage extends StatefulWidget {
 
 class _NotePageState extends State<NotePage> {
   late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0;
-  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null && widget.cursor == null);
+  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null && widget.cursor == null, put: widget.put);
 
   @override
   Widget build(BuildContext context) {
     final n = widget.note, at = n?.at, onDone = widget.onDone, ark = widget.ark, back = Look.of(context).wash(_colour), large = MediaQuery.textScalerOf(context).scale(10) > 13;
     // A phone on its side: one row for everything, the rest is for the words.
     final low = onDone == null && MediaQuery.sizeOf(context).height < 480, below = ark.toolsBelow && !low;
-    final tools = Tools(sheet: _sheet, below: below, inside: true);
-    return Scaffold(
+    final tools = Tools(sheet: _sheet, inside: true, most: ark.sheet);
+    final page = Scaffold(
       backgroundColor: back,
       appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: onDone == null, title: Text(widget.cursor == null ? 'Note' : n?.where ?? putName(widget.put ?? const Put(null)), maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
         if (widget.cursor != null) MediaQuery.sizeOf(context).width < 480 ? IconButton(tooltip: 'Back to the text', icon: const Icon(Icons.close_fullscreen_rounded), onPressed: () => Navigator.of(context).maybePop()) : TextButton.icon(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close_fullscreen_rounded, size: 19), label: Text(large ? 'Back' : 'Back to the text'))
@@ -548,5 +571,6 @@ class _NotePageState extends State<NotePage> {
         ]),
       ),
     );
+    return _colour == 0 ? page : On(colour: back, child: page);
   }
 }

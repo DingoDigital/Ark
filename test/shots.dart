@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:ark/answer.dart';
 import 'package:ark/ark.dart';
 import 'package:ark/chapter.dart' show BibleButton;
+import 'package:ark/finder.dart';
 import 'package:ark/library.dart' show ArticlePage;
 import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
@@ -360,6 +361,29 @@ void main() {
         await shot(t, '$name-34-table');
         await t.tap(find.text('Done'));
         await settle(t);
+        await back();
+      });
+      await part('finder', () async {
+        await t.runAsync(() => ark.savePage('fs', title: 'A study', text: 'Think of this'));
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('fs')))).ignore();
+        await settle(t);
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+        await shot(t, '$name-80-finder');
+        final field = find.descendant(of: find.byType(LinkFinder), matching: find.byType(TextField));
+        for (final (i, q) in ['god made light', 'watchtower 2026 page 2', 'made-up'].indexed) {
+          await t.enterText(field, q);
+          await t.pump(const Duration(milliseconds: 200));
+          await shot(t, '$name-8${i + 1}-found');
+        }
+        await t.enterText(field, 'gen 1:3-5');
+        await t.pump(const Duration(milliseconds: 200));
+        await settle(t);
+        await t.tap(find.text('Genesis 1:3-5').last);
+        await shot(t, '$name-84-verses');
+        await t.tap(find.text('Insert'));
+        await shot(t, '$name-85-inserted');
         await back();
       });
       await part('tags', () async {

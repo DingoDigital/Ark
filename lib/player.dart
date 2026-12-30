@@ -210,10 +210,8 @@ class ClipCard extends StatelessWidget {
 }
 
 /// Which recording to put in a study.
-Future<String?> pickClip(BuildContext context, Ark ark) => showModalBottomSheet<String>(
+Future<String?> pickClip(BuildContext context, Ark ark) => lift<String>(
       context: context,
-      isScrollControlled: true,
-      constraints: const BoxConstraints(maxWidth: 560),
       builder: (context) => SafeArea(
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),

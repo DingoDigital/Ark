@@ -197,15 +197,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   /// What doesn't fit in the bar of a phone.
   Future<void> _more() async {
-    final to = await showModalBottomSheet<Tab>(
+    final to = await lift<Tab>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Look.of(context).card,
       builder: (context) => SafeArea(
+        top: false,
         child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final (t, i, name, under) in const [(Tab.audio, Icons.mic_none_rounded, 'Audio', 'Record, and keep sound files'), (Tab.browse, Icons.dataset_outlined, 'Browse', 'Counts, playlists, typed answers, bookmarks'), (Tab.settings, Icons.tune_rounded, 'Settings', 'JW Library, devices, look, security')]) Line(icon: t == Tab.settings && ark.updates.newer != null ? Icons.system_update_rounded : i, title: name, under: t == Tab.settings && ark.updates.newer != null ? '${ark.updates.newer!.name.isEmpty ? 'A newer Ark' : ark.updates.newer!.name} is out' : under, onTap: () => Navigator.pop(context, t)),
+            for (final (t, i, name, under, tone) in const [(Tab.audio, Icons.mic_rounded, 'Audio', 'Record, and keep sound files', 0), (Tab.browse, Icons.dataset_rounded, 'Browse', 'Counts, playlists, typed answers, bookmarks', 4), (Tab.settings, Icons.tune_rounded, 'Settings', 'JW Library, devices, look, security', 2)])
+              Line(icon: t == Tab.settings && ark.updates.newer != null ? Icons.system_update_rounded : i, tone: tone, title: name, under: t == Tab.settings && ark.updates.newer != null ? 'A newer Ark is out' : under, onTap: () => Navigator.pop(context, t)),
           ]),
         ),
       ),
@@ -384,7 +384,19 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                       width: tight ? 92 : 116,
                       child: SingleChildScrollView(
                         padding: EdgeInsets.symmetric(vertical: low ? 4 : 14),
-                        child: Column(children: [
+                        child: Stack(children: [
+                          Positioned.fill(
+                            child: AnimatedAlign(
+                              duration: takes(context, 300),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment(0, _tab.index / (tabs.length - 1) * 2 - 1),
+                              child: FractionallySizedBox(
+                                heightFactor: 1 / tabs.length,
+                                child: Align(alignment: Alignment.topCenter, child: Container(width: tight ? 68 : 84, height: low ? 38 : 50, margin: EdgeInsets.only(top: low ? 3 : 10), decoration: BoxDecoration(color: look.railOn, borderRadius: BorderRadius.circular(25)))),
+                              ),
+                            ),
+                          ),
+                          Column(children: [
                           for (final (i, (off, on, name)) in tabs.indexed)
                             Semantics(
                               button: true,
@@ -399,13 +411,14 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(vertical: low ? 3 : 10, horizontal: 6),
                                   child: Column(children: [
-                                    AnimatedContainer(duration: const Duration(milliseconds: 160), width: tight ? 68 : 84, height: low ? 38 : 50, alignment: Alignment.center, decoration: BoxDecoration(color: _tab.index == i ? look.railOn : look.railOn.withValues(alpha: 0), borderRadius: BorderRadius.circular(25)), child: AnimatedScale(scale: _tab.index == i ? 1.08 : 1, duration: Duration(milliseconds: still(context) ? 0 : 260), curve: Curves.easeOutBack, child: taping(Tab.values[i], icon(_tab.index == i ? on : off, _tab.index == i ? look.railOnInk : look.railInk)))),
+                                    SizedBox(width: tight ? 68 : 84, height: low ? 38 : 50, child: Center(child: AnimatedScale(scale: _tab.index == i ? 1.08 : 1, duration: Duration(milliseconds: still(context) ? 0 : 260), curve: Curves.easeOutBack, child: taping(Tab.values[i], icon(_tab.index == i ? on : off, _tab.index == i ? look.railOnInk : look.railInk))))),
                                     SizedBox(height: low ? 0 : 5),
                                     if (!tight && (!low || !one)) FittedBox(child: Text(name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _tab.index == i ? (look.rail == look.page ? look.ink : Colors.white) : look.railInk))),
                                   ]),
                                 ),
                               ),
                             ),
+                          ]),
                         ]),
                       ),
                     ),
@@ -429,10 +442,24 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             ]),
             bottomNavigationBar: wide || typing || alone
                 ? null
-                : NavigationBar(
+                : Material(
+                    color: look.card,
+                    child: Stack(children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: one ? 17 : 5,
+                        child: AnimatedAlign(
+                          duration: takes(context, 300),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment(_tab.index.clamp(0, 4) / 2 - 1, 0),
+                          child: FractionallySizedBox(widthFactor: .2, child: Center(child: Container(width: 60, height: 32, decoration: BoxDecoration(color: look.railOn, borderRadius: BorderRadius.circular(16))))),
+                        ),
+                      ),
+                      NavigationBar(
                     height: 66,
-                    backgroundColor: look.card,
-                    indicatorColor: look.railOn,
+                    backgroundColor: Colors.transparent,
+                    indicatorColor: Colors.transparent,
                     elevation: 0,
                     labelBehavior: one ? NavigationDestinationLabelBehavior.alwaysHide : null,
                     selectedIndex: _tab.index.clamp(0, 4),
@@ -442,6 +469,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                       for (final (i, (off, on, name)) in [...tabs.take(4), (Icons.more_horiz_rounded, Icons.more_horiz_rounded, 'More')].indexed)
                         NavigationDestination(icon: taping(i == 4 ? null : Tab.values[i], icon(off, look.quiet)), selectedIcon: taping(i == 4 ? null : Tab.values[i], icon(on, look.dark || look.railOnInk != Colors.white ? look.railOnInk : Colors.white)), label: name),
                     ],
+                  ),
+                    ]),
                   ),
           ),
         );
@@ -482,7 +511,7 @@ class BibleTabState extends State<BibleTab> {
             final ark = widget.ark, study = ark.study, at = _wide ? _at ??= _first() : _at;
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
             final books = Scaffold(
-              appBar: AppBar(title: const Text('Bible'), actions: [if (!_wide) BibleButton(ark: ark), IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BibleSearch(ark: ark)))), const SizedBox(width: 10)]),
+              appBar: AppBar(title: const Big('Bible'), actions: [if (!_wide) BibleButton(ark: ark), Tops([IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BibleSearch(ark: ark))))])]),
               body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), below: [
                 if (marks.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 22), child: Heading('Bookmarks', flush: true)),
                 if (marks.isNotEmpty)
@@ -524,11 +553,11 @@ class Dashboard extends StatelessWidget {
                 final search = SearchPill(hint: ark.bible == null ? 'Search notes and studies' : 'Search notes, studies and the Bible', onTap: () => go.tab(Tab.notes, search: true));
                 final tiles = [
                   _tile(look, Icons.menu_book_rounded, 'Bible', () => go.tab(Tab.bible), main: true),
-                  _tile(look, Icons.auto_stories_rounded, 'Publications', () => go.tab(Tab.library)),
-                  _tile(look, Icons.add_rounded, 'New note', go.newNote),
-                  _tile(look, Icons.history_edu_rounded, 'New study', () => go.page(null)),
+                  _tile(look, Icons.auto_stories_rounded, 'Publications', () => go.tab(Tab.library), tone: 1),
+                  _tile(look, Icons.edit_rounded, 'New note', go.newNote, tone: 3),
+                  _tile(look, Icons.history_edu_rounded, 'New study', () => go.page(null), tone: 4),
                 ];
-                Widget pair(Widget a, Widget b, {int left = 1, int right = 1}) => wide ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: left, child: a), gap, Expanded(flex: right, child: b)]) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, gap, b]);
+                Widget pair(Widget a, Widget b, {int left = 1, int right = 1}) => wide ? IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [Expanded(flex: left, child: a), gap, Expanded(flex: right, child: b)])) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, gap, b]);
                 return ListView(padding: EdgeInsets.fromLTRB(side, wide ? 26 : 16, side, 28), children: [
                   if (wide) Row(children: [Expanded(child: title), SizedBox(width: 380, child: search)]) else ...[title, const SizedBox(height: 12), search],
                   const SizedBox(height: 18),
@@ -574,25 +603,32 @@ class Dashboard extends StatelessWidget {
         },
       );
 
-  Widget _tile(Look look, IconData icon, String name, VoidCallback tap, {bool main = false}) => Material(
-        color: main ? look.fill : look.some,
-        borderRadius: look.tileShape,
-        clipBehavior: Clip.antiAlias,
+  Widget _tile(Look look, IconData icon, String name, VoidCallback tap, {int tone = 0, bool main = false}) {
+    final shape = Look.bend(look.shape.$3, look.edged && !main ? BorderSide(color: look.line) : BorderSide.none);
+    return Give(
+      child: Material(
+        color: main ? look.fill : look.card,
+        shape: shape,
+        clipBehavior: main ? Clip.antiAlias : Clip.none,
         child: InkWell(
+          customBorder: shape,
           onTap: tap,
           child: Stack(children: [
             // The rainbow rises out of the main tile's corner.
             if (main) const Positioned(right: -46, bottom: 0, child: Rainbow(size: 124, faint: true)),
             Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
-            child: Row(children: [
-              Icon(icon, size: 24, color: main ? Colors.white : look.accent),
-              const SizedBox(width: 12),
-              Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: main ? Colors.white : look.ink))),
-            ]),
-          )]),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 19),
+              child: Row(children: [
+                if (main) SizedBox.square(dimension: 34, child: Icon(icon, size: 25, color: Colors.white)) else Sign(icon, tone: tone, size: 34),
+                const SizedBox(width: 11),
+                Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: main ? Colors.white : look.ink))),
+              ]),
+            ),
+          ]),
         ),
-      );
+      ),
+    );
+  }
 
   void _open(BuildContext context, Read r) => r.at.isBible ? Go.of(context).verse(r.at.book!, r.at.chapter!) : Go.of(context).document(r.at.publication, r.at.document!);
 

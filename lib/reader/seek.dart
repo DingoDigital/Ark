@@ -1,0 +1,300 @@
+import '../jw/place.dart';
+import 'article.dart';
+import 'quote.dart';
+import 'shelf.dart';
+
+/// Letters and digits only, in lower case: how names are compared.
+String bare(String s) => s.toLowerCase().replaceAll(RegExp('[\'’‘]'), '').replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ').trim();
+
+/// What somebody typed to find a place in a publication, however they put it:
+/// "watchtower 2017 page 14 paragraph 2", "w91 12/15 p. 8", "insight faith".
+class Asked {
+  Asked._(this.symbols, this.year, this.month, this.day, this.no, this.page, this.pageTo, this.part, this.from, this.to, this.words);
+
+  /// The magazines or books it names, by their symbol. Empty if none.
+  final Set<String> symbols;
+  final int? year, month, day, no, page, pageTo, part, from, to;
+
+  /// Everything else: words of a title.
+  final String words;
+
+  bool get dated => year != null || month != null || no != null;
+  bool get magazine => symbols.any(_magazines.contains) || symbols.isEmpty && dated;
+  static const _magazines = {'w', 'wp', 'g', 'mwb'};
+
+  static const _short = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+  /// What people call them, besides their full names.
+  static const _called = {
+    'watchtowers': 'w', 'watchtower': 'w', 'watch tower': 'w', 'wt': 'w', 'w': 'w', 'wp': 'wp', 'public watchtower': 'wp', 'awake': 'g', 'g': 'g', 'workbook': 'mwb', 'meeting workbook': 'mwb', 'mwb': 'mwb', //
+    'insight on the scriptures': 'it', 'insight book': 'it', 'insight': 'it', 'it-1': 'it-1', 'it-2': 'it-2', 'it': 'it', 'reasoning book': 'rs', 'reasoning': 'rs', 'draw close': 'cl', 'enjoy life': 'lff', 'greatest man': 'gt', //
+    'bible teach': 'bh', 'jesus the way': 'jy', 'the way book': 'jy', 'all scripture': 'si', 'proclaimers': 'jv', 'bearing witness': 'bt', 'imitate': 'ia', 'follower': 'cf', 'gods love': 'lvs', 'organized': 'od', 'song': 'sjj', 'songs': 'sjj', //
+  };
+
+  static Asked read(String typed) {
+    var s = ' ${typed.toLowerCase().replaceAll(RegExp('[’‘]'), "'").replaceAll(RegExp(r'\s+'), ' ')} ';
+    Match? take(String what) {
+      final m = RegExp(what).firstMatch(s);
+      if (m != null) s = '${s.substring(0, m.start)} ${s.substring(m.end)}';
+      return m;
+    }
+
+    int? n(Match? m, int i) => m?[i] == null ? null : int.parse(m![i]!);
+    final symbols = <String>{};
+    int? year, month, day, no, part;
+
+    final par = take(r'(?:¶+|§|\bpar(?:agraph|a)?s?\b\.?) ?(\d{1,3})(?: ?[-–,] ?(\d{1,3}))?(?!\d)');
+    final page = take(r'\b(?:pages?|pgs?|pp?)\b\.? ?(\d{1,4})(?: ?[-–,] ?(\d{1,4}))?(?!\d)');
+    if (take(r"\bsongs? (?:no\.? ?)?(\d{1,3})\b") case final m?) {
+      symbols.add('sjj');
+      part = n(m, 1);
+    }
+    part ??= n(take(r'\b(?:lessons?|chapters?|chaps?|ch|study)\b\.? ?(\d{1,3})\b'), 1);
+    int whole(int yy) => yy > 99 ? yy : yy < 50 ? 2000 + yy : 1900 + yy;
+    // The short way: w17.02, w91, g95 4/8, and the number after it is a page.
+    int? next;
+    if (take(r'\b(wp|w|g|mwb) ?(\d\d)(?:[. ](\d{1,2})(?= |$)(?!/))?(?= |\.|$)(?: (\d{1,2})/(\d{1,2}))?(?: (\d{1,3})(?:-\d+)? )?') case final m?) {
+      symbols.add(m[1]!);
+      year = whole(n(m, 2)!);
+      month = n(m, 3) ?? n(m, 4);
+      day = n(m, 5);
+      next = n(m, 6);
+    }
+    // 3/15 with or without its year; 3/2017; 2017-03.
+    if (year == null || month == null) {
+      if (take(r'\b(\d{1,2})/(\d{1,2})(?:/(\d{4}|\d\d))?\b') case final m?) {
+        month = n(m, 1);
+        day = n(m, 2);
+        if (m[3] != null) year = whole(n(m, 3)!);
+      } else if (take(r'\b(\d{1,2})/((?:19|20)\d\d)\b') case final m?) {
+        month = n(m, 1);
+        year = n(m, 2);
+      } else if (take(r'\b((?:19|20)\d\d)[-./](\d{1,2})(?:[-./](\d{1,2}))?\b') case final m?) {
+        year = n(m, 1);
+        month = n(m, 2);
+        day = n(m, 3);
+      }
+    }
+    no = n(take(r'(?:\b(?:no|nr|number|issue)\b\.?|#) ?(\d{1,2})\b'), 1);
+    if (take(r'\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)(?:uary|ruary|ch|il|e|y|ust|t|tember|ober|ember)?\b\.?(?: (\d{1,2})(?:st|nd|rd|th)?\b(?! ?:))?') case final m?) {
+      month ??= _short.indexOf(m[1]!) + 1;
+      day ??= n(m, 2);
+    }
+    year ??= n(take(r'\b(19[0-9]\d|20[0-4]\d)\b'), 1);
+    if (year == null) {
+      if (take(r"'(\d\d)\b") case final m?) year = whole(n(m, 1)!);
+    }
+
+    // A name, the longest first, as whole words.
+    for (final e in _called.entries.toList()..sort((a, b) => b.key.length.compareTo(a.key.length))) {
+      // One or two letters are only a name where they come first.
+      if (e.key.length < 3 ? !s.trimLeft().startsWith('${e.key} ') : !s.contains(RegExp('(?<![\\p{L}\\p{N}])${RegExp.escape(e.key)}(?![\\p{L}\\p{N}])', unicode: true))) continue;
+      s = s.replaceFirst(e.key, ' ');
+      symbols.add(e.value);
+      break;
+    }
+    // A book's own symbol, as the first thing: "rs 100", "lff 5".
+    if (symbols.isEmpty) {
+      final m = RegExp(r'^ *([a-z][a-z0-9-]{1,5}) ').firstMatch(s);
+      if (m != null && publications.containsKey(m[1]) && (page != null || part != null || RegExp(r'\d').hasMatch(s.substring(m.end)) || s.substring(m.end).trim().isEmpty)) {
+        symbols.add(m[1]!);
+        s = s.substring(m.end - 1);
+      }
+    }
+    // A number that's left is a page, if there's something it can be in.
+    int? loose;
+    if (page == null && next == null && symbols.isNotEmpty) loose = n(take(r'(?<= )(\d{1,4})(?= )'), 1);
+    s = s.replaceAll(RegExp(r'\b(?:edition|magazine|book|vol(?:ume)?|from|of|in|the|on|and|a)\b(?= )'), ' ');
+    final song = symbols.contains('sjj');
+    if (month != null && (month < 1 || month > 12)) month = null;
+    return Asked._(symbols, year, month, day, no, song ? null : n(page, 1) ?? next ?? loose, n(page, 2), song ? part ?? loose : part, n(par, 1), n(par, 2) ?? n(par, 1), bare(s));
+  }
+
+  /// The issues it can be, newest first. Without a year or a month there are
+  /// too many to say.
+  List<String> issues(DateTime now) {
+    if (!magazine || year == null && month == null) return const [];
+    final out = <String>[], top = now.year + 1;
+    for (final s in symbols.isEmpty ? const ['w', 'wp', 'g'] : symbols) {
+      if (!_magazines.contains(s)) continue;
+      for (final y in year != null ? [year!] : [for (var y = top; y > top - 12; y--) y]) {
+        for (final i in _of(s, y)) {
+          final m = i ~/ 100 % 100, d = i % 100;
+          if (month != null && m != month && !(m + 1 == month && d == 0 && s != 'w' && y > 2015)) continue;
+          if (day != null && d != 0 && d != day) continue;
+          if (i ~/ 100 > now.year * 100 + now.month + 3) continue;
+          out.add('$s|$i');
+        }
+      }
+    }
+    final counted = no == null ? out : [for (final s in {for (final k in out) k.split('|').first}) ...[...out.where((k) => k.startsWith('$s|'))].reversed.skip(no! - 1).take(1)];
+    return counted.toSet().toList()..sort((a, b) => int.parse(b.split('|')[1]).compareTo(int.parse(a.split('|')[1])));
+  }
+
+  /// Every issue of a year, as it came out then.
+  static List<int> _of(String symbol, int y) {
+    int at(int m, [int d = 0]) => (y * 100 + m) * 100 + d;
+    if (symbol == 'w') return y < 1950 ? const [] : y < 2008 ? [for (var m = 1; m < 13; m++) ...[at(m, 1), at(m, 15)]] : [for (var m = 1; m < 13; m++) at(m, y < 2016 ? 15 : 0)];
+    if (symbol == 'g' && y < 2006) return y < 1970 ? const [] : [for (var m = 1; m < 13; m++) ...[at(m, 8), at(m, 22)]];
+    if (symbol == 'g' && y < 2016) return [for (var m = 1; m < 13; m++) at(m)];
+    if (symbol == 'wp' && y < 2016) return y < 2008 ? const [] : [for (var m = 1; m < 13; m++) at(m, 1)];
+    return [for (final k in issuesOf(symbol, DateTime(y + 1))) if (k.contains('|$y')) int.parse(k.split('|')[1])].reversed.toList();
+  }
+}
+
+/// A title somewhere: in a publication that's here, or in the list each
+/// magazine printed at the end of its year.
+class Titled {
+  Titled(this.publication, this.title, this.document);
+  final String publication, title;
+
+  /// Null where only the issue is known.
+  final int? document;
+  late final String _bare = bare(title);
+
+  /// How well it answers [want]; 0 if it doesn't. A word may be half typed.
+  int fits(List<String> want) {
+    if (want.isEmpty) return 0;
+    final has = _bare.split(' ');
+    var n = 0;
+    for (final w in want) {
+      if (has.contains(w)) {
+        n += 6;
+      } else if (has.any((h) => h.startsWith(w))) {
+        n += 4;
+      } else if (w.length > 4 && has.any((h) => _near(w, h))) {
+        n += 2;
+      } else {
+        return 0;
+      }
+    }
+    final all = want.join(' ');
+    return n * 10 ~/ want.length + (_bare == all ? 90 : _bare.startsWith(all) ? 45 : _bare.contains(all) ? 25 : 0) - (has.length - want.length).clamp(0, 12);
+  }
+
+  /// One letter wrong, missing or too many.
+  static bool _near(String a, String b) {
+    if ((a.length - b.length).abs() > 1 || a[0] != b[0]) return false;
+    var i = 0;
+    while (i < a.length && i < b.length && a[i] == b[i]) {
+      i++;
+    }
+    final x = a.substring(i), y = b.substring(i);
+    String cut(String s) => s.isEmpty ? s : s.substring(1);
+    return cut(x) == cut(y) || cut(x) == y || x == cut(y) || x.length > 1 && y.length > 1 && x[0] == y[1] && x[1] == y[0] && x.substring(2) == y.substring(2);
+  }
+}
+
+/// The best titles for [words], one line for each.
+List<Titled> best(Iterable<Titled> all, String words, {int most = 30}) {
+  final want = bare(words).split(' ').where((w) => w.isNotEmpty).toList(), out = <(int, Titled)>[], seen = <String>{};
+  if (want.isEmpty) return const [];
+  for (final t in all) {
+    final n = t.fits(want);
+    if (n > 0) out.add((n, t));
+  }
+  out.sort((a, b) => a.$1 != b.$1 ? b.$1.compareTo(a.$1) : int.parse(b.$2.publication.split('|').last).compareTo(int.parse(a.$2.publication.split('|').last)));
+  return [for (final (_, t) in out) if (seen.add('${t.publication} ${t._bare}')) t].take(most).toList();
+}
+
+/// The titles in the list a magazine prints at the end of its year: "Aquaculture,
+/// 5/22", "Benefits of Giving, No. 2", "Do You Remember? Feb., June".
+List<Titled> yearList(String symbol, int year, Iterable<String> lines) {
+  const months = 'Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec';
+  final line = RegExp('^(.*?)[,:]? ((?:(?:\\d{1,2}/\\d{1,2}|No\\. ?\\d{1,2}|(?:$months)[a-z]*\\.?)(?:, ?| and |\$))+)\$'), one = RegExp('(\\d{1,2})/(\\d{1,2})|No\\. ?(\\d{1,2})|($months)'), out = <Titled>[];
+  List<int> numbered(String s) => Asked._of(s, year);
+  // From 2018 on one list has them all, each under its own heading.
+  var other = symbol == 'w' ? 'wp' : 'g';
+  for (final l in lines) {
+    final m = line.firstMatch(l.trim());
+    if (m == null && l == l.toUpperCase()) other = l.contains('AWAKE') ? 'g' : l.contains('WATCHTOWER') ? 'wp' : other;
+    if (m == null || m[1]!.trim().length < 3) continue;
+    for (final r in one.allMatches(m[2]!)) {
+      final String key;
+      if (r[1] != null) {
+        final d = int.parse(r[2]!);
+        key = '${symbol == 'w' && d == 1 && year > 2007 ? 'wp' : symbol}|${(year * 100 + int.parse(r[1]!)) * 100 + (symbol == 'g' && year > 2005 ? 0 : d)}';
+      } else if (r[3] != null) {
+        final at = int.parse(r[3]!) - 1, all = numbered(other);
+        if (at < 0 || at >= all.length) continue;
+        key = '$other|${all[at]}';
+      } else {
+        key = '$symbol|${(year * 100 + Asked._short.indexOf(r[4]!.toLowerCase().substring(0, 3)) + 1) * 100}';
+      }
+      out.add(Titled(key, m[1]!.trim().replaceFirst(RegExp(r',$'), ''), null));
+    }
+  }
+  return out;
+}
+
+/// How a place is written so that Ark, and anybody else, finds it again.
+abstract final class Written {
+  /// "w17.02", "w91 12/15", "g95 4/8", "cl": what stands before the page.
+  static String head(String publication) {
+    final [symbol, issue] = publication.split('|');
+    final i = int.parse(issue);
+    if (i == 0) return symbol;
+    final y = '${i ~/ 10000 % 100}'.padLeft(2, '0'), m = i ~/ 100 % 100, d = i % 100;
+    if (d > 0) return '${symbol == 'wp' ? 'w' : symbol}$y $m/$d';
+    if (i > 20160000 && (symbol == 'wp' || symbol == 'g')) {
+      final n = Asked._of(symbol, i ~/ 10000).indexOf(i) + 1;
+      if (n > 0) return '$symbol$y.$n';
+    }
+    return i > 20160000 ? '$symbol$y.${'$m'.padLeft(2, '0')}' : '$symbol$y ${const ['Jan.', 'Feb.', 'Mar.', 'Apr.', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.'][m - 1]}';
+  }
+
+  static String _pars(Iterable<int> n) => n.isEmpty ? '' : n.first == n.last ? ' ¶${n.first}' : ' ¶${n.first}-${n.last}';
+
+  /// The ways [chosen] of [a] can be said, the one people use first.
+  static List<String> all(String publication, Article a, String title, List<Block> chosen) {
+    final h = head(publication), whole = chosen.isEmpty || chosen.length >= a.blocks.where((b) => b.text.trim().isNotEmpty).length, out = <String>[];
+    final words = [for (final b in a.blocks) if (b.kind == BlockKind.text || b.kind == BlockKind.item) b], from = chosen.isEmpty ? -1 : a.blocks.indexOf(chosen.first);
+    // The numbers printed at them; a point belongs to the number above it.
+    final printed = [for (final b in chosen) ?b.printed];
+    if (printed.isEmpty && from >= 0) {
+      final up = a.blocks.sublist(0, from + 1).lastWhere((b) => b.printed != null, orElse: () => const Block(BlockKind.text)).printed;
+      if (up != null) printed.add(up);
+    }
+    final numbered = a.blocks.any((b) => b.printed != null), said = whole ? '' : _pars(printed);
+    // The page it starts on.
+    int? page;
+    for (final e in a.pages.entries) {
+      final i = a.blocks.indexWhere((b) => b.pid == e.value);
+      if (i >= 0 && i <= (from < 0 ? 0 : from) && (page == null || e.key > page)) page = e.key;
+    }
+    if (whole && a.pages.isNotEmpty) page = a.pages.keys.reduce((a, b) => a < b ? a : b);
+    int count(int start, Block b) => a.blocks.sublist(start, a.blocks.indexOf(b) + 1).where(words.contains).length;
+    final named = title.replaceAll(RegExp('[“”"]'), '').replaceAll('\n', ' ').trim();
+    String byName() => '${h.startsWith('it') ? 'Insight' : h} “${named.length > 90 ? named.substring(0, 90).trimRight() : named}”${whole ? '' : numbered ? said : _pars({count(0, chosen.first), count(0, chosen.last)})}';
+    if (h.startsWith('it')) out.add(byName());
+    if (RegExp(r'^\D{0,9}(\d{1,3})(?!\d|:|-)').firstMatch(title)?[1] case final String n when publication.endsWith('|0') && !h.startsWith('it')) {
+      out.add(h == 'sjj' ? 'Song $n' : '$h ${const {'lff', 'lfb', 'lmd', 'th'}.contains(h) ? h == 'th' ? 'study' : 'lesson' : 'chap.'} $n$said');
+    }
+    if (page != null) {
+      if (whole || numbered && said.isNotEmpty) out.add('$h $page$said');
+      final start = a.blocks.indexWhere((b) => b.pid == a.pages[page]);
+      if (!whole && !numbered && start >= 0 && from >= start) out.add('$h $page${_pars({count(start, chosen.first), count(start, chosen.last)})}');
+    }
+    if (!h.startsWith('it')) out.add(byName());
+    return out;
+  }
+
+  /// The first of them that leads back to [chosen]; else to the article.
+  static Future<String?> of(Shelf shelf, String publication, int document, Article a, String title, List<Block> chosen) async {
+    String? near;
+    for (final s in all(publication, a, title, chosen)) {
+      final to = pubsIn(s).where((c) => c.start == 0 && c.end == s.length).firstOrNull;
+      if (to == null) continue;
+      try {
+        final q = await shelf.find(to);
+        if (q.document != document) continue;
+        final got = [for (final b in q.blocks) if (b.text.trim().isNotEmpty) b.pid], want = [for (final b in chosen) b.pid];
+        if (chosen.isEmpty || got.firstOrNull == want.first && want.every(got.contains) && got.length <= want.length + 6) return s;
+        near ??= s;
+      } on ShelfError {
+        continue;
+      }
+    }
+    return near;
+  }
+}

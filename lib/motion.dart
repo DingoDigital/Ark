@@ -87,3 +87,118 @@ class _Gliding extends ScrollPositionWithSingleContext {
     super.applyUserOffset(delta);
   }
 }
+
+/// How long something takes, or no time at all where things should stand still.
+Duration takes(BuildContext context, int ms) => Duration(milliseconds: still(context) ? 0 : ms);
+
+/// One thing in the place of another: the new one fades in and grows a little.
+/// Told apart by their keys.
+class Swap extends StatelessWidget {
+  const Swap({super.key, required this.child, this.ms = 200, this.from = .8, this.align = Alignment.center});
+  final Widget child;
+  final int ms;
+  final double from;
+  final Alignment align;
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+        duration: takes(context, ms),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        layoutBuilder: (now, before) => Stack(alignment: align, children: [...before, ?now]),
+        transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: from, end: 1.0).animate(a), child: child)),
+        child: child,
+      );
+}
+
+/// Gives a little under the finger, like a key. Nothing runs while it isn't
+/// touched.
+class Give extends StatefulWidget {
+  const Give({super.key, required this.child, this.to = .975});
+  final Widget child;
+  final double to;
+  @override
+  State<Give> createState() => _GiveState();
+}
+
+class _GiveState extends State<Give> with SingleTickerProviderStateMixin {
+  AnimationController? _c;
+  void _turn(bool down) {
+    if (still(context)) return;
+    final c = _c;
+    if (c != null) return down ? c.forward().ignore() : c.reverse().ignore();
+    if (!down) return;
+    // Made at the first touch: a long list has none of them until then.
+    setState(() => _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 90), reverseDuration: const Duration(milliseconds: 220)));
+    _c!.forward().ignore();
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c;
+    return Listener(
+      onPointerDown: (_) => _turn(true),
+      onPointerUp: (_) => _turn(false),
+      onPointerCancel: (_) => _turn(false),
+      // The same shape of tree either way, so what's inside keeps its state.
+      child: ScaleTransition(scale: c == null ? const AlwaysStoppedAnimation(1) : c.drive(Tween(begin: 1.0, end: widget.to).chain(CurveTween(curve: Curves.easeOut))), child: widget.child),
+    );
+  }
+}
+
+/// A window in the middle: it comes forward out of the page, and goes back
+/// into it.
+Future<T?> pop<T>({required BuildContext context, required WidgetBuilder builder, bool barrierDismissible = true}) {
+  final dark = Theme.of(context).brightness == Brightness.dark, look = Theme.of(context);
+  return showGeneralDialog<T>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    barrierLabel: 'Close',
+    barrierColor: Colors.black.withValues(alpha: dark ? .55 : .3),
+    transitionDuration: takes(context, 230),
+    pageBuilder: (context, _, _) => Theme(data: look, child: SafeArea(child: Builder(builder: builder))),
+    transitionBuilder: (context, a, _, child) {
+      final eased = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
+      return FadeTransition(opacity: eased, child: ScaleTransition(scale: Tween(begin: .93, end: 1.0).animate(eased), child: child));
+    },
+  );
+}
+
+/// A sheet from the bottom on a phone, with a handle to pull it down by. On a
+/// wide window the same in the middle.
+Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builder, double width = 520, double tall = .9}) {
+  final size = MediaQuery.sizeOf(context), look = Theme.of(context), card = look.colorScheme.surface;
+  if (size.width >= 720) {
+    return pop<T>(
+      context: context,
+      builder: (context) => Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: width),
+            child: Material(color: card, elevation: 18, shadowColor: Colors.black.withValues(alpha: .4), shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(30)), clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.only(top: 10), child: Builder(builder: builder))),
+          ),
+        ),
+      ),
+    );
+  }
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    useRootNavigator: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: card,
+    barrierColor: Colors.black.withValues(alpha: .3),
+    constraints: BoxConstraints(maxHeight: size.height * tall),
+    shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+    clipBehavior: Clip.antiAlias,
+    sheetAnimationStyle: AnimationStyle(duration: takes(context, 300), reverseDuration: takes(context, 220), curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic),
+    builder: (context) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: Builder(builder: builder)),
+  );
+}

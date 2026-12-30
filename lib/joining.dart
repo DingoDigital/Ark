@@ -10,6 +10,7 @@ import 'package:qr/qr.dart';
 import 'ark.dart';
 import 'boat.dart';
 import 'look.dart';
+import 'parts.dart';
 import 'motion.dart';
 import 'vault/join.dart';
 import 'welcome.dart' show KeyPage;
@@ -439,11 +440,9 @@ class _AddDeviceState extends State<AddDevice> {
       words: _scan ? 'Open Ark there, choose "I have Ark on another device", and point this phone at its code.' : 'Open Ark there, choose "I have Ark on another device", and point it at this code.',
       below: [
         if (_camera)
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [ButtonSegment(value: false, icon: Icon(Icons.qr_code_2_rounded), label: Text('Show a code')), ButtonSegment(value: true, icon: Icon(Icons.qr_code_scanner_rounded), label: Text('Scan a code'))],
-            selected: {_scan},
-            onSelectionChanged: (s) => s.first ? _look() : _show(),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 340),
+            child: Segments<bool>(all: const [(false, 'Show a code', Icons.qr_code_2_rounded), (true, 'Scan a code', Icons.qr_code_scanner_rounded)], chosen: _scan, onPick: (s) => s ? _look() : _show()),
           ),
         const SizedBox(height: 6),
         type,

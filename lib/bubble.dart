@@ -8,6 +8,7 @@ import 'ark.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'reader/quote.dart';
 import 'rich.dart';
@@ -165,7 +166,7 @@ void insertBubbles(QuillController c, List<Bubble> all) {
 }
 
 /// Asks what the bubble is of. What's typed shows as it will look.
-Future<List<Bubble>?> askBubbles(BuildContext context, Ark ark) => showDialog<List<Bubble>>(context: context, builder: (_) => Go.pass(context, _Ask(ark)));
+Future<List<Bubble>?> askBubbles(BuildContext context, Ark ark) => pop<List<Bubble>>(context: context, builder: (_) => Go.pass(context, _Ask(ark)));
 
 class _Ask extends StatefulWidget {
   const _Ask(this.ark);
@@ -205,7 +206,7 @@ class _AskState extends State<_Ask> {
 }
 
 /// Which study something goes in: one of them, or '' for a new one.
-Future<String?> pickScroll(BuildContext context, Ark ark) => showDialog<String>(context: context, builder: (_) => _Scrolls(ark));
+Future<String?> pickScroll(BuildContext context, Ark ark) => pop<String>(context: context, builder: (_) => _Scrolls(ark));
 
 class _Scrolls extends StatefulWidget {
   const _Scrolls(this.ark);

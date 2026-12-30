@@ -220,7 +220,7 @@ class BibleButton extends StatelessWidget {
 }
 
 /// Which Bible to read, or to show in the verse box.
-Future<void> pickBible(BuildContext context, Ark ark, {bool box = false}) => showDialog<void>(context: context, builder: (_) => _Bibles(ark: ark, box: box));
+Future<void> pickBible(BuildContext context, Ark ark, {bool box = false}) => pop<void>(context: context, builder: (_) => _Bibles(ark: ark, box: box));
 
 class _Bibles extends StatefulWidget {
   const _Bibles({required this.ark, required this.box});
@@ -291,7 +291,7 @@ class _BiblesState extends State<_Bibles> {
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text(widget.box ? 'Bible in the verse box' : 'Read the Bible in', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: look.ink))),
                   const SizedBox(height: 12),
-                  DecoratedBox(decoration: BoxDecoration(color: look.soft, borderRadius: BorderRadius.circular(30)), child: SearchPill(hint: 'Find a language', controller: _words, onChanged: (_) => setState(() {}))),
+                  SearchPill(inset: true, hint: 'Find a language', controller: _words, onChanged: (_) => setState(() {})),
                   if (_wrong != null) Padding(padding: const EdgeInsets.fromLTRB(8, 10, 8, 0), child: Text(_wrong!, style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
                   const SizedBox(height: 8),
                   Flexible(

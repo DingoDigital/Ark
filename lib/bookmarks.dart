@@ -5,6 +5,7 @@ import 'follow.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'study.dart';
 import 'writing.dart' show TypeAhead, placesFor;
@@ -54,7 +55,7 @@ class BookmarkLine extends StatelessWidget {
           MenuItemButton(
             leadingIcon: const Icon(Icons.drive_file_move_outlined),
             onPressed: () async {
-              final to = await showDialog<Put>(context: context, builder: (_) => _Where(ark: ark, from: mark));
+              final to = await pop<Put>(context: context, builder: (_) => _Where(ark: ark, from: mark));
               if (to != null && context.mounted) await _move(context, to);
             },
             child: const Text('Move somewhere else'),
@@ -127,7 +128,7 @@ class BookmarkButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = ark.study.bookmarks.any((b) => _same(b.at, here.place!));
-    return IconButton(tooltip: 'Bookmarks', icon: Icon(on ? Icons.bookmark_rounded : Icons.bookmark_border_rounded), onPressed: () => showModalBottomSheet<void>(context: context, isScrollControlled: true, constraints: const BoxConstraints(maxWidth: 560), builder: (_) => Go.pass(context, _Ten(ark: ark, here: here, verses: verses))));
+    return IconButton(tooltip: 'Bookmarks', icon: Swap(from: .5, child: Icon(on ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, key: ValueKey(on))), onPressed: () => lift<void>(context: context, width: 560, builder: (_) => Go.pass(context, _Ten(ark: ark, here: here, verses: verses))));
   }
 }
 

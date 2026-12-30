@@ -178,7 +178,8 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
     final now = _scroll.offset, field = _field;
     _from = now + more;
     _side.hasClients ? _side.position.correctPixels(_from) : _side.start = _from;
-    _scroll.position.correctPixels((field == null ? now : min(now, field.textMost)) + more);
+    // The bar stands over the notes alone: the text doesn't give way.
+    _scroll.position.correctPixels(field == null ? now : min(now, field.textMost));
     _apart = true;
   }
 
@@ -364,15 +365,15 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
   Timer? _toForm;
   void _write(Passage p, [Note? n, Put? put, String? quote]) {
     final key = GlobalKey(), id = n?.id ?? Ark.newId(), slot = _slots[id] ??= GlobalKey(), was = n == null ? null : _topOf(slot);
-    // The bar with the buttons takes room at the top; the page gives way by
-    // just as much, so what was tapped stays under the finger.
+    // The bar with the buttons takes room at the top; the page, or the notes
+    // alone, give way by just as much, so what was tapped stays under the finger.
     _together();
     final row = n == null && _field == null ? _topOf(_text(p)) : null;
     if (_open == null && _scroll.hasClients) {
       final more = _above ? Tools.height : 0.0;
       _roomBeside && widget.ark.notesShown ? _part(more) : _scroll.position.correctPixels(_scroll.offset + more);
     }
-    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: n == null ? null : _tap, sheet: NoteForm.sheetFor(n), key: key));
+    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: n == null ? null : _tap, sheet: NoteForm.sheetFor(n, put: put ?? p.put), key: key));
     _tap = null;
     // Another note further up may just have closed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -392,7 +393,7 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
     _toForm = Timer(const Duration(milliseconds: 260), () {
       final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _frame.currentContext?.findRenderObject() as RenderBox?;
       if (c == null || b == null || area == null || !_scroll.hasClients) return;
-      final top = area.globalToLocal(b.localToGlobal(Offset.zero)).dy, over = top + b.size.height + 12 - area.size.height;
+      final bar = _apart ? Tools.height : 0.0, top = area.globalToLocal(b.localToGlobal(Offset.zero)).dy - (_above ? bar : 0), over = top + b.size.height + 12 - area.size.height + bar;
       if (over <= 0 && top >= 0) return;
       _by(over > 0 && over < top - 64 ? over : top - 64, glide: !still(context));
     });
@@ -425,9 +426,12 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
     } else {
       _apart = false;
     }
-    if (_scroll.hasClients) _scroll.position.correctPixels(max(0, _scroll.offset - less));
+    if (_scroll.hasClients && !_apart) _scroll.position.correctPixels(max(0, _scroll.offset - less));
     setState(() => _open = null);
   }
+
+  /// The buttons, where they stand over the notes beside the text.
+  Widget? _tools;
 
   /// Room for the verses' numbers, where there are any.
   late double _gutter;
@@ -466,12 +470,15 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
             );
           }),
         );
-        final k = _picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet, below: !_above));
+        final k = _picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet)), over = beside && _apart && !_joining;
+        _tools = over ? tools : null;
         return Column(children: [
-          if (_above) ?tools,
+          if (_above && !over) ?tools,
           Expanded(
             child: LayoutBuilder(builder: (context, room) => Stack(children: [
               Positioned.fill(child: Listener(onPointerDown: _down, onPointerUp: _up, child: KeyedSubtree(key: _frame, child: widget.preview || widget.live != null ? page(room.maxHeight) : SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page(room.maxHeight))))),
+              // What scrolls out of sight fades away instead of being cut off.
+              if (!widget.preview) Positioned(top: 0, left: 0, right: 0, height: 18, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Look.of(context).page, Look.of(context).page.withValues(alpha: 0)]))))),
               if (k != null)
                 Positioned.fill(
                   child: MarkBar(
@@ -501,7 +508,7 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
                 ),
             ])),
           ),
-          if (!_above) ?tools,
+          if (!_above && !over) ?tools,
         ]);
       });
 
@@ -556,6 +563,8 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
       joining: _joining,
       from: _from,
       part: looks ? .6 : .55,
+      bar: _tools,
+      low: !_above,
       text: [
         ...widget.top,
         if (looks) Padding(padding: const EdgeInsets.only(left: 10), child: _looks()) else for (final p in widget.all) _row(p, here, under: false),
@@ -629,14 +638,23 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
       const SizedBox(width: 6),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          b?.boxed ?? false ? _boxed(look, text) : text,
+          b?.boxed ?? false ? _boxed(look, text, i) : text,
           if (written.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: written)),
         ]),
       ),
     ]));
   }
 
-  Widget _boxed(Look look, Widget child) => Container(padding: const EdgeInsets.symmetric(horizontal: 14), color: look.some.withValues(alpha: .45), child: child);
+  Widget _boxed(Look look, Widget child, int i) {
+    bool boxed(int i) => i >= 0 && i < widget.all.length && (widget.all[i].block?.boxed ?? false);
+    final first = !boxed(i - 1), last = !boxed(i + 1);
+    return Container(
+      margin: EdgeInsets.only(top: first ? 6 : 0, bottom: last ? 10 : 0),
+      padding: EdgeInsets.fromLTRB(16, first ? 6 : 0, 14, last ? 6 : 0),
+      decoration: BoxDecoration(color: look.some.withValues(alpha: .45), borderRadius: BorderRadius.vertical(top: Radius.circular(first ? 18 : 0), bottom: Radius.circular(last ? 18 : 0))),
+      child: child,
+    );
+  }
 
   Widget _number(int i, Passage p, Look look, bool on) {
     final words = Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(p.number!, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: on ? Colors.white : look.accent))));

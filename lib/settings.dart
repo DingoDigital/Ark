@@ -12,6 +12,7 @@ import 'history.dart';
 import 'joining.dart';
 import 'follow.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'speed.dart';
 import 'update.dart';
@@ -54,36 +55,35 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final look = Look.of(context), wide = box.maxWidth >= 800;
+        final look = Look.of(context), wide = box.maxWidth >= 800, cramped = box.maxWidth < 420 && MediaQuery.textScalerOf(context).scale(10) > 14;
         final list = Scaffold(
-          appBar: AppBar(title: const Text('Settings')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(12, 4, 12, 24), children: [
-            for (final (i, (icon, name, under, _)) in _groups.indexed)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Material(
-                  color: wide && _at == i ? look.some : wide ? Colors.transparent : look.card,
-                  borderRadius: look.tileShape,
-                  clipBehavior: Clip.antiAlias,
-                  child: Line(
-                    icon: icon,
-                    title: name,
-                    under: under,
-                    end: wide ? null : Icon(Icons.chevron_right_rounded, color: look.quiet),
-                    onTap: () => wide ? setState(() => _at = i) : _push(Scaffold(appBar: AppBar(title: Text(name)), body: _group(i))),
+          appBar: AppBar(title: const Big('Settings')),
+          body: ListView(padding: const EdgeInsets.fromLTRB(0, 6, 0, 24), children: [
+            for (final part in const [[0, 1, 2], [3, 4, 5], [6, 7, 8]])
+              Group(indent: 64, margin: EdgeInsets.fromLTRB(14, 0, wide ? 4 : 14, 16), children: [
+                for (final i in part)
+                  ColoredBox(
+                    color: wide && _at == i ? look.some : look.some.withValues(alpha: 0),
+                    child: Line(
+                      icon: _groups[i].$1,
+                      tone: const [1, 4, 5, 0, 3, 2, 5, 1, 2][i],
+                      title: _groups[i].$2,
+                      under: cramped ? null : _groups[i].$3,
+                      end: wide ? null : Icon(Icons.chevron_right_rounded, color: look.quiet.withValues(alpha: .7)),
+                      onTap: () => wide ? setState(() => _at = i) : _push(Scaffold(appBar: AppBar(title: Text(_groups[i].$2)), body: _group(i))),
+                    ),
                   ),
-                ),
-              ),
+              ]),
           ]),
         );
         if (!wide) return list;
         return Row(children: [
           SizedBox(width: 330, child: list),
-          Expanded(child: Scaffold(appBar: AppBar(title: Text(_groups[_at].$2)), body: KeyedSubtree(key: ValueKey(_at), child: _group(_at)))),
+          Expanded(child: Scaffold(appBar: AppBar(title: Text(_groups[_at].$2)), body: Swap(from: .985, align: Alignment.topCenter, child: KeyedSubtree(key: ValueKey(_at), child: _group(_at))))),
         ]);
       });
 
-  static Widget _panel(List<Widget> children) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Panel(padding: const EdgeInsets.symmetric(vertical: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children)));
+  static Widget _panel(List<Widget> children) => Group(margin: const EdgeInsets.fromLTRB(12, 0, 12, 14), children: [for (final c in children) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: c)]);
 
   Widget _look(BuildContext context) {
     final look = Look.of(context), now = ark.choice('palette', 'Lilac');
@@ -95,6 +95,7 @@ class _SettingsPageState extends State<SettingsPage> {
         if (Platform.isAndroid) Pick(title: 'Smoothness', under: '60 spares the battery', chosen: ark.fast, all: const [(true, 'Fastest'), (false, '60 Hz')], onPick: ark.setFast),
       ]),
       _panel([
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Text('Colour', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 14),
@@ -125,8 +126,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
           ]),
         ),
+        ]),
       ]),
       _panel([
+        Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Text('Style', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
@@ -175,6 +178,7 @@ class _SettingsPageState extends State<SettingsPage> {
               }(),
           ]),
         ),
+        ]),
       ]),
     ]);
   }

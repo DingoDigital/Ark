@@ -12,6 +12,7 @@ import 'jwpub.dart';
 import 'own.dart';
 import 'pdf.dart';
 import 'quote.dart';
+import 'seek.dart';
 
 /// Publications from jw.org's public EPUB files, opened a page at a time: only
 /// the part of the file that's being read crosses the network, and it's kept
@@ -258,6 +259,9 @@ class Shelf {
     Map<int, int> pages = const {};
     if (c.document != null) {
       docs.add(c.document!);
+    } else if (c.title.isNotEmpty) {
+      final want = bare(c.title);
+      docs.addAll((v.contents.where((e) => bare(e.title) == want).followedBy(v.contents.where((e) => want.length > 6 && bare(e.title).startsWith(want)))).map((e) => e.document).take(1));
     } else if (c.part != null) {
       final places = v._inside?.places ?? const [];
       docs.addAll(places.where((p) => p.chapter == c.part).map((p) => p.document).take(1));
@@ -306,13 +310,13 @@ class Shelf {
       if (i >= 0) return quote(d, a, a.blocks.sublist(i, max(i, z) + 1).where(shown).toList());
     }
     // The whole article, or from where the page starts to where it ends.
-    final a = start!, i = a.blocks.indexWhere((b) => b.pid != null && b.pid == a.pages[c.page]);
-    if (c.page == null || i < 0) return quote(docs.first, a, a.blocks);
-    if (c.from != null && a.blocks.every((b) => b.printed == null)) {
-      // Without numbers they're counted from the top of the page.
+    final a = start!, i = c.page == null && c.from != null ? 0 : a.blocks.indexWhere((b) => b.pid != null && b.pid == a.pages[c.page]);
+    if (i >= 0 && c.from != null && a.blocks.every((b) => b.printed == null)) {
+      // Without numbers they're counted from the top of the page, or article.
       final on = a.blocks.sublist(i).where((b) => b.kind == BlockKind.text || b.kind == BlockKind.item).skip(c.from! - 1).take(c.to! - c.from! + 1).toList();
       if (on.isNotEmpty) return quote(docs.first, a, on);
     }
+    if (c.page == null || i < 0) return quote(docs.first, a, a.blocks);
     final next = a.pages[(c.pageTo ?? c.page!) + 1], z = next == null ? a.blocks.length : a.blocks.indexWhere((b) => b.pid == next);
     return quote(docs.first, a, a.blocks.sublist(i, z <= i ? min(i + 3, a.blocks.length) : z).where(shown).toList());
   }
@@ -381,9 +385,12 @@ class Shelf {
     return bytes;
   }
 
+  /// The same file may be wanted from two places at once: each writes its own
+  /// part, and the last one stays.
+  static var _nth = 0;
   static Future<void> _keep(File f, List<int> bytes) async {
     await f.parent.create(recursive: true);
-    final part = File('${f.path}.part');
+    final part = File('${f.path}.${_nth++}.part');
     await part.writeAsBytes(bytes, flush: true);
     await part.rename(f.path);
   }
@@ -442,7 +449,7 @@ class Shelf {
   /// Drops what was read longest ago until the rest fits in [room].
   Future<void> tidy() async {
     if (!await Directory(folder).exists()) return;
-    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json')) (f, await f.stat())]
+    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json') && !f.path.endsWith('years.json')) (f, await f.stat())]
       ..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
     var over = all.fold(0, (n, f) => n + f.$2.size) - room * 1000000;
     for (final (f, s) in all) {
@@ -455,7 +462,98 @@ class Shelf {
   Future<void> clear() async {
     _open.clear();
     _pages.clear();
+    _years = null;
     if (await Directory(folder).exists()) await Directory(folder).delete(recursive: true);
+  }
+
+  // Titles, to look a publication up by
+
+  static const _noTitle = {'Table of Contents', 'Title Page/Publishers’ Page', 'Study Edition', 'Page Two', 'Page Thirty-Two'};
+
+  /// [open], and where the EPUB doesn't say what's in it, the other file.
+  Future<Volume> full(String publication) async {
+    final v = await open(publication);
+    if (v.contents.isNotEmpty || v._inside != null) return v;
+    try {
+      return await _packed(publication);
+    } on NotOffered {
+      return v;
+    }
+  }
+
+  /// The titles in everything that's here: whatever was opened before.
+  Future<List<Titled>> titles() async {
+    final out = <Titled>[];
+    if (!await Directory(folder).exists()) return out;
+    await for (final d in Directory(folder).list()) {
+      if (d is! Directory) continue;
+      final at = d.path.split(RegExp(r'[/\\]')).last, cut = at.lastIndexOf('-');
+      if (cut < 1) continue;
+      final key = '${at.substring(0, cut)}|${at.substring(cut + 1)}';
+      try {
+        final light = File('${d.path}/index.json');
+        if (await light.exists()) {
+          for (final t in (jsonDecode(await light.readAsString()) as Map)['toc'] as List) {
+            out.add(Titled(key, (t as List)[1] as String, t[0] as int));
+          }
+        } else if (JwPub.can && await File('${d.path}/pack.json').exists() && await File('${d.path}/pub.db').exists()) {
+          out.addAll((await _packed(key)).contents.map((e) => Titled(key, e.title, e.document)));
+        }
+      } catch (_) {} // one that's damaged is fetched again when it's opened
+    }
+    return out..removeWhere((t) => _noTitle.contains(t.title));
+  }
+
+  Map<String, List<Titled>>? _years;
+  File get _yearly => File('$folder/years.json');
+
+  /// The lists of a whole year that were fetched before: `w|2017`.
+  Future<Map<String, List<Titled>>> years() async {
+    if (_years case final had?) return had;
+    final out = <String, List<Titled>>{};
+    try {
+      if (await _yearly.exists()) {
+        for (final e in (jsonDecode(await _yearly.readAsString()) as Map<String, Object?>).entries) {
+          out[e.key] = [for (final t in e.value! as List) Titled((t as List)[1] as String, t[0] as String, null)];
+        }
+      }
+    } catch (_) {} // damaged: they're fetched again
+    return _years = out;
+  }
+
+  /// The titles of one year of the Watchtower or Awake!, from the list in its
+  /// last issue. Empty where that year has none.
+  Future<List<Titled>> year(String symbol, int y) async {
+    final all = await years(), key = '$symbol|$y';
+    if (all[key] case final had?) return had;
+    final last = symbol == 'w' ? (y < 2016 ? 1215 : 1200) : y < 2006 ? 1222 : y < 2016 ? 1200 : null;
+    final issue = last != null ? '$symbol|${y * 10000 + last}' : issuesOf(symbol, DateTime(y + 1)).where((k) => k.contains('|$y')).firstOrNull;
+    final got = <Titled>[];
+    if (issue != null) {
+      try {
+        final v = await full(issue);
+        for (final e in v.contents.where((e) => RegExp(r'\bindex\b', caseSensitive: false).hasMatch(e.title) && !e.title.contains('Scripture'))) {
+          got.addAll(yearList(symbol, y, (await article(v, e.document)).blocks.map((b) => b.text)));
+        }
+      } on NotOffered {
+        got.clear();
+      }
+    }
+    // The newest years have no list: then what's in each issue.
+    if (got.isEmpty && y > 2015) {
+      for (final k in issuesOf(symbol, DateTime(y + 1)).where((k) => k.contains('|$y') && int.parse(k.split('|')[1]) ~/ 100 <= DateTime.now().year * 100 + DateTime.now().month)) {
+        try {
+          got.addAll((await full(k)).contents.where((e) => !_noTitle.contains(e.title)).map((e) => Titled(k, e.title, e.document)));
+        } on NotOffered {
+          continue;
+        }
+      }
+      // This year's goes on: looked at again next time.
+      if (y >= DateTime.now().year) return got;
+    }
+    all[key] = got;
+    await _keep(_yearly, utf8.encode(jsonEncode({for (final e in all.entries) e.key: [for (final t in e.value) [t.title, t.publication]]})));
+    return got;
   }
 
   // The meetings, week by week

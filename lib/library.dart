@@ -70,11 +70,14 @@ class _CoverState extends State<Cover> {
 /// A week's meeting parts, found on jw.org and kept: this week's first, and
 /// any other by the arrows.
 class ThisWeek extends StatefulWidget {
-  const ThisWeek({super.key, required this.ark, this.main = false});
+  const ThisWeek({super.key, required this.ark, this.main = false, this.beside = false});
   final Ark ark;
 
   /// The head of the Library, not one card among others.
   final bool main;
+
+  /// Room for the two meetings next to each other.
+  final bool beside;
   @override
   State<ThisWeek> createState() => _ThisWeekState();
 }
@@ -130,8 +133,8 @@ class _ThisWeekState extends State<ThisWeek> {
           IconButton(tooltip: 'Show the next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: () => _go(_by + 1)),
         ]),
         const SizedBox(height: 4),
-        LayoutBuilder(builder: (context, box) {
-          final beside = box.maxWidth > 540 && MediaQuery.textScalerOf(context).scale(10) <= 14, cover = main ? 74.0 : 54.0;
+        Builder(builder: (context) {
+          final beside = widget.beside && MediaQuery.textScalerOf(context).scale(10) <= 14, cover = main ? 74.0 : 54.0;
           Widget quiet(String t) => ConstrainedBox(constraints: BoxConstraints(minHeight: cover * 1.32 + 20), child: Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(t, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)))));
           if (all == null) return quiet('Looking on jw.org…');
           if (all.isEmpty) return quiet(_by == 0 ? 'Shows the workbook and Watchtower study when there\'s a connection.' : 'Nothing for this week here yet.');
@@ -245,7 +248,7 @@ class LibraryPageState extends State<LibraryPage> {
           final wide = MediaQuery.sizeOf(context).width >= 720;
           final Widget? back = _kind == null && !_mine ? null : IconButton(tooltip: 'All publications', icon: const Icon(Icons.arrow_back_rounded), onPressed: clear);
           return Scaffold(
-            appBar: AppBar(leading: back, title: Text(_mine ? 'With my notes' : _kind?.label ?? 'Library'), actions: [
+            appBar: AppBar(leading: back, title: deeper ? Text(_mine ? 'With my notes' : _kind?.label ?? '') : const Big('Library'), actions: [Tops([
               addFileButton(context, ark),
               if (deeper)
                 PopupMenuButton<_Order>(
@@ -255,12 +258,11 @@ class LibraryPageState extends State<LibraryPage> {
                   onSelected: (o) => setState(() => _order = o),
                   itemBuilder: (_) => [for (final o in _Order.values) PopupMenuItem(value: o, child: Text(o.label))],
                 ),
-              const SizedBox(width: 10),
-            ]),
+            ])]),
             body: CustomScrollView(key: PageStorageKey('$_kind $_mine'), slivers: [
               SliverList.list(children: [
                 Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Find a publication', controller: _words, onChanged: (_) => setState(() {}))),
-                if (!deeper) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 12), child: ThisWeek(ark: ark, main: true)),
+                if (!deeper) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 12), child: ThisWeek(ark: ark, main: true, beside: MediaQuery.sizeOf(context).width >= 760)),
                 _pills(kinds, held.isNotEmpty),
               ]),
               if (!deeper) ...[
@@ -733,7 +735,7 @@ class _PdfBar extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(10, 2, 0, 10),
         child: Row(children: [
           if (words)
-            SegmentedButton(showSelectedIcon: false, segments: const [ButtonSegment(value: true, label: Text('Page')), ButtonSegment(value: false, label: Text('Text'))], selected: {looks}, onSelectionChanged: (s) => onLooks(s.first))
+            SizedBox(width: 170, child: Segments<bool>(all: const [(true, 'Page', null), (false, 'Text', null)], chosen: looks, onPick: onLooks))
           else
             Expanded(child: Text('This page has no words Ark can read, so notes go on the whole page.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet))),
           if (words) const Spacer(),

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'ark.dart';
 import 'jw/backup.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'questions.dart';
 import 'vault/intake.dart';
@@ -19,7 +20,7 @@ Future<void> takeBackup(BuildContext context, Ark ark, Uint8List bytes) async {
     final here = Platform.isAndroid ? 'This phone' : 'This PC';
     var ours = known?.ours;
     if (ours == null) {
-      ours = await showDialog<bool>(
+      ours = await pop<bool>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
@@ -242,7 +243,7 @@ class _BackupsState extends State<Backups> {
   /// Puts a file where Luca wants it: 'share', 'save', or null if he went back.
   Future<String?> _hand(Source s, String name, Uint8List bytes) async {
     if (!ark.native.shares) return await ark.native.save(name, bytes) ? 'save' : null;
-    final way = await showDialog<String>(
+    final way = await pop<String>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,

@@ -55,7 +55,7 @@ class _BrowsePageState extends State<BrowsePage> {
           final look = Look.of(context), study = ark.study, sources = ark.sources, more = _more;
           final counts = {_Part.playlists: _lists?.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.files: more?.files.length ?? 0};
           return Scaffold(
-            appBar: AppBar(title: const Text('Browse')),
+            appBar: AppBar(title: const Big('Browse')),
             body: Narrow(width: 860, children: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), child: _stats(context, look, study, more)),
               Padding(

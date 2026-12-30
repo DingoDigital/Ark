@@ -37,6 +37,18 @@ class Look extends ThemeExtension<Look> {
   BorderRadius get cardShape => BorderRadius.circular(shape.$1);
   BorderRadius get tileShape => BorderRadius.circular(shape.$3);
 
+  /// The colours of the boat's sunset, for the small tiles that name a thing.
+  /// White on them can be read.
+  static const _sunset = [Color(0xFFCF6650), Color(0xFFA8485C), Color(0xFF6B3A63), Color(0xFFB57B1E), Color(0xFF458A80), Color(0xFF5E7FB8)];
+  Color sunset(int i) => dark ? Color.lerp(_sunset[i % 6], Colors.black, .16)! : _sunset[i % 6];
+
+  /// A colour for what floats: over [on] it's the same paper, a little lighter.
+  Color over(Color on) => dark ? Color.lerp(on, Colors.white, .09)! : Color.lerp(on, Colors.white, .38)!;
+
+  /// A corner that bends the way a pebble does, not like a piece of a circle.
+  static OutlinedBorder bend(double r, [BorderSide side = BorderSide.none]) => RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(r), side: side);
+  List<BoxShadow> get lifted => [BoxShadow(color: Colors.black.withValues(alpha: dark ? .45 : .13), blurRadius: 18, offset: const Offset(0, 5))];
+
   /// JW Library's six colours, 1 to 6: yellow, green, blue, pink, orange, purple.
   static const _bright = [Color(0xFFF4D35E), Color(0xFF9BCF86), Color(0xFF8EC1EC), Color(0xFFF3A3BC), Color(0xFFF5B673), Color(0xFFBBA3E6)];
   static const _deep = [Color(0xFF74611B), Color(0xFF41683A), Color(0xFF335C7E), Color(0xFF7C4055), Color(0xFF7A4E24), Color(0xFF5B4785)];
@@ -112,8 +124,10 @@ class Look extends ThemeExtension<Look> {
       scaffoldBackgroundColor: page,
       dividerColor: line,
       hoverColor: accent.withValues(alpha: .06),
-      splashColor: accent.withValues(alpha: .08),
-      highlightColor: accent.withValues(alpha: .06),
+      // A tint while it's pressed, no ripple: calmer, and nothing to work out.
+      splashFactory: NoSplash.splashFactory,
+      splashColor: Colors.transparent,
+      highlightColor: accent.withValues(alpha: dark ? .14 : .09),
       colorScheme: ColorScheme.fromSeed(seedColor: fill, brightness: dark ? Brightness.dark : Brightness.light).copyWith(
         primary: fill, onPrimary: Colors.white, secondaryContainer: some, onSecondaryContainer: ink, surface: card, onSurface: ink, onSurfaceVariant: quiet, outline: quiet, outlineVariant: line, surfaceContainerHighest: some, //
       ),
@@ -130,7 +144,7 @@ class Look extends ThemeExtension<Look> {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: TextStyle(fontFamily: round, fontSize: 21, fontWeight: FontWeight.w800, color: ink),
+        titleTextStyle: TextStyle(fontFamily: round, fontSize: 22, fontWeight: FontWeight.w800, letterSpacing: -.2, color: ink),
       ),
       iconTheme: IconThemeData(color: accent),
       filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: fill, foregroundColor: Colors.white, shape: button, textStyle: words, padding: room, minimumSize: const Size(48, 44), elevation: 0)),
@@ -152,9 +166,13 @@ class Look extends ThemeExtension<Look> {
         contentTextStyle: const TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w500, color: Colors.white),
         actionTextColor: dark ? ink : const Color(0xFFD9C9F7),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        shape: const StadiumBorder(),
       ),
-      dialogTheme: DialogThemeData(backgroundColor: card, surfaceTintColor: Colors.transparent, shape: RoundedRectangleBorder(borderRadius: cardShape), titleTextStyle: TextStyle(fontFamily: round, fontSize: 21, fontWeight: FontWeight.w800, color: ink)),
+      dialogTheme: DialogThemeData(backgroundColor: card, surfaceTintColor: Colors.transparent, shape: bend(28), elevation: 18, shadowColor: Colors.black.withValues(alpha: .4), insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24), actionsPadding: const EdgeInsets.fromLTRB(18, 6, 18, 18), titleTextStyle: TextStyle(fontFamily: round, fontSize: 20, fontWeight: FontWeight.w800, color: ink)),
+      popupMenuTheme: PopupMenuThemeData(color: card, surfaceTintColor: Colors.transparent, elevation: 14, shadowColor: Colors.black.withValues(alpha: .35), shape: bend(20), menuPadding: const EdgeInsets.symmetric(vertical: 6), position: PopupMenuPosition.under, textStyle: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w600, color: ink), labelTextStyle: WidgetStatePropertyAll(TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w600, color: ink))),
+      menuTheme: MenuThemeData(style: MenuStyle(backgroundColor: WidgetStatePropertyAll(card), surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent), elevation: const WidgetStatePropertyAll(14), shadowColor: WidgetStatePropertyAll(Colors.black.withValues(alpha: .35)), shape: WidgetStatePropertyAll(bend(20)), padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(vertical: 6)))),
+      menuButtonTheme: MenuButtonThemeData(style: MenuItemButton.styleFrom(foregroundColor: ink, iconColor: accent, minimumSize: const Size(180, 46), padding: const EdgeInsets.symmetric(horizontal: 18), textStyle: const TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w600))),
+      bottomSheetTheme: BottomSheetThemeData(dragHandleColor: quiet.withValues(alpha: .35), dragHandleSize: const Size(38, 5)),
       tooltipTheme: TooltipThemeData(decoration: BoxDecoration(color: dark ? much : ink, borderRadius: BorderRadius.circular(10)), textStyle: const TextStyle(fontFamily: round, fontSize: 13, color: Colors.white), waitDuration: const Duration(milliseconds: 500)),
       scrollbarTheme: ScrollbarThemeData(thumbColor: WidgetStatePropertyAll(quiet.withValues(alpha: .35)), radius: const Radius.circular(8)),
       pageTransitionsTheme: const PageTransitionsTheme(builders: {

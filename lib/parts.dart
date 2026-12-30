@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'boat.dart';
 import 'look.dart';
 import 'motion.dart';
 
@@ -15,9 +16,30 @@ class Heading extends StatelessWidget {
       );
 }
 
-/// A rounded card.
+/// The coloured paper that what's in it lies on.
+class On extends InheritedWidget {
+  const On({super.key, required this.colour, required super.child});
+  final Color colour;
+
+  /// What a small button is filled with here: Ark's own tint on a plain page,
+  /// and a lighter shade of the paper on a coloured one.
+  static Color fill(BuildContext context, {Color? plain}) {
+    final look = Look.of(context), on = context.dependOnInheritedWidgetOfExactType<On>()?.colour;
+    return on == null ? plain ?? look.some : look.over(on);
+  }
+
+  static Color edge(BuildContext context) {
+    final look = Look.of(context);
+    return context.dependOnInheritedWidgetOfExactType<On>() == null ? look.much : look.ink.withValues(alpha: .2);
+  }
+
+  @override
+  bool updateShouldNotify(On old) => old.colour != colour;
+}
+
+/// A card. Everything that belongs together lies on one.
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.colour, this.onTap, this.onTapAt});
+  const Panel({super.key, required this.child, this.padding = const EdgeInsets.all(18), this.colour, this.onTap, this.onTapAt, this.cut = false});
   final Widget child;
   final EdgeInsets padding;
 
@@ -25,26 +47,76 @@ class Panel extends StatelessWidget {
   final ValueChanged<Offset>? onTapAt;
   final Color? colour;
   final VoidCallback? onTap;
+
+  /// What's in it runs up to the edge: its corners are cut off. Everything else
+  /// stays inside by itself, and cutting costs a pass for each card on screen.
+  final bool cut;
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), inner = Padding(padding: padding, child: child);
-    return Material(
+    final look = Look.of(context), plain = Padding(padding: padding, child: child), inner = colour == null || colour == look.card ? plain : On(colour: colour!, child: plain), shape = Look.bend(look.shape.$1, look.edged && colour == null ? BorderSide(color: look.line) : BorderSide.none);
+    final card = Material(
       color: colour ?? look.card,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(borderRadius: look.cardShape, side: look.edged && colour == null ? BorderSide(color: look.line) : BorderSide.none),
-      child: onTap == null ? inner : InkWell(onTap: onTap, onTapUp: onTapAt == null ? null : (d) => onTapAt!(d.globalPosition), child: inner),
+      clipBehavior: cut ? Clip.antiAlias : Clip.none,
+      shape: shape,
+      child: onTap == null ? inner : InkWell(customBorder: shape, onTap: onTap, onTapUp: onTapAt == null ? null : (d) => onTapAt!(d.globalPosition), child: inner),
+    );
+    return onTap == null ? card : Give(child: card);
+  }
+}
+
+/// Rows that belong together in one card, with a hair of a line between them
+/// that starts where the words do.
+class Group extends StatelessWidget {
+  const Group({super.key, required this.children, this.indent = 18, this.margin = const EdgeInsets.fromLTRB(16, 0, 16, 18)});
+  final List<Widget> children;
+  final double indent;
+  final EdgeInsets margin;
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: margin,
+      child: Panel(
+        padding: EdgeInsets.zero,
+        cut: true,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (final (i, c) in children.indexed) ...[if (i > 0) Hair(indent: indent), c],
+        ]),
+      ),
     );
   }
 }
 
+class Hair extends StatelessWidget {
+  const Hair({super.key, this.indent = 0, this.end = 0});
+  final double indent, end;
+  @override
+  Widget build(BuildContext context) => Container(height: 1, margin: EdgeInsets.only(left: indent, right: end), color: Look.of(context).line.withValues(alpha: .75));
+}
+
+/// A small tile in one of the sunset's colours, with what it's about on it.
+class Sign extends StatelessWidget {
+  const Sign(this.icon, {super.key, this.tone = 0, this.size = 32});
+  final IconData icon;
+  final int tone;
+  final double size;
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+        decoration: ShapeDecoration(color: Look.of(context).sunset(tone), shape: Look.bend(size * .3)),
+        child: SizedBox.square(dimension: size, child: Icon(icon, size: size * .6, color: Colors.white)),
+      );
+}
+
 /// One line that can be tapped, with an optional second line.
 class Line extends StatelessWidget {
-  const Line({super.key, required this.title, this.under, this.icon, this.end, this.onTap});
+  const Line({super.key, required this.title, this.under, this.icon, this.end, this.onTap, this.tone});
   final String title;
   final String? under;
   final IconData? icon;
   final Widget? end;
   final VoidCallback? onTap;
+
+  /// Puts the icon on a [Sign] of this colour.
+  final int? tone;
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
@@ -52,11 +124,11 @@ class Line extends StatelessWidget {
     final large = end is ButtonStyleButton && MediaQuery.textScalerOf(context).scale(10) > 13;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
         child: Row(children: [
-          if (icon != null) Padding(padding: const EdgeInsets.only(right: 14), child: Icon(icon, size: 23, color: look.accent)),
+          if (icon != null) Padding(padding: const EdgeInsets.only(right: 14), child: tone == null ? Icon(icon, size: 23, color: look.accent) : Sign(icon!, tone: tone!)),
           Expanded(
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 32),
@@ -74,7 +146,8 @@ class Line extends StatelessWidget {
   }
 }
 
-/// A few choices in one box, for the main way of looking at something.
+/// A few choices in one box, for the main way of looking at something. The
+/// light part glides to what's picked.
 class Segments<T> extends StatelessWidget {
   const Segments({super.key, required this.all, required this.chosen, required this.onPick});
   final List<(T, String, IconData?)> all;
@@ -82,43 +155,56 @@ class Segments<T> extends StatelessWidget {
   final ValueChanged<T> onPick;
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), large = MediaQuery.textScalerOf(context).scale(10) > 14;
+    final look = Look.of(context), large = MediaQuery.textScalerOf(context).scale(10) > 14, at = all.indexWhere((a) => a.$1 == chosen);
     return LayoutBuilder(builder: (context, box) {
       final icons = box.maxWidth / all.length > 104;
-      return Container(
-        padding: const EdgeInsets.all(4),
-        decoration: BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(16)),
-        child: Row(children: [
-          for (final (v, name, icon) in all)
-            Expanded(
-              child: Semantics(
-                button: true,
-                selected: v == chosen,
-                child: Material(
-                  color: v == chosen ? look.card : Colors.transparent,
-                  elevation: v == chosen && !look.dark ? 1 : 0,
-                  shadowColor: Colors.black38,
-                  borderRadius: BorderRadius.circular(12),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: () => onPick(v),
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 38),
-                      alignment: Alignment.center,
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          if (icon != null && icons && !large) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 18, color: v == chosen ? look.accent : look.quiet)),
-                          Text(name, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: v == chosen ? look.ink : look.quiet)),
-                        ]),
-                      ),
+      return DecoratedBox(
+        decoration: BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(24)),
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Stack(children: [
+            if (at >= 0)
+              Positioned.fill(
+                child: RepaintBoundary(
+                  child: AnimatedAlign(
+                    duration: takes(context, 260),
+                    curve: Curves.easeOutCubic,
+                    alignment: Alignment(all.length < 2 ? 0 : at / (all.length - 1) * 2 - 1, 0),
+                    child: FractionallySizedBox(
+                      widthFactor: 1 / all.length,
+                      heightFactor: 1,
+                      child: DecoratedBox(decoration: BoxDecoration(color: look.dark ? look.much : look.card, borderRadius: BorderRadius.circular(20), boxShadow: look.dark ? null : [BoxShadow(color: Colors.black.withValues(alpha: .1), blurRadius: 5, offset: const Offset(0, 1.5))])),
                     ),
                   ),
                 ),
               ),
-            ),
-        ]),
+            Row(children: [
+              for (final (v, name, icon) in all)
+                Expanded(
+                  child: Semantics(
+                    button: true,
+                    selected: v == chosen,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => onPick(v),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 38),
+                        alignment: Alignment.center,
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            if (icon != null && icons && !large) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 18, color: v == chosen ? look.accent : look.quiet)),
+                            AnimatedDefaultTextStyle(duration: takes(context, 200), style: TextStyle(fontFamily: round, fontSize: 14, fontWeight: FontWeight.w800, color: v == chosen ? look.ink : look.quiet), child: Text(name)),
+                          ]),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ]),
+        ),
       );
     });
   }
@@ -136,11 +222,12 @@ class Tag extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       selected: on,
-      child: Material(
-        color: on ? look.fill : Colors.transparent,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: BorderSide(color: on ? look.fill : look.much, width: 1.3)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      child: AnimatedContainer(
+        duration: takes(context, 180),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(color: on ? look.fill : look.fill.withValues(alpha: 0), borderRadius: BorderRadius.circular(16), border: Border.all(color: on ? look.fill : On.edge(context), width: 1.3)),
+        child: Material(type: MaterialType.transparency, child: InkWell(
+          borderRadius: BorderRadius.circular(16),
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.fromLTRB(9, 0, onClose == null ? 10 : 0, 0),
@@ -155,14 +242,14 @@ class Tag extends StatelessWidget {
               ]),
             ),
           ),
-        ),
+        )),
       ),
     );
   }
 }
 
 /// Asks for a few words, such as a folder's name.
-Future<String?> askWords(BuildContext context, String title, {String had = '', String hint = '', required String yes}) => showDialog<String>(context: context, builder: (_) => _Words(title, had, hint, yes));
+Future<String?> askWords(BuildContext context, String title, {String had = '', String hint = '', required String yes}) => pop<String>(context: context, builder: (_) => _Words(title, had, hint, yes));
 
 class _Words extends StatefulWidget {
   const _Words(this.title, this.had, this.hint, this.yes);
@@ -206,11 +293,12 @@ class Pill extends StatelessWidget {
     return Semantics(
       button: onTap != null,
       selected: on,
-      child: Material(
-        color: on ? look.fill : look.some,
-        borderRadius: BorderRadius.circular(20),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
+      child: AnimatedContainer(
+        duration: takes(context, 180),
+        curve: Curves.easeOut,
+        decoration: BoxDecoration(color: on ? look.fill : On.fill(context), borderRadius: BorderRadius.circular(20)),
+        child: Material(type: MaterialType.transparency, child: InkWell(
+          borderRadius: BorderRadius.circular(20),
           onTap: onTap,
           child: Padding(
             padding: EdgeInsets.fromLTRB(icon == null ? 14 : 11, 0, onClose == null ? 14 : 2, 0),
@@ -224,7 +312,7 @@ class Pill extends StatelessWidget {
               ]),
             ),
           ),
-        ),
+        )),
       ),
     );
   }
@@ -254,13 +342,21 @@ class Dots extends StatelessWidget {
           child: InkResponse(
             onTap: () => onPick(c),
             radius: size * .8,
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 140),
-              width: size,
-              height: size,
-              margin: const EdgeInsets.all(5),
-              decoration: BoxDecoration(color: c == 0 ? look.card : look.dot(c), shape: BoxShape.circle, border: Border.all(width: chosen == c ? 2.5 : 1, color: chosen == c ? look.ink : c == 0 ? look.quiet : Colors.transparent)),
-              child: c == 0 && chosen != 0 ? Icon(Icons.format_color_reset_rounded, size: size * .6, color: look.quiet) : null,
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: AnimatedContainer(
+                duration: takes(context, 190),
+                curve: Curves.easeOutCubic,
+                width: size + 6,
+                height: size + 6,
+                // The chosen one draws in a little, and a ring opens around it.
+                padding: EdgeInsets.all(chosen == c ? 4.5 : 3),
+                decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(width: 2, color: look.ink.withValues(alpha: chosen == c ? .8 : 0))),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: c == 0 ? look.card : look.dot(c), shape: BoxShape.circle, border: c == 0 ? Border.all(color: look.quiet) : null),
+                  child: c == 0 ? Icon(Icons.format_color_reset_rounded, size: size * .55, color: look.quiet) : null,
+                ),
+              ),
             ),
           ),
         ),
@@ -270,8 +366,12 @@ class Dots extends StatelessWidget {
 
 /// A round search field.
 class SearchPill extends StatelessWidget {
-  const SearchPill({super.key, required this.hint, this.controller, this.onChanged, this.onTap, this.focus});
+  const SearchPill({super.key, required this.hint, this.controller, this.onChanged, this.onTap, this.focus, this.onSubmitted, this.inset = false});
   final String hint;
+
+  /// On a card, where white would be white on white.
+  final bool inset;
+  final ValueChanged<String>? onSubmitted;
   final TextEditingController? controller;
   final ValueChanged<String>? onChanged;
   final VoidCallback? onTap;
@@ -280,8 +380,8 @@ class SearchPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context), c = controller;
     return Material(
-      color: look.card,
-      shape: StadiumBorder(side: look.edged ? BorderSide(color: look.line) : BorderSide.none),
+      color: inset ? look.soft : look.card,
+      shape: StadiumBorder(side: look.edged && !inset ? BorderSide(color: look.line) : BorderSide.none),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -293,7 +393,7 @@ class SearchPill extends StatelessWidget {
             Expanded(
               child: c == null
                   ? Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: look.quiet)))
-                  : TextField(controller: c, focusNode: focus, onChanged: onChanged, textInputAction: TextInputAction.search, style: TextStyle(fontSize: 15, color: look.ink), decoration: InputDecoration(border: InputBorder.none, hintText: hint, hintStyle: TextStyle(fontSize: 15, color: look.quiet))),
+                  : TextField(controller: c, focusNode: focus, onChanged: onChanged, onSubmitted: onSubmitted, textInputAction: TextInputAction.search, style: TextStyle(fontSize: 15, color: look.ink), decoration: InputDecoration(border: InputBorder.none, hintText: hint, hintStyle: TextStyle(fontSize: 15, color: look.quiet))),
             ),
             if (c != null && c.text.isNotEmpty)
               IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded, size: 19), onPressed: () {
@@ -324,6 +424,14 @@ class Narrow extends StatelessWidget {
       );
 }
 
+/// The boat at rest, small, where a page has nothing on it yet.
+class Porthole extends StatelessWidget {
+  const Porthole({super.key, this.size = 92});
+  final double size;
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(child: RepaintBoundary(child: ClipOval(child: CustomPaint(size: Size.square(size), painter: Boat.at(1)))));
+}
+
 /// Nothing here, and what to do about it.
 class Empty extends StatelessWidget {
   const Empty(this.text, {super.key, this.icon, this.action, this.onTap});
@@ -338,7 +446,8 @@ class Empty extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(28),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          if (icon != null) Container(width: 64, height: 64, margin: const EdgeInsets.only(bottom: 14), decoration: BoxDecoration(color: look.some, borderRadius: look.tileShape), child: Icon(icon, size: 30, color: look.accent)),
+          const Porthole(),
+          const SizedBox(height: 16),
           ConstrainedBox(constraints: const BoxConstraints(maxWidth: 380), child: Text(text, textAlign: TextAlign.center, style: TextStyle(fontSize: 16, height: 1.45, color: look.quiet))),
           if (action != null) Padding(padding: const EdgeInsets.only(top: 16), child: FilledButton(onPressed: onTap, child: Text(action!))),
         ]),
@@ -360,7 +469,7 @@ void say(BuildContext context, String text, {String? action, VoidCallback? onAct
 /// Asks one question. True only if [yes] was tapped. Only for what can't be
 /// undone; everything else is done at once, with an Undo.
 Future<bool> ask(BuildContext context, String title, String text, {required String yes, String no = 'Cancel'}) async =>
-    await showDialog<bool>(
+    await pop<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
@@ -394,14 +503,28 @@ String holds(int notes, int marks) {
   ].join(', ');
 }
 
-/// The buttons at the top of a page. On a phone they stand closer, so its name
-/// can be read.
+/// The buttons at the top of a page, together on one slip. On a phone they
+/// stand closer, so its name can be read.
 class Tops extends StatelessWidget {
-  const Tops(this.children, {super.key});
+  const Tops(this.children, {super.key, this.colour});
   final List<Widget> children;
+  final Color? colour;
   @override
   Widget build(BuildContext context) => IconButtonTheme(
         data: IconButtonThemeData(style: MediaQuery.sizeOf(context).width < 480 ? IconButton.styleFrom(minimumSize: const Size(40, 44), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap) : null),
-        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        child: Container(
+          margin: const EdgeInsets.only(left: 6, right: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 3),
+          decoration: BoxDecoration(color: colour ?? Look.of(context).card, borderRadius: BorderRadius.circular(24), border: Look.of(context).edged ? Border.all(color: Look.of(context).line) : null),
+          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        ),
       );
+}
+
+/// The name of one of Ark's main pages.
+class Big extends StatelessWidget {
+  const Big(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 28, height: 1.1, fontWeight: FontWeight.w800, letterSpacing: -.4, color: Look.of(context).ink));
 }

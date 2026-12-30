@@ -66,7 +66,7 @@ class _AudioPageState extends State<AudioPage> {
         builder: (context, _) {
           final look = Look.of(context), all = ark.clips;
           return Scaffold(
-            appBar: AppBar(title: const Text('Audio'), actions: [if (MediaQuery.textScalerOf(context).scale(10) > 13 || MediaQuery.sizeOf(context).width < 360) IconButton(tooltip: 'Add a file', onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded)) else TextButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded, size: 20), label: const Text('Add a file')), const SizedBox(width: 10)]),
+            appBar: AppBar(title: const Big('Audio'), actions: [if (MediaQuery.textScalerOf(context).scale(10) > 13 || MediaQuery.sizeOf(context).width < 360) IconButton(tooltip: 'Add a file', onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded)) else TextButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded, size: 20), label: const Text('Add a file')), const SizedBox(width: 10)]),
             body: Narrow(children: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), child: ListenableBuilder(listenable: ark.tape, builder: (context, _) => _tape(look, ark.tape))),
               if (all.isEmpty)

@@ -55,7 +55,7 @@ class _BibleSearchState extends State<BibleSearch> {
                   child: Text(found.length >= Bible.most ? 'The first ${Bible.most} verses' : found.length == 1 ? '1 verse' : '${found.length} verses', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet)),
                 )
               else if (cited.isEmpty)
-                Padding(padding: const EdgeInsets.all(30), child: Text(said, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))),
+                Padding(padding: const EdgeInsets.all(30), child: Column(children: [const Porthole(), const SizedBox(height: 14), Text(said, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))])),
             ]),
             SliverList.builder(
               itemCount: found.length,

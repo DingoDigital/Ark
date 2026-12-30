@@ -40,6 +40,7 @@ class BookMap extends StatelessWidget {
         Semantics(header: true, child: Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Look.of(context).quiet))),
         const SizedBox(height: 8),
         LayoutBuilder(builder: (context, box) => GridView(
+          addRepaintBoundaries: false,
           shrinkWrap: true,
           padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
@@ -79,8 +80,8 @@ class _Tile extends StatelessWidget {
         child: Material(
           color: ground,
           borderRadius: BorderRadius.circular(13),
-          clipBehavior: Clip.antiAlias,
           child: InkWell(
+            borderRadius: BorderRadius.circular(13),
             onTap: onTap,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
@@ -91,14 +92,15 @@ class _Tile extends StatelessWidget {
                   ),
                 ),
               ),
-              SizedBox(
-                height: 5,
+              Container(
+                height: 9,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 5),
                 child: marks == 0
                     ? null
                     : FractionallySizedBox(
                         widthFactor: (.2 + marks * .035).clamp(0, 1),
-                        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          for (final c in study.coloursIn(book.number).entries) Expanded(flex: c.value, child: ColoredBox(color: look.dot(c.key))),
+                        child: Row(spacing: 1.5, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          for (final c in study.coloursIn(book.number).entries) Expanded(flex: c.value, child: DecoratedBox(decoration: BoxDecoration(color: look.dot(c.key), borderRadius: BorderRadius.circular(2)))),
                         ]),
                       ),
               ),

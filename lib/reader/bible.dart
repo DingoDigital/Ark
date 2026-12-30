@@ -93,6 +93,32 @@ class Bible {
     return out;
   }
 
+  List<({int book, int chapter, int verse, String text, String low})>? _low;
+
+  /// The same, the best first: the words just as they were typed, then whole
+  /// words, then parts of words.
+  List<({int book, int chapter, int verse, String text})> search(String words, {int most = most}) {
+    String flat(String s) => s.toLowerCase().replaceAll('’', "'").replaceAll(RegExp('[“”‘"\u200b]'), '').replaceAll(RegExp(r'[\s\u00a0]+'), ' ');
+    final all = flat(words).trim(), want = all.split(' ').where((w) => w.isNotEmpty).toList();
+    if (want.isEmpty) return const [];
+    final verses = _low ??= [
+      for (final (b, book) in _text.indexed)
+        for (final (c, chapter) in book.indexed)
+          for (final v in chapter.entries) (book: b + 1, chapter: c + 1, verse: v.key, text: v.value, low: flat(v.value)),
+    ];
+    final whole = [for (final w in want) RegExp('(?<!\\p{L})${RegExp.escape(w)}(?!\\p{L})', unicode: true)], sorts = [for (var i = 0; i < 3; i++) <({int book, int chapter, int verse, String text})>[]];
+    for (final v in verses) {
+      if (!want.every(v.low.contains)) continue;
+      final sort = want.length > 1 && v.low.contains(all) ? 0 : whole.every(v.low.contains) ? 1 : 2;
+      if (sorts[sort].length < most) sorts[sort].add((book: v.book, chapter: v.chapter, verse: v.verse, text: v.text));
+      if (sorts[0].length == most) break;
+    }
+    return [for (final s in sorts) ...s].take(most).toList();
+  }
+
+  /// Lets go of what only searching needs.
+  void rest() => _low = null;
+
   static Future<void> drop(String folder, [String code = english]) async {
     if (await _file(folder, code).exists()) await _file(folder, code).delete();
   }

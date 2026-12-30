@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'look.dart';
+import 'motion.dart';
 
 /// What the keyboard does, wherever you are in Ark. Heard only after the page
 /// itself had its turn, so writing keeps its own keys.
@@ -52,7 +53,7 @@ const _digits = [LogicalKeyboardKey.digit1, LogicalKeyboardKey.digit2, LogicalKe
   return p == null ? null : (p, 0);
 }
 
-Future<void> showKeys(BuildContext context) => showDialog<void>(
+Future<void> showKeys(BuildContext context) => pop<void>(
       context: context,
       builder: (context) {
         final look = Look.of(context);

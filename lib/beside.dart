@@ -15,7 +15,7 @@ import 'motion.dart';
 /// on after the last line, the text waits at its end. While a note is written
 /// ([apart]) each side scrolls by itself, by [scroll] and [side].
 class Beside extends StatelessWidget {
-  const Beside({super.key, required this.text, required this.notes, required this.scroll, required this.side, required this.view, this.apart = false, this.joining = false, this.from = 0, this.part = .55, this.pair});
+  const Beside({super.key, required this.text, required this.notes, required this.scroll, required this.side, required this.view, this.apart = false, this.joining = false, this.from = 0, this.part = .55, this.pair, this.bar, this.low = false});
   final List<Widget> text;
 
   /// Each beside the line [at] says; its name is shown when it couldn't stay
@@ -38,6 +38,11 @@ class Beside extends StatelessWidget {
   final double part;
   final GlobalKey? pair;
 
+  /// Stands over the notes while they're apart, or under them if [low]. The
+  /// text beside it keeps all of its height.
+  final Widget? bar;
+  final bool low;
+
   @override
   Widget build(BuildContext context) {
     final style = TextStyle(fontFamily: round, fontSize: 14, fontWeight: FontWeight.w800, color: Look.of(context).accent);
@@ -47,8 +52,10 @@ class Beside extends StatelessWidget {
       view: view,
       apart: apart,
       part: part,
+      low: low,
       children: [
         ...text,
+        KeyedSubtree(key: const ValueKey('bar'), child: bar ?? const SizedBox.shrink()),
         ScrollConfiguration(
           behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false, overscroll: false),
           // At the end of the notes the wheel doesn't go on with the text.
@@ -91,24 +98,24 @@ class _Places extends BoxConstraints {
 class _Data extends ContainerBoxParentData<RenderBox> {}
 
 class _Field extends MultiChildRenderObjectWidget {
-  const _Field({super.key, required this.scroll, required this.view, required this.apart, required this.part, required super.children});
+  const _Field({super.key, required this.scroll, required this.view, required this.apart, required this.part, required this.low, required super.children});
   final ScrollController scroll;
   final double view, part;
-  final bool apart;
+  final bool apart, low;
   @override
-  RenderBeside createRenderObject(BuildContext context) => RenderBeside(scroll, view, part, apart);
+  RenderBeside createRenderObject(BuildContext context) => RenderBeside(scroll, view, part, apart, low);
   @override
-  void updateRenderObject(BuildContext context, RenderBeside renderObject) => renderObject.set(scroll, view, part, apart);
+  void updateRenderObject(BuildContext context, RenderBeside renderObject) => renderObject.set(scroll, view, part, apart, low);
 }
 
 class RenderBeside extends RenderBox with ContainerRenderObjectMixin<RenderBox, _Data>, RenderBoxContainerDefaultsMixin<RenderBox, _Data> {
-  RenderBeside(this._scroll, this._view, this._part, this._apart);
+  RenderBeside(this._scroll, this._view, this._part, this._apart, this._low);
   static const gap = 28.0, over = 4.0, under = 40.0;
   ScrollController _scroll;
   double _view, _part, _text = 0;
-  bool _apart;
+  bool _apart, _low;
 
-  void set(ScrollController scroll, double view, double part, bool apart) {
+  void set(ScrollController scroll, double view, double part, bool apart, bool low) {
     if (scroll != _scroll) {
       if (attached) {
         _scroll.removeListener(_moved);
@@ -116,7 +123,8 @@ class RenderBeside extends RenderBox with ContainerRenderObjectMixin<RenderBox, 
       }
       _scroll = scroll;
     }
-    if (view == _view && part == _part && apart == _apart) return;
+    if (view == _view && part == _part && apart == _apart && low == _low) return;
+    _low = low;
     _view = view;
     _part = part;
     _apart = apart;
@@ -158,9 +166,10 @@ class RenderBeside extends RenderBox with ContainerRenderObjectMixin<RenderBox, 
     return o as _RenderNotes?;
   }
 
+  RenderBox get _bar => childBefore(lastChild!)!;
   Offset _at(RenderBox c) {
     final o = (c.parentData! as _Data).offset;
-    return c == lastChild ? o.translate(0, _apart ? _off : 0) : o.translate(0, held);
+    return c == lastChild || c == _bar ? o.translate(0, _apart ? _off : 0) : o.translate(0, held);
   }
 
   @override
@@ -170,7 +179,8 @@ class RenderBeside extends RenderBox with ContainerRenderObjectMixin<RenderBox, 
   void performLayout() {
     final w = constraints.maxWidth, text = ((w - gap) * _part).floorToDouble(), tops = <double>[];
     var y = over, c = firstChild;
-    while (c != null && c != lastChild) {
+    final bar = _bar;
+    while (c != null && c != bar) {
       c.layout(BoxConstraints.tightFor(width: text), parentUsesSize: true);
       final d = c.parentData! as _Data..offset = Offset(0, y);
       tops.add(y);
@@ -178,9 +188,12 @@ class RenderBeside extends RenderBox with ContainerRenderObjectMixin<RenderBox, 
       c = d.nextSibling;
     }
     _text = y + under;
-    c!.layout(_Places(w - gap - text, tops, _text, _view, _apart), parentUsesSize: true);
-    (c.parentData! as _Data).offset = Offset(text + gap, 0);
-    size = constraints.constrain(Size(w, max(_view, _apart ? _text : max(_text, c.size.height))));
+    bar.layout(BoxConstraints(minWidth: w - gap - text, maxWidth: w - gap - text), parentUsesSize: true);
+    final taken = _apart ? bar.size.height : 0.0, notes = lastChild!;
+    (bar.parentData! as _Data).offset = Offset(text + gap, _low ? _view - taken : 0);
+    notes.layout(_Places(w - gap - text, tops, _text, _view - taken, _apart), parentUsesSize: true);
+    (notes.parentData! as _Data).offset = Offset(text + gap, _low ? 0 : taken);
+    size = constraints.constrain(Size(w, max(_view, _apart ? _text : max(_text, notes.size.height))));
   }
 
   @override

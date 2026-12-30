@@ -4,6 +4,7 @@ import 'ark.dart';
 import 'jw/place.dart';
 import 'follow.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'passages.dart';
 import 'reader/article.dart';
@@ -203,7 +204,7 @@ class Questions extends StatelessWidget {
 }
 
 /// Shows the versions of [key] on the real page, and after it the next one.
-Future<void> compare(BuildContext context, Ark ark, String key) => showDialog<void>(context: context, builder: (_) => _Compare(ark: ark, start: key));
+Future<void> compare(BuildContext context, Ark ark, String key) => pop<void>(context: context, builder: (_) => _Compare(ark: ark, start: key));
 
 class _Compare extends StatefulWidget {
   const _Compare({required this.ark, required this.start});
