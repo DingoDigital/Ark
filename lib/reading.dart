@@ -1,8 +1,12 @@
+import 'dart:math';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import 'go.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart' show Pill, holds;
 import 'reader/article.dart';
 import 'reader/words.dart';
@@ -10,20 +14,30 @@ import 'rich.dart';
 import 'scripture.dart';
 import 'study.dart';
 
-/// A verse or paragraph with its highlights on the words themselves.
+/// A verse or paragraph with its highlights on the words themselves. In a
+/// selection area its words can be chosen, and a tap on a highlight tells.
 class MarkedText extends StatefulWidget {
-  const MarkedText({super.key, required this.block, required this.style, this.marks = const [], this.count = Count.usual, this.onLink});
+  const MarkedText({super.key, required this.block, required this.style, this.marks = const [], this.count = Count.usual, this.onLink, this.onMark, this.registrar});
   final Block block;
   final TextStyle style;
   final List<Mark> marks;
   final Count count;
   final ValueChanged<String>? onLink;
+  final ValueChanged<Mark>? onMark;
+
+  /// Where chosen words are kept track of. Null: they can't be chosen.
+  final SelectionRegistrar? registrar;
   @override
-  State<MarkedText> createState() => _MarkedTextState();
+  State<MarkedText> createState() => MarkedTextState();
 }
 
-class _MarkedTextState extends State<MarkedText> {
-  final _taps = <TapGestureRecognizer>[];
+class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMixin {
+  final _taps = <TapGestureRecognizer>[], _chosen = SelectionListenerNotifier(), _words = GlobalKey();
+  late final _move = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), value: 1);
+  Set<String> _new = const {};
+  List<Mark> _leaving = const [];
+  Map<String, int> _was = const {};
+  ({Offset at, Duration when})? _down;
 
   void _clear() {
     for (final t in _taps) {
@@ -33,15 +47,71 @@ class _MarkedTextState extends State<MarkedText> {
   }
 
   @override
+  void didUpdateWidget(MarkedText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget;
+    if (still(context) || old.block.text != widget.block.text) return;
+    final had = {for (final m in old.marks) m.id: m}, has = {for (final m in widget.marks) m.id: m};
+    final fresh = {...has.keys}..removeAll(had.keys), gone = [for (final m in old.marks) if (!has.containsKey(m.id)) m];
+    final other = {for (final m in old.marks) if (has[m.id] case final n? when n.colour != m.colour) m.id: m.colour};
+    if (fresh.isEmpty && gone.isEmpty && other.isEmpty) return;
+    _new = fresh;
+    _leaving = gone;
+    _was = other;
+    _move.forward(from: 0);
+  }
+
+  @override
   void dispose() {
     _clear();
+    _move.dispose();
+    _chosen.dispose();
     super.dispose();
+  }
+
+  RenderParagraph? get _drawn => _words.currentContext?.findRenderObject() as RenderParagraph?;
+
+  /// Where on the screen these letters are.
+  Rect? place(int from, int to) {
+    final p = _drawn, boxes = p?.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to));
+    if (p == null || boxes == null || boxes.isEmpty) return null;
+    final all = boxes.map((b) => b.toRect()).reduce((a, b) => a.expandToInclude(b));
+    return p.localToGlobal(all.topLeft) & all.size;
+  }
+
+  /// The whole words that are chosen here: first and last word, and letters.
+  ({int first, int last, int from, int to})? get chosen {
+    final r = _chosen.registered ? _chosen.selection.range : null;
+    if (r == null || r.startOffset == r.endOffset) return null;
+    return widget.count.touched(widget.block.text, min(r.startOffset, r.endOffset), max(r.startOffset, r.endOffset), skip: widget.block.skip);
+  }
+
+  /// The letters [m] is on, or null when it doesn't fit.
+  (int, int)? letters(Mark m) => widget.count.span(widget.block.text, m.start, m.end, skip: widget.block.skip);
+
+  void _up(PointerUpEvent e) {
+    final d = _down, p = _drawn;
+    _down = null;
+    if (d == null || p == null || widget.onMark == null || (e.position - d.at).distance > 8 || e.timeStamp - d.when > const Duration(milliseconds: 400)) return;
+    final here = p.globalToLocal(e.position);
+    for (final m in widget.marks.reversed) {
+      final s = letters(m);
+      if (s == null || !p.getBoxesForSelection(TextSelection(baseOffset: s.$1, extentOffset: s.$2)).any((b) => b.toRect().inflate(3).contains(here))) continue;
+      // A link in a highlight stays a link.
+      var at = 0;
+      final i = p.getPositionForOffset(here).offset;
+      for (final r in widget.block.runs) {
+        if (r.link != null && i >= at && i < at + r.text.length) return;
+        at += r.text.length;
+      }
+      return widget.onMark!(m);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     _clear();
-    final look = Look.of(context), text = widget.block.text;
+    final look = Look.of(context), reg = widget.registrar;
     final span = TextSpan(style: widget.style, children: [
       for (final r in widget.block.runs)
         TextSpan(
@@ -51,17 +121,37 @@ class _MarkedTextState extends State<MarkedText> {
         ),
     ]);
     // What doesn't fit the text is shown under it: never on a guess.
-    final placed = <(int, int, int)>[], loose = <Mark>[];
+    final placed = <_Stroke>[], loose = <Mark>[];
     for (final m in widget.marks) {
-      final s = widget.count.span(text, m.start, m.end, skip: widget.block.skip);
-      s == null ? loose.add(m) : placed.add((s.$1, s.$2, m.colour));
+      final s = letters(m);
+      s == null ? loose.add(m) : placed.add((from: s.$1, to: s.$2, colour: m.colour, was: _was[m.id], fresh: _new.contains(m.id), gone: false));
+    }
+    for (final m in _leaving) {
+      if (letters(m) case (final a, final b)) placed.add((from: a, to: b, colour: m.colour, was: null, fresh: false, gone: true));
     }
     final scale = MediaQuery.textScalerOf(context), way = Directionality.of(context);
+    Widget text(BuildContext context) => CustomPaint(
+          painter: placed.isEmpty ? null : _Strokes(span, placed, look, scale, way, _move),
+          child: RichText(key: _words, text: span, textScaler: scale, selectionRegistrar: reg == null ? null : SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .28)),
+        );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      CustomPaint(
-        painter: placed.isEmpty ? null : _Strokes(span, placed, look, scale, way),
-        child: RichText(text: span, textScaler: scale),
-      ),
+      if (reg == null)
+        text(context)
+      else
+        SelectionRegistrarScope(
+          registrar: reg,
+          child: SelectionListener(
+            selectionNotifier: _chosen,
+            child: MouseRegion(
+              cursor: SystemMouseCursors.text,
+              child: Listener(
+                onPointerDown: (e) => _down = e.buttons == kPrimaryButton ? (at: e.position, when: e.timeStamp) : null,
+                onPointerUp: _up,
+                child: Builder(builder: text),
+              ),
+            ),
+          ),
+        ),
       if (loose.isNotEmpty)
         Semantics(
           label: holds(0, loose.length),
@@ -73,21 +163,26 @@ class _MarkedTextState extends State<MarkedText> {
   }
 }
 
-/// Soft strokes behind words, round where a highlight starts and ends.
+typedef _Stroke = ({int from, int to, int colour, int? was, bool fresh, bool gone});
+
+/// Soft strokes behind words, round where a highlight starts and ends. A new
+/// one is drawn from its first word to its last, like a real marker.
 class _Strokes extends CustomPainter {
-  _Strokes(this.span, this.marks, this.look, this.scale, this.way);
+  _Strokes(this.span, this.marks, this.look, this.scale, this.way, this.move) : super(repaint: move);
   final TextSpan span;
-  final List<(int, int, int)> marks;
+  final List<_Stroke> marks;
   final Look look;
   final TextScaler scale;
   final TextDirection way;
+  final Animation<double> move;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = TextPainter(text: span, textDirection: way, textScaler: scale)..layout(maxWidth: size.width);
-    for (final (from, to, colour) in marks) {
+    final p = TextPainter(text: span, textDirection: way, textScaler: scale)..layout(maxWidth: size.width), t = Curves.easeInOut.transform(move.value);
+    for (final m in marks) {
+      if (m.gone && t == 1) continue;
       final lines = <Rect>[];
-      for (final b in p.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to))) {
+      for (final b in p.getBoxesForSelection(TextSelection(baseOffset: m.from, extentOffset: m.to))) {
         final r = b.toRect();
         if (r.width <= 0) continue;
         if (lines.isNotEmpty && (lines.last.center.dy - r.center.dy).abs() < r.height / 2) {
@@ -96,12 +191,18 @@ class _Strokes extends CustomPainter {
           lines.add(r);
         }
       }
-      final paint = Paint()..color = look.mark(colour);
+      var colour = look.mark(m.colour);
+      if (m.was != null) colour = Color.lerp(look.mark(m.was!), colour, t)!;
+      if (m.gone) colour = colour.withValues(alpha: colour.a * (1 - t));
+      final paint = Paint()..color = colour;
+      var ink = m.fresh ? lines.fold(0.0, (n, r) => n + r.width) * t : double.infinity;
       for (final (i, r) in lines.indexed) {
-        final h = r.height * .06, first = i == 0, last = i == lines.length - 1;
-        final box = Rect.fromLTRB(r.left - (first ? 3 : 1), r.top + h, r.right + (last ? 3 : 1), r.bottom - h);
+        if (ink <= 0) break;
+        final h = r.height * .06, first = i == 0, last = i == lines.length - 1 || ink < r.width;
+        final box = Rect.fromLTRB(r.left - (first ? 3 : 1), r.top + h, r.left + min(r.width, ink) + (last ? 3 : 1), r.bottom - h);
         Radius c(bool on) => Radius.circular(on ? 7 : 2);
         canvas.drawRRect(RRect.fromRectAndCorners(box, topLeft: c(first), bottomLeft: c(first), topRight: c(last), bottomRight: c(last)), paint);
+        ink -= r.width;
       }
     }
     p.dispose();

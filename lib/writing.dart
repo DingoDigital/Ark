@@ -436,8 +436,8 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   late final Sheet _sheet;
   late String _hadTitle = widget.note?.title ?? '', _hadText = widget.note?.text ?? '';
   late Set<String> _tags = {...?widget.note?.tags}, _hadTags = _tags;
-  late int _colour = widget.note?.colour ?? 0, _hadColour = _colour;
-  late String? _mark = widget.note?.mark;
+  late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0, _hadColour = _colour;
+  late String? _mark = widget.note?.mark ?? widget.put?.mark;
   late Put? _put = widget.put, _hadPut = widget.put;
   late bool _wasRich = widget.note?.kept != null;
   late final Map<String, int> _knowing = widget.ark.records.seen;

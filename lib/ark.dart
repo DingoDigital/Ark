@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'jw/backup.dart';
 import 'jw/place.dart';
+import 'marking.dart';
 import 'look.dart' show serif;
 import 'native.dart';
 import 'reader/bible.dart';
@@ -61,12 +62,17 @@ class Source {
 
 /// Where a note goes: a verse or paragraph as [block], or the whole of [place].
 class Put {
-  const Put(this.place, {this.block, this.title = ''});
+  const Put(this.place, {this.block, this.title = '', this.mark, this.colour = 0});
   final Place? place;
   final List<int>? block;
 
   /// The document's name, for one Ark hasn't met.
   final String title;
+
+  /// The highlight a new note hangs on, and its colour.
+  final String? mark;
+  final int colour;
+  Put on(String mark, int colour) => Put(place, block: block, title: title, mark: mark, colour: colour);
 }
 
 class Read {
@@ -208,7 +214,7 @@ class Ark extends ChangeNotifier {
     final fields = <String, Object?>{
       if (fresh) ...{'title': '', 'text': '', 'created': now},
       'title': ?title, 'text': ?text, 'rich': ?rich, 'before': ?before, //
-      if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': null}},
+      if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': null} else if (put.mark != null) 'mark': put.mark},
       if (colour != null && mark == null) 'tint': colour,
     };
     final at = put?.place;
@@ -219,6 +225,28 @@ class Ark extends ChangeNotifier {
       if (colour != null && mark != null) (kind: 'mark', id: mark, fields: {'colour': colour}),
     ], knowing);
   }
+
+  /// Marks words in [colour]. Gives back the highlight's id.
+  Future<String> highlight(Put put, List<Words> words, int colour, {Map<int, List<bool>> solid = const {}}) async {
+    final at = put.place!, plan = marking(marks: records.of('mark'), notes: records.of('note'), place: at.key, words: words, colour: colour, solid: solid);
+    await _write([
+      if (put.title.isNotEmpty && !at.isBible && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
+      ...plan.edits,
+    ], null);
+    if (ink != colour) await choose('ink', colour);
+    return plan.id;
+  }
+
+  /// The colour used last.
+  int get ink => choice('ink', 1);
+  Future<void> recolour(String mark, int colour) async {
+    await save([(kind: 'mark', id: mark, fields: {'colour': colour})]);
+    if (ink != colour) await choose('ink', colour);
+  }
+
+  Future<void> unmark(String mark) => save(unmarking(records['mark/$mark']!, records.of('note')));
+
+  bool get moves => choice('moves', true);
 
   List<Edit> _tagging(String id, Set<String> add, Set<String> drop) => [
         for (final t in add) ...[

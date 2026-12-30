@@ -9,6 +9,7 @@ import 'chapter.dart';
 import 'go.dart';
 import 'library.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'notes.dart';
 import 'parts.dart';
 import 'questions.dart';
@@ -28,7 +29,16 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
+  /// The tab that opens fades in.
+  late final _come = AnimationController(vsync: this, duration: const Duration(milliseconds: 210), value: 1);
+
+  @override
+  void dispose() {
+    _come.dispose();
+    super.dispose();
+  }
+
   Tab _tab = Tab.home;
   final _seen = {Tab.home};
   final _navs = {for (final t in Tab.values) t: GlobalKey<NavigatorState>()};
@@ -65,6 +75,7 @@ class _HomeState extends State<Home> {
   void _go(Tab t, {bool search = false}) {
     // The tab that's open again: back to its start.
     if (t == _tab && !search) _navs[t]!.currentState?.popUntil((r) => r.isFirst);
+    if (t != _tab && !still(context)) _come.forward(from: 0);
     setState(() {
       _tab = t;
       _seen.add(t);
@@ -125,7 +136,7 @@ class _HomeState extends State<Home> {
           note: (n) => _push(NotePage(ark: ark, id: n.id, note: n)),
           newNote: () => _push(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
-          child: IndexedStack(index: _tab.index, children: [
+          child: FadeTransition(opacity: _come.drive(CurveTween(curve: Curves.easeOut)), child: IndexedStack(index: _tab.index, children: [
             for (final t in Tab.values)
               !_seen.contains(t)
                   ? const SizedBox.shrink()
@@ -148,7 +159,7 @@ class _HomeState extends State<Home> {
                         ),
                       ),
                     ),
-          ]),
+          ])),
         );
         final typing = MediaQuery.viewInsetsOf(context).bottom > 0, one = MediaQuery.textScalerOf(context).scale(10) > 15;
         return PopScope(
@@ -194,7 +205,7 @@ class _HomeState extends State<Home> {
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(vertical: low ? 3 : 10, horizontal: 6),
                                   child: Column(children: [
-                                    AnimatedContainer(duration: const Duration(milliseconds: 160), width: 84, height: low ? 38 : 50, alignment: Alignment.center, decoration: BoxDecoration(color: _tab.index == i ? look.railOn : look.railOn.withValues(alpha: 0), borderRadius: BorderRadius.circular(25)), child: icon(_tab.index == i ? on : off, i, _tab.index == i ? look.railOnInk : look.railInk)),
+                                    AnimatedContainer(duration: const Duration(milliseconds: 160), width: 84, height: low ? 38 : 50, alignment: Alignment.center, decoration: BoxDecoration(color: _tab.index == i ? look.railOn : look.railOn.withValues(alpha: 0), borderRadius: BorderRadius.circular(25)), child: AnimatedScale(scale: _tab.index == i ? 1.08 : 1, duration: Duration(milliseconds: still(context) ? 0 : 260), curve: Curves.easeOutBack, child: icon(_tab.index == i ? on : off, i, _tab.index == i ? look.railOnInk : look.railInk))),
                                     SizedBox(height: low ? 0 : 5),
                                     if (!low || !one) FittedBox(child: Text(name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _tab.index == i ? (look.rail == look.page ? look.ink : Colors.white) : look.railInk))),
                                   ]),
@@ -208,7 +219,16 @@ class _HomeState extends State<Home> {
                   ),
                 ),
               if (wide && look.rail == look.page && look.edged) Container(width: 1, color: look.line),
-              Expanded(child: Stack(children: [Positioned.fill(child: body), if (_cite case final c?) Positioned.fill(child: _box(c))])),
+              Expanded(child: Stack(children: [Positioned.fill(child: body), Positioned.fill(
+                  child: AnimatedSwitcher(
+                    duration: Duration(milliseconds: still(context) ? 0 : 200),
+                    reverseDuration: Duration(milliseconds: still(context) ? 0 : 130),
+                    switchInCurve: Curves.easeOutCubic,
+                    layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [for (final b in before) IgnorePointer(child: b), ?now]),
+                    transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), alignment: Alignment.bottomRight, child: child)),
+                    child: switch (_cite) { null => null, final c => KeyedSubtree(key: ValueKey(c), child: _box(c)) },
+                  ),
+                )])),
             ]),
             bottomNavigationBar: wide || typing
                 ? null

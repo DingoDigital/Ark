@@ -211,7 +211,12 @@ class Backup {
         marks[r.id] = db.lastInsertRowId;
         _ranges(db, marks[r.id]!, r);
       } else {
-        // Its place and its words never move; only a colour chosen in Ark goes in.
+        // Its place never moves. A colour chosen in Ark goes in, and other
+        // words only where a new highlight in Ark took some of them.
+        if (r['resized'] == true && canonical(there['mark/${r.id}']!['words']) != canonical(r['words'])) {
+          db.execute('delete from BlockRange where UserMarkId = ?', [id]);
+          _ranges(db, id, r);
+        }
         if (there['mark/${r.id}']!['colour'] != r['colour']) db.execute('update UserMark set ColorIndex = ? where UserMarkId = ?', [r['colour'], id]);
       }
     }
@@ -319,6 +324,7 @@ class Backup {
       }
       if (e.key.startsWith('mark/') || e.key.startsWith('note/')) {
         for (final f in const ['place', 'block', 'words', 'created']) {
+          if (f == 'words' && r?['resized'] == true) continue; // proven above, on purpose
           if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && r?['moved'] == true) continue; // proven above, on purpose
           if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
         }

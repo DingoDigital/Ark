@@ -131,7 +131,8 @@ class Dots extends StatelessWidget {
           child: InkResponse(
             onTap: () => onPick(c),
             radius: size * .8,
-            child: Container(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
               width: size,
               height: size,
               margin: const EdgeInsets.all(5),

@@ -18,7 +18,8 @@ class Book {
 /// an [end] of -1 is the end of the verse. In a publication, [verse] is the
 /// paragraph and there's no book.
 class Mark {
-  const Mark(this.colour, this.book, this.chapter, this.verse, this.start, this.end);
+  const Mark(this.colour, this.book, this.chapter, this.verse, this.start, this.end, {this.id = ''});
+  final String id;
   final int colour, book, chapter, verse, start, end;
 }
 
@@ -104,12 +105,12 @@ class Study {
       if (!at.isBible || at.chapter == null) {
         elsewhere[at.key] = (elsewhere[at.key] ?? 0) + 1;
         for (final w in (r['words'] as List?) ?? const []) {
-          if (w case [1, final int pid, final int? start, final int? end] when at.document != null) (inDocuments[at.document!] ??= []).add(Mark(r['colour'] as int? ?? 0, 0, 0, pid, start ?? 0, end ?? -1));
+          if (w case [1, final int pid, final int? start, final int? end] when at.document != null) (inDocuments[at.document!] ??= []).add(Mark(r['colour'] as int? ?? 0, 0, 0, pid, start ?? 0, end ?? -1, id: r.id));
         }
         continue;
       }
       for (final w in (r['words'] as List?) ?? const []) {
-        if (w case [2, final int verse, final int? start, final int? end]) marks.add(Mark(r['colour'] as int? ?? 0, at.book!, at.chapter!, verse, start ?? 0, end ?? -1));
+        if (w case [2, final int verse, final int? start, final int? end]) marks.add(Mark(r['colour'] as int? ?? 0, at.book!, at.chapter!, verse, start ?? 0, end ?? -1, id: r.id));
       }
     }
     final tags = <String, List<String>>{};

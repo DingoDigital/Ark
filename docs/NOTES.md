@@ -29,7 +29,7 @@ How each area works and why. Read the section before changing it.
   the lines by likeness and works the new words in; unchanged words keep their
   style. The result always reads exactly as `text`: JW Library's words win.
   `test/rich_test.dart` proves it with 2,000 random changes.
-- `rich`, `before`, `tint` (a colour without a highlight) and `moved` never go
+- `rich`, `before`, `tint` (a colour without a highlight), `moved` and `resized` never go
   into a backup. `moved` is what lets the export change a note's place.
 
 ## Scriptures (`lib/scripture.dart`)
@@ -67,3 +67,11 @@ How each area works and why. Read the section before changing it.
 - `icon.svg` is a whole scene that runs on past its edges: Android cuts its own
   shape, Windows gets `icons/app.ico` (small sizes come closer to the boat).
   `node tool/icons.mjs` draws them all; the Windows job copies the `.ico` in.
+
+## Movement (`lib/motion.dart`)
+- Only where it answers something: a highlight is drawn, a note unfolds, the
+  next chapter comes from its side, a tab fades in, the verse box grows. Once
+  at the start: the rainbow, and the boat on the first screen (`boat.dart`).
+- Short (under 250 ms, drawings aside), never looping. `still()` before each:
+  Settings, Look, Movement, or the device's own setting turns it all off.
+- `flutter test test/shots.dart --name mark-phone` shows highlighting step by step.

@@ -2,10 +2,13 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:ark/ark.dart';
+import 'package:ark/mark_bar.dart';
+import 'package:ark/boat.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/verse_box.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -127,6 +130,61 @@ void main() {
       debugDisableShadows = true;
     });
   }
+  // Highlighting, step by step, with the movement caught on its way.
+  for (final (name, size, mode) in const [('mark-phone', Size(390, 844), Brightness.dark), ('mark-surface', Size(1280, 800), Brightness.light)]) {
+    testWidgets(name, (t) async {
+      debugDisableShadows = false;
+      final ark = await open(t, size, mode: mode, bible: true);
+      Future<void> now(String n) async {
+        final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+        await t.runAsync(() async {
+          final i = await layer.toImage(Offset.zero & (t.view.physicalSize));
+          File('$to/$n.png').writeAsBytesSync((await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+        });
+      }
+
+      await t.tap(find.text('Bible').hitTestable().last);
+      await settle(t);
+      if (size.width < 800) {
+        await t.tap(find.text('Ro'));
+        await settle(t);
+      }
+      MarkedTextState verse(int v) => find.byType(MarkedText).evaluate().map((e) => (e as StatefulElement).state as MarkedTextState).firstWhere((s) => s.widget.block.pid == v);
+      Rect word(int v, String w) => verse(v).place(verse(v).widget.block.text.indexOf(w), verse(v).widget.block.text.indexOf(w) + w.length)!;
+      final g = await t.startGesture(word(4, 'words').center, kind: size.width < 800 ? PointerDeviceKind.touch : PointerDeviceKind.mouse);
+      await t.pump(const Duration(milliseconds: 700));
+      await g.moveTo(word(4, 'often').center);
+      await t.pump(const Duration(milliseconds: 50));
+      await g.up();
+      await settle(t);
+      await shot(t, '$name-1-chosen');
+      final before = ark.records.of('mark').length;
+      await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.bySemanticsLabel('Green')));
+      for (var i = 0; i < 40 && ark.records.of('mark').length == before; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump();
+      }
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 210));
+      await now('$name-2-drawing');
+      await settle(t);
+      await t.tapAt(word(4, 'stand').center);
+      await settle(t);
+      await shot(t, '$name-3-tapped');
+      await t.tap(find.byTooltip('Write a note on it'));
+      await settle(t);
+      await t.pump(const Duration(milliseconds: 300));
+      await shot(t, '$name-4-note');
+      debugDisableShadows = true;
+    });
+  }
+  testWidgets('sailing', (t) async {
+    await open(t, const Size(390, 844), fresh: true);
+    await t.pumpWidget(const SizedBox());
+    await t.pumpWidget(MaterialApp(home: Center(child: Wrap(children: [for (final x in [.12, .3, .5, .7, .88, 1.0]) SizedBox(width: 370, height: 135, child: CustomPaint(painter: Boat.at(x)))]))));
+    await shot(t, 'sailing');
+    debugDisableShadows = true;
+  });
   testWidgets('welcome', (t) async {
     await open(t, const Size(390, 844), fresh: true);
     await shot(t, 'phone-00-welcome');

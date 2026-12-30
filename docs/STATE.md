@@ -1,20 +1,20 @@
 # Where Ark stands (2026-12-30)
 
-**0.4.0**, on the working branch: the whole look and every screen redone after
-Luca tried 0.3.0 ("works, but is very basic"). Waiting for him to try it and
-say "push".
+**0.5.0**, on the working branch: highlights made in Ark, movement, his icon.
+On top of 0.4.0's new look, which he tried: "highlights seem to work fine".
+Waiting for him to say "push".
 
 To try first, in this order:
-1. Highlights: do they sit on the same words as in JW Library? (Settings,
-   Reading says how many fit.)
+1. Mark some words in Ark, in a verse and in an article.
 2. Make a file to restore, and restore it on the device that matters least.
-3. Make a new backup there and bring it in: Ark should say nothing was lost.
+3. Are the new highlights on the same words there?
+4. Make a new backup there and bring it in: Ark should say nothing was lost.
 
 The app icon is his pick: the paper boat with a written sail, on paper waves at
 sunset (`icon.svg`, `node tool/icons.mjs`).
 
 Next: a fresh backup from after the 2027-01-01 overhaul (Ark refuses
-unknown formats until it's checked); making highlights in Ark; QR code for
+unknown formats until it's checked); QR code for
 adding a device; pictures and audio in pages; reading JW Library's folder on
 Windows.
 

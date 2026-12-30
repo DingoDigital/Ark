@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'ark.dart';
+import 'boat.dart';
 import 'look.dart';
 import 'parts.dart';
 
@@ -57,6 +58,7 @@ class _WelcomeState extends State<Welcome> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (!failed) const Padding(padding: EdgeInsets.only(bottom: 22), child: Boat()),
                 Text('Ark', style: TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: look.accent)),
                 const SizedBox(height: 10),
                 Text(

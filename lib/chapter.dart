@@ -8,6 +8,7 @@ import 'ark.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'passages.dart';
 import 'reader/article.dart';
@@ -68,8 +69,13 @@ class _ChapterPageState extends State<ChapterPage> {
     _reading = Timer(const Duration(seconds: 3), () => widget.ark.reads(Place.verse(_book, _chapter), _name));
   }
 
+  int _way = 1;
+
   void _to(int c) {
-    setState(() => _chapter = c);
+    setState(() {
+      _way = c < _chapter ? -1 : 1;
+      _chapter = c;
+    });
     _note();
     WidgetsBinding.instance.addPostFrameCallback((_) => _show());
   }
@@ -103,7 +109,17 @@ class _ChapterPageState extends State<ChapterPage> {
               ]),
             ),
           Expanded(
-            child: Passages(
+            // The next chapter comes in from the side it's on.
+            child: AnimatedSwitcher(
+              duration: Duration(milliseconds: still(context) ? 0 : 230),
+              reverseDuration: Duration(milliseconds: still(context) ? 0 : 90),
+              switchInCurve: Curves.easeOutCubic,
+              layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [...before, ?now]),
+              transitionBuilder: (child, a) => FadeTransition(
+                opacity: a,
+                child: SlideTransition(position: a.drive(Tween(begin: Offset(child.key == ValueKey(_chapter) ? .05 * _way : 0, 0), end: Offset.zero)), child: child),
+              ),
+              child: Passages(
               key: ValueKey(_chapter),
               ark: ark,
               target: _chapter == widget.start.chapter ? widget.start.verse : null,
@@ -134,7 +150,7 @@ class _ChapterPageState extends State<ChapterPage> {
                     onOpen: v == 0 ? null : () => ark.native.verse(_book, _chapter, v),
                   ),
               ],
-            ),
+            )),
           ),
         ]),
       ),

@@ -76,4 +76,5 @@ of that device's data**. So Ark always exports the full merged set, and
 takes in that device's newest backup first.
 
 A note moved in Ark (`moved`) gets a new `LocationId` and block and leaves its
-`UserMark`; the highlight stays. Nothing else in a file may move.
+`UserMark`; the highlight stays. A highlight's words change only where
+a new one made in Ark took some of them (`resized`). Nothing else may move.

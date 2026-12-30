@@ -28,8 +28,7 @@ A highlight is "words 3 to 9". How JW Library counts words isn't written down,
 so `Count` knows 16 ways (dashes, apostrophes, footnote signs, the verse's
 number) and `Count.best` takes the one under which the most highlights fit.
 A highlight that doesn't fit is a bar under the verse, never a guess. Settings,
-Reading says how many fit. Not yet compared with JW Library side by side; until
-then Ark makes no highlights of its own.
+Reading says how many fit.
 
 ## Publications (built: `lib/reader/shelf.dart`)
 - Opening one reads only the parts of its EPUB that are needed, by byte range:
@@ -40,3 +39,15 @@ then Ark makes no highlights of its own.
 - `week()` finds the workbook and Watchtower article of a date.
 - Not every publication is offered as EPUB: those open in JW Library.
 - `ARK_BIBLE=1 flutter test test/reader` tries it on the real jw.org.
+
+## Making highlights (`lib/marking.dart`, `lib/mark_bar.dart`)
+Luca compared Ark's highlights with JW Library's and found them right
+(2026-12-30), so Ark makes them too, counted the same way.
+- Words are chosen the device's own way (drag, or long press); whole words are
+  taken. One highlight can run over several verses, one range each.
+- JW Library never has two highlights on one word: the new one takes its words
+  from the old. The old keeps its first part (and its notes), what's after the
+  new one becomes a highlight of its own, and one that's covered whole becomes
+  the new one. `resized` marks those, so the file for JW Library may change
+  their words; no other highlight's words ever change.
+- Taking one off leaves its notes on the verse, in its colour (`tint`).

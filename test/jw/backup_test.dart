@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/marking.dart';
+import 'package:ark/vault/change.dart' show canonical;
 import 'package:ark/vault/intake.dart';
 import 'package:ark/vault/keys.dart';
 import 'package:ark/vault/vault.dart';
@@ -122,6 +124,49 @@ update InputField set Value = 'Another answer';''')));
     expect(h.containsKey('note/N-2'), isFalse);
     expect(h['mark/M-2']!['colour'], 5);
     expect(h.containsKey('tag/Empty'), isFalse);
+  });
+
+  test('highlights made in Ark reach JW Library, and never lie over each other', () async {
+    // M-1 is on verse 2, words 0 to 9, and verse 3, words 0 to 4; N-1 hangs on it.
+    final b = await take(madeUp()), romans = const Place.verse(45, 12).key;
+    Future<String> mark(List<List<Object?>> words, int colour) async {
+      final plan = marking(marks: vault.records.of('mark'), notes: vault.records.of('note'), place: romans, words: words, colour: colour);
+      await vault.write(plan.edits);
+      return plan.id;
+    }
+
+    // In the middle: the old one keeps both sides, the second as its own.
+    final mid = await mark([[2, 2, 3, 5]], 3);
+    await vault.write([(kind: 'note', id: 'ON', fields: {'title': 'On it', 'text': '', 'place': romans, 'block': [2, 2], 'mark': mid})]);
+    var (file, h) = b.merged(vault.records, now);
+    expect(h['mark/M-1']!['words'], [[2, 2, 0, 2], [2, 3, 0, 4]]);
+    expect(h['mark/$mid'], {'colour': 3, 'place': romans, 'style': 0, 'version': 1, 'words': [[2, 2, 3, 5]]});
+    expect(h.values.where((v) => canonical(v['words']) == canonical([[2, 2, 6, 9]])).single['colour'], h['mark/M-1']!['colour']);
+    expect([h['note/ON']!['mark'], h['note/N-1']!['mark']], [mid, 'M-1']);
+
+    // Over all of it: the old one becomes the new one, and keeps its note.
+    expect(await mark([[2, 2, 0, 9], [2, 3, 0, 4]], 6), 'M-1');
+    (file, h) = b.merged(vault.records, now);
+    expect([h['mark/M-1']!['colour'], h['mark/M-1']!['words'], h['note/N-1']!['mark']], [6, [[2, 2, 0, 9], [2, 3, 0, 4]], 'M-1']);
+    expect(h.containsKey('mark/$mid'), isFalse);
+    expect(h['note/ON']!.containsKey('mark'), isFalse);
+    expect(vault.records['note/ON']!['tint'], 3);
+
+    // No two on the same word, in the file itself.
+    final all = [for (final e in h.entries) if (e.key.startsWith('mark/') && e.value['place'] == romans) for (final w in e.value['words']! as List) w as List];
+    for (final x in all) {
+      expect(all.where((y) => x[1] == y[1] && (x[2] as int) <= (y[3] as int) && (y[2] as int) <= (x[3] as int)).length, 1);
+    }
+    // And it's taken back in as nothing new.
+    expect(Backup.open(file).read()['mark/M-1'], h['mark/M-1']);
+  });
+
+  test('a comma left over is not worth a highlight', () async {
+    await vault.write([(kind: 'mark', id: 'A', fields: {'colour': 1, 'place': 'p', 'words': [[2, 1, 0, 3]]}), (kind: 'mark', id: 'B', fields: {'colour': 2, 'place': 'p', 'words': [[2, 1, 4, null]]})]);
+    final plan = marking(marks: vault.records.of('mark'), place: 'p', words: [[2, 1, 1, 5]], colour: 4, solid: {1: [false, true, true, true, true, true, false]});
+    // A had only a comma left and B only a full stop: A becomes the new one.
+    expect(plan.id, 'A');
+    expect(plan.edits.map((e) => (e.id, e.fields['gone'], canonical(e.fields['words']))), [('B', true, 'null'), ('A', null, canonical([[2, 1, 1, 5]]))]);
   });
 
   test('no file while a question is open', () async {

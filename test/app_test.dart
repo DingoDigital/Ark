@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:ark/ark.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/mark_bar.dart';
 import 'package:ark/parts.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
@@ -9,6 +10,7 @@ import 'package:ark/settings.dart' show appVersion;
 import 'package:ark/study.dart';
 import 'package:ark/verse_box.dart';
 import 'package:ark/writing.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
@@ -327,6 +329,99 @@ void main() {
     expect(marked, isNotEmpty);
     expect(ark.counting.of, ark.study.marks.length);
     expect(ark.counting.placed, greaterThan(ark.counting.of * .8));
+  });
+
+  for (final size in [phone, surface]) {
+    testWidgets('words are highlighted, recoloured, noted and cleared (${size.width.toInt()})', (t) async {
+      final ark = await open(t, size, samples: false, bible: true);
+      await t.tap(tab('Bible'));
+      await settle(t);
+      await press(t, find.text('Ro'));
+      final state = find.byType(MarkedText).evaluate().map((e) => (e as StatefulElement).state as MarkedTextState).firstWhere((s) => s.widget.block.pid == 2);
+      final text = state.widget.block.text;
+      Rect word(String w) => state.place(text.indexOf(w), text.indexOf(w) + w.length)!;
+      if (size == surface) {
+        final g = await t.startGesture(word('words').centerLeft + const Offset(3, 0), kind: PointerDeviceKind.mouse);
+        await t.pump(const Duration(milliseconds: 50));
+        await g.moveTo(word('stand').center);
+        await t.pump(const Duration(milliseconds: 50));
+        await g.up();
+        await g.removePointer();
+      } else {
+        await t.longPressAt(word('words').center);
+      }
+      await settle(t);
+      expect(find.byType(MarkBar), findsOneWidget);
+      expect(find.byTooltip('Take the highlight off'), findsNothing);
+      await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.bySemanticsLabel('Green')));
+      await settle(t);
+      // "Made-up words stand": whole words, even when the end was in the middle of one.
+      final m = ark.study.marks.single;
+      expect((m.colour, m.book, m.chapter, m.verse, m.start, m.end), (2, 45, 1, 2, 1, size == surface ? 2 : 1));
+      expect(ark.records['mark/${m.id}']!['place'], const Place.verse(45, 1).key);
+      expect(find.byType(MarkBar), findsNothing);
+
+      Future<void> touch() async {
+        await t.tapAt(word('words').center);
+        await settle(t);
+      }
+
+      await touch();
+      await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.bySemanticsLabel('Pink')));
+      await settle(t);
+      expect((ark.study.marks.single.id, ark.study.marks.single.colour), (m.id, 4));
+
+      await touch();
+      await t.tap(find.byTooltip('Write a note on it'));
+      await settle(t);
+      await write(t, 'About these words');
+      final n = ark.study.notes.single;
+      expect((n.mark, n.colour, n.text, n.place), (m.id, 4, 'About these words', 'Romans 1:2'));
+      await t.tap(find.byTooltip('Done'));
+      await settle(t);
+
+      await touch();
+      await t.tap(find.byTooltip('Take the highlight off'));
+      await settle(t);
+      expect(ark.study.marks, isEmpty);
+      // The note stays, in its colour.
+      expect((ark.study.notes.single.mark, ark.study.notes.single.colour), (null, 4));
+      await t.tap(find.text('Undo'));
+      await settle(t);
+      expect((ark.study.marks.single.id, ark.study.notes.single.mark), (m.id, m.id));
+    });
+  }
+
+  testWidgets('a highlight can run over several verses, and goes when tapped elsewhere', (t) async {
+    final ark = await open(t, surface, samples: false, bible: true);
+    await t.tap(tab('Bible'));
+    await settle(t);
+    await press(t, find.text('Ro'));
+    MarkedTextState verse(int v) => find.byType(MarkedText).evaluate().map((e) => (e as StatefulElement).state as MarkedTextState).firstWhere((s) => s.widget.block.pid == v);
+    Offset at(int v, String w) => verse(v).place(verse(v).widget.block.text.indexOf(w), verse(v).widget.block.text.indexOf(w) + w.length)!.center;
+    Future<void> drag(Offset a, Offset b) async {
+      final g = await t.startGesture(a, kind: PointerDeviceKind.mouse);
+      await t.pump(const Duration(milliseconds: 50));
+      await g.moveTo(b);
+      await t.pump(const Duration(milliseconds: 50));
+      await g.up();
+      await g.removePointer();
+      await settle(t);
+    }
+
+    await drag(at(1, 'stand'), at(3, 'stand'));
+    await t.tap(find.descendant(of: find.byType(MarkBar), matching: find.bySemanticsLabel('Blue')));
+    await settle(t);
+    expect(ark.records.of('mark').length, 1);
+    expect([for (final m in ark.study.marks) m.verse], [1, 2, 3]);
+    expect(ark.study.marks.last.end, 2);
+
+    await drag(at(2, 'stand'), at(2, 'verse'));
+    expect(find.byType(MarkBar), findsOneWidget);
+    await t.tapAt(at(5, 'stand'));
+    await settle(t);
+    expect(find.byType(MarkBar), findsNothing);
+    expect(ark.records.of('mark').length, 1);
   });
 
   testWidgets('an article is read here, and a note goes on its paragraph', (t) async {

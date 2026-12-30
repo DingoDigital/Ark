@@ -56,6 +56,17 @@ class Count {
     return s.$1 >= e.$2 ? null : (s.$1, e.$2);
   }
 
+  /// The whole words that letters [from] to [to] touch, with the letters they
+  /// cover, or null when it's only space.
+  ({int first, int last, int from, int to})? touched(String text, int from, int to, {bool Function(int at)? skip}) {
+    final w = words(text, skip: skip);
+    final first = w.indexWhere((x) => x.$2 > from && x.$1 < to), last = w.lastIndexWhere((x) => x.$2 > from && x.$1 < to);
+    return first < 0 ? null : (first: first, last: last, from: w[first].$1, to: w[last].$2);
+  }
+
+  /// For each word, whether it has letters and isn't just a comma.
+  List<bool> solid(String text, {bool Function(int at)? skip}) => [for (final (a, b) in words(text, skip: skip)) a < b && _letter.hasMatch(text.substring(a, b))];
+
   static const _closing = '.,;:!?)]\u201d\u2019', _opening = '([\u201c\u2018';
 
   /// How natural this highlight looks under this way of counting. People mark

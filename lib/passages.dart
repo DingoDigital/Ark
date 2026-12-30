@@ -1,8 +1,16 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'go.dart';
 import 'look.dart';
+import 'mark_bar.dart';
+import 'marking.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'reader/article.dart';
 import 'reading.dart';
@@ -36,6 +44,9 @@ class Passage {
   final Widget? picture;
 }
 
+/// Words that were chosen, or the highlight that was tapped.
+typedef _Picked = ({Passage on, List<Words> words, Map<int, List<bool>> solid, String text, Rect at, Mark? mark});
+
 /// Text with its notes beside it, or under it on a phone. Tapping a verse's
 /// number writes a note right there; tapping a note changes it in place.
 class Passages extends StatefulWidget {
@@ -52,7 +63,7 @@ class Passages extends StatefulWidget {
 
 class _PassagesState extends State<Passages> {
   final _target = GlobalKey();
-  ({int at, String id, Note? note, GlobalKey key})? _open;
+  ({int at, String id, Note? note, Put? put, GlobalKey key})? _open;
   (int, String)? _aside;
 
   @override
@@ -64,32 +75,165 @@ class _PassagesState extends State<Passages> {
     });
   }
 
-  void _write(Passage p, [Note? n]) => setState(() => _open = (at: p.id, id: n?.id ?? Ark.newId(), note: n, key: GlobalKey()));
+  @override
+  void dispose() {
+    _toForm?.cancel();
+    _status?.removeListener(_choosing);
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  // Highlighting: words are chosen the way this device always does it, and
+  // the colours come up beside them.
+  final _scroll = ScrollController(), _area = GlobalKey<SelectionAreaState>(), _texts = <int, GlobalKey<MarkedTextState>>{};
+
+  /// By its place in the list: an article can have a paragraph in two parts.
+  GlobalKey<MarkedTextState> _text(Passage p) => _texts[widget.all.indexOf(p)] ??= GlobalKey();
+  ValueListenable<SelectableRegionSelectionStatus>? _status;
+  _Picked? _picked;
+
+  void _watch(ValueListenable<SelectableRegionSelectionStatus>? s) {
+    if (identical(s, _status)) return;
+    _status?.removeListener(_choosing);
+    _status = s?..addListener(_choosing);
+  }
+
+  void _choosing() {
+    if (!mounted) return;
+    if (_picked != null) setState(() => _picked = null);
+    if (_status?.value != SelectableRegionSelectionStatus.finalized) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _choose());
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// [r] is where the words are on the screen; kept as on the whole page.
+  Rect _onPage(Rect r) => (_area.currentContext!.findRenderObject()! as RenderBox).globalToLocal(r.topLeft).translate(0, _scroll.offset) & r.size;
+
+  void _choose() {
+    if (!mounted || _status?.value != SelectableRegionSelectionStatus.finalized) return;
+    final words = <Words>[], solid = <int, List<bool>>{}, text = <String>[];
+    Passage? first;
+    Rect? at;
+    for (final p in widget.all) {
+      final t = _text(p).currentState, c = t?.chosen, r = c == null ? null : t!.place(c.from, c.to);
+      if (c == null || r == null) continue;
+      first ??= p;
+      at = at?.expandToInclude(r) ?? r;
+      words.add([...p.put!.block!, c.first, c.last]);
+      solid[p.id] = t!.widget.count.solid(p.block!.text, skip: p.block!.skip);
+      text.add(p.block!.text.substring(c.from, c.to));
+    }
+    if (first == null) return;
+    final box = _onPage(at!);
+    setState(() => _picked = (on: first!, words: words, solid: solid, text: text.join('\n'), at: box, mark: null));
+  }
+
+  void _tapped(Passage p, Mark m) => WidgetsBinding.instance
+    ..addPostFrameCallback((_) {
+      final t = mounted ? _text(p).currentState : null, s = t?.letters(m), r = s == null ? null : t!.place(s.$1, s.$2);
+      if (r == null) return;
+      setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text.substring(s!.$1, s.$2), at: _onPage(r), mark: m));
+    })
+    ..ensureVisualUpdate();
+
+  void _unpick() {
+    _area.currentState?.selectableRegion.clearSelection();
+    if (mounted) setState(() => _picked = null);
+  }
+
+  Future<String> _colour(_Picked k, int c) async {
+    final m = k.mark;
+    _unpick();
+    unawaited(HapticFeedback.selectionClick());
+    if (m == null) return widget.ark.highlight(k.on.put!, k.words, c, solid: k.solid);
+    if (m.colour != c) await widget.ark.recolour(m.id, c);
+    return m.id;
+  }
+
+  Future<void> _noteOn(_Picked k) async {
+    final has = k.mark == null ? null : k.on.notes.where((n) => n.mark == k.mark!.id).firstOrNull;
+    if (has != null) {
+      _unpick();
+      return _write(k.on, has);
+    }
+    final c = k.mark?.colour ?? widget.ark.ink, id = await _colour(k, c);
+    if (mounted) _write(k.on, null, k.on.put!.on(id, c));
+  }
+
+  Future<void> _remove(Mark m) async {
+    final ark = widget.ark;
+    _unpick();
+    await ark.unmark(m.id);
+    if (mounted) say(context, 'Highlight taken off.', action: 'Undo', onAction: () => ark.restore('mark', m.id));
+  }
+
+  Timer? _toForm;
+  void _write(Passage p, [Note? n, Put? put]) {
+    final key = GlobalKey();
+    setState(() => _open = (at: p.id, id: n?.id ?? Ark.newId(), note: n, put: put ?? p.put, key: key));
+    // Once it has unfolded, all of it should be on the screen.
+    _toForm?.cancel();
+    _toForm = Timer(const Duration(milliseconds: 260), () {
+      final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _area.currentContext?.findRenderObject() as RenderBox?;
+      if (c == null || b == null || area == null || !_scroll.hasClients) return;
+      final top = area.globalToLocal(b.localToGlobal(Offset.zero)).dy, over = top + b.size.height + 12 - area.size.height;
+      if (over <= 0) return;
+      final to = (_scroll.offset + (over < top - 64 ? over : top - 64)).clamp(0.0, _scroll.position.maxScrollExtent);
+      still(context) ? _scroll.jumpTo(to) : _scroll.animateTo(to, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
+    });
+  }
   void _done() => setState(() => _open = null);
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         final any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.pages.isNotEmpty);
         final beside = box.maxWidth >= 720 && widget.ark.notesBeside && any;
-        return SingleChildScrollView(
-          child: Center(
+        final page = SingleChildScrollView(
+          controller: _scroll,
+          child: Builder(builder: (context) {
+            final here = SelectionContainer.maybeOf(context);
+            _watch(SelectableRegionSelectionStatusScope.maybeOf(context));
+            // Only the text itself can be chosen, not the notes and buttons.
+            return SelectionContainer.disabled(child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(maxWidth: beside ? 1320 : 860),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(6, 4, beside ? 24 : 16, 40),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   ...widget.top,
-                  ...beside ? _beside() : [for (final p in widget.all) _row(p)],
+                  ...beside ? _beside(here) : [for (final p in widget.all) _row(p, here)],
                 ]),
               ),
             ),
-          ),
+            ));
+          }),
         );
+        final k = _picked;
+        return Stack(children: [
+          Positioned.fill(child: SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page)),
+          if (k != null)
+            Positioned.fill(
+              child: MarkBar(
+                key: ValueKey((k.at, k.mark?.id)),
+                at: k.at,
+                scroll: _scroll,
+                colour: k.mark?.colour,
+                onColour: (c) => _colour(k, c),
+                onNote: () => _noteOn(k),
+                onCopy: () {
+                  Clipboard.setData(ClipboardData(text: k.text));
+                  _unpick();
+                  say(context, 'Copied.');
+                },
+                onRemove: k.mark == null ? null : () => _remove(k.mark!),
+              ),
+            ),
+        ]);
       });
 
   /// A verse's notes stand beside it, and the verses after it go on next to
   /// them, so a verse with many notes leaves no hole in the text.
-  List<Widget> _beside() {
+  List<Widget> _beside(SelectionRegistrar? here) {
     final out = <Widget>[];
     var texts = <Widget>[], notes = <Widget>[];
     void close() {
@@ -107,7 +251,7 @@ class _PassagesState extends State<Passages> {
       final w = _written(p);
       if (w.isNotEmpty) close();
       if (w.isNotEmpty) notes = w;
-      texts.add(_row(p, under: false));
+      texts.add(_row(p, here, under: false));
     }
     close();
     return out;
@@ -120,10 +264,10 @@ class _PassagesState extends State<Passages> {
         ? null
         : Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? p.put : null, onDone: _done, actions: [
+            child: Arrive(key: ValueKey(open.id), unfold: true, child: NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, onDone: _done, actions: [
               if (p.onCopy != null) IconButton(tooltip: 'Copy the verse', icon: const Icon(Icons.copy_rounded, size: 21), onPressed: p.onCopy),
               if (p.onOpen != null) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded, size: 21), onPressed: p.onOpen),
-            ]),
+            ])),
           );
     var shown = false;
     final written = <Widget>[];
@@ -142,10 +286,10 @@ class _PassagesState extends State<Passages> {
     return written;
   }
 
-  Widget _row(Passage p, {bool under = true}) {
+  Widget _row(Passage p, SelectionRegistrar? here, {bool under = true}) {
     final look = Look.of(context), open = _open?.at == p.id, b = p.block, written = under ? _written(p) : const <Widget>[];
     final text = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (b != null) _words(p, b, look),
+      if (b != null) _words(p, b, look, here),
       if (b == null && p.marks.isNotEmpty) _bars(p, look),
       if (p.addLabel != null && !open) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Align(alignment: Alignment.centerLeft, child: Pill(p.addLabel!, icon: Icons.add_rounded, onTap: () => _write(p)))),
       if (_aside case (final int at, final String id) when at == p.id && widget.asides[id] != null) _asideBox(widget.asides[id]!, look),
@@ -192,7 +336,7 @@ class _PassagesState extends State<Passages> {
     );
   }
 
-  Widget _words(Passage p, Block b, Look look) {
+  Widget _words(Passage p, Block b, Look look, SelectionRegistrar? here) {
     final ark = widget.ark, size = ark.letters, usual = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
     if (b.kind == BlockKind.picture) return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: p.picture);
     final (style, room) = switch (b.kind) {
@@ -207,6 +351,9 @@ class _PassagesState extends State<Passages> {
     return Padding(
       padding: room,
       child: MarkedText(
+        key: _text(p),
+        registrar: p.put?.block == null ? null : here,
+        onMark: (m) => _tapped(p, m),
         block: b,
         style: style,
         marks: p.marks,

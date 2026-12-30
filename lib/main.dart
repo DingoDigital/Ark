@@ -71,10 +71,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
             localizationsDelegates: FlutterQuillLocalizations.localizationsDelegates,
             themeMode: ark.theme,
             // Over everything, so a locked Ark shows no open page either.
-            builder: (context, child) => Stack(children: [
+            builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves), child: Stack(children: [
               ExcludeSemantics(excluding: ark.locked, child: ExcludeFocus(excluding: ark.locked, child: child!)),
               if (ark.locked) Positioned.fill(child: Locked(ark: ark)),
-            ]),
+            ])),
             home: switch (ark.stage) {
               Stage.starting => const Scaffold(),
               Stage.open => Home(ark: ark, opened: widget.opened),

@@ -38,4 +38,6 @@
    floating verse box. (0.4.0; the icon waits for his pick.)
 11. [~] 2026-12-30. App icon: more in the direction of the paper boat and the
    ark on the water; then the written sail's boat in the paper waves scene.
-   Windows had the stock icon until now. (0.4.0, build 7.)
+   Windows had the stock icon until now. (0.4.0.) "Perfect. Use that icon."
+12. [~] 2026-12-30. Movement in tasteful places; highlights made in Ark, now
+   that the counting of words proved right. (0.5.0.)

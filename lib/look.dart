@@ -1,6 +1,8 @@
 import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
+import 'motion.dart';
+
 /// Gentium for reading and writing, Nunito for everything that's a control.
 const serif = 'Gentium Book Plus', sans = 'Noto Sans', round = 'Nunito';
 
@@ -127,7 +129,7 @@ class Look extends ThemeExtension<Look> {
       pageTransitionsTheme: const PageTransitionsTheme(builders: {
         TargetPlatform.android: _QuickPages(),
         TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
-        TargetPlatform.windows: FadeUpwardsPageTransitionsBuilder(),
+        TargetPlatform.windows: _SoftPages(),
       }),
     );
   }
@@ -140,4 +142,23 @@ class _QuickPages extends PredictiveBackPageTransitionsBuilder {
   Duration get transitionDuration => const Duration(milliseconds: 280);
   @override
   Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
+      still(context) ? child : super.buildTransitions(route, context, animation, secondaryAnimation, child);
+}
+
+/// On Windows a page fades in and settles, without crossing the screen.
+class _SoftPages extends PageTransitionsBuilder {
+  const _SoftPages();
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 220);
+  @override
+  Duration get reverseTransitionDuration => const Duration(milliseconds: 160);
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) => still(context)
+      ? child
+      : FadeTransition(
+          opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+          child: SlideTransition(position: animation.drive(Tween(begin: const Offset(0, .018), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic))), child: child),
+        );
 }

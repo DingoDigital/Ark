@@ -14,7 +14,7 @@ import 'reading.dart';
 import 'study.dart' show Mark;
 import 'welcome.dart';
 
-const appVersion = '0.4.0';
+const appVersion = '0.5.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {
@@ -82,6 +82,7 @@ class _SettingsPageState extends State<SettingsPage> {
     return Narrow(children: [
       _panel([
         Pick(title: 'Light or dark', chosen: ark.theme, all: const [(ThemeMode.system, 'Automatic'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')], onPick: ark.setTheme),
+        Pick(title: 'Movement', chosen: ark.moves, all: const [(true, 'On'), (false, 'Off')], onPick: (v) => ark.choose('moves', v)),
       ]),
       _panel([
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Text('Style', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),

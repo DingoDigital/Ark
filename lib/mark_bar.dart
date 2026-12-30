@@ -1,0 +1,72 @@
+import 'package:flutter/material.dart';
+
+import 'look.dart';
+import 'motion.dart';
+import 'parts.dart';
+
+/// The colours that float by the chosen words, and what else can be done.
+class MarkBar extends StatelessWidget {
+  const MarkBar({super.key, required this.at, required this.scroll, required this.colour, required this.onColour, required this.onNote, required this.onCopy, this.onRemove});
+
+  /// The words, on the scrolled page.
+  final Rect at;
+  final ScrollController scroll;
+
+  /// The highlight's own colour; null for words that aren't marked yet.
+  final int? colour;
+  final ValueChanged<int> onColour;
+  final VoidCallback onNote, onCopy;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    Widget button(IconData i, String name, VoidCallback f) => IconButton(tooltip: name, icon: Icon(i, size: 22), onPressed: f);
+    return CustomSingleChildLayout(
+      delegate: _By(at, scroll),
+      child: Arrive(
+        child: Material(
+          color: look.card,
+          elevation: 6,
+          shadowColor: Colors.black.withValues(alpha: .35),
+          shape: StadiumBorder(side: BorderSide(color: look.line)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Dots(chosen: colour, onPick: onColour, size: 28),
+                Container(width: 1, height: 26, margin: const EdgeInsets.symmetric(horizontal: 4), color: look.line),
+                button(Icons.edit_note_rounded, 'Write a note on it', onNote),
+                button(Icons.copy_rounded, 'Copy', onCopy),
+                if (onRemove != null) button(Icons.format_color_reset_rounded, 'Take the highlight off', onRemove!),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Above the words, or under them near the top; never off the screen.
+class _By extends SingleChildLayoutDelegate {
+  _By(this.at, this.scroll) : super(relayout: scroll);
+  final Rect at;
+  final ScrollController scroll;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(maxWidth: c.maxWidth - 16, maxHeight: c.maxHeight);
+
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final r = at.translate(0, scroll.hasClients ? -scroll.offset : 0), above = r.top - child.height - 10;
+    // Under the words there's room left for a phone's own handles.
+    final y = above >= 6 ? above : r.bottom + 34;
+    double within(double v, double most) => v.clamp(8.0, most < 8 ? 8.0 : most);
+    return Offset(within(r.center.dx - child.width / 2, size.width - child.width - 8), within(y, size.height - child.height - 8));
+  }
+
+  @override
+  bool shouldRelayout(_By old) => old.at != at || old.scroll != scroll;
+}
