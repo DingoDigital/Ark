@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 
 import 'ark.dart';
-import 'editor.dart' show colourNames;
+import 'jw/place.dart';
 import 'look.dart';
-import 'note_search.dart' show dayName;
 import 'parts.dart';
 import 'vault/change.dart';
+import 'writing.dart' show putName;
 
 /// Things two devices changed apart, one question each.
 class Questions extends StatelessWidget {
@@ -63,6 +63,8 @@ class Questions extends StatelessWidget {
   static String _show(String field, Object? v) => switch (field) {
         'colour' when v is int && v >= 1 && v <= 6 => colourNames[v - 1],
         'title' || 'text' || 'section' => '${v ?? ''}'.isEmpty ? '(empty)' : '$v',
+        'place' when v is String => putName(Put(Place.parse(v))),
+        'block' when v is List => v[0] == 2 ? 'Verse ${v[1]}' : 'Paragraph ${v[1]}',
         _ => v == null ? 'Nothing' : 'This version',
       };
 
@@ -70,14 +72,14 @@ class Questions extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 0),
         child: Material(
           color: look.soft,
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(18),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: pick,
             child: Padding(
               padding: const EdgeInsets.all(14),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (colour != null) Padding(padding: const EdgeInsets.only(right: 12), child: Container(width: 24, height: 24, decoration: BoxDecoration(color: look.mark(colour), borderRadius: BorderRadius.circular(5)))),
+                if (colour != null) Padding(padding: const EdgeInsets.only(right: 12), child: Container(width: 24, height: 24, decoration: BoxDecoration(color: look.dot(colour), shape: BoxShape.circle))),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(text, style: TextStyle(fontFamily: serif, fontSize: 17, height: 1.4, color: look.ink)),
@@ -99,20 +101,17 @@ class Bin extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: ark,
         builder: (context, _) {
-          final look = Look.of(context), all = ark.bin;
-          return Scaffold(
-            appBar: AppBar(title: const Text('Bin')),
-            body: all.isEmpty
-                ? Center(child: Text('Nothing deleted.', style: TextStyle(fontSize: 15, color: look.quiet)))
-                : ListView(children: [
-                    for (final (:record, when: day) in all)
+          final all = ark.bin;
+          return all.isEmpty
+                ? Empty('Nothing deleted.', icon: Icons.delete_outline_rounded)
+                : Narrow(children: [
+                                        for (final (:record, when: day) in all)
                       Line(
                         title: '${record['title'] ?? ''}'.isNotEmpty ? '${record['title']}' : '${record['text'] ?? 'No title'}'.split('\n').first,
                         under: '${record.kind == 'page' ? 'Page' : 'Note'}, deleted ${dayName(day, DateTime.now())}',
                         end: TextButton(onPressed: () => ark.bringBack(record), child: const Text('Bring back')),
                       ),
-                  ]),
-          );
+                  ]);
         },
       );
 }

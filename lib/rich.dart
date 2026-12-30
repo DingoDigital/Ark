@@ -1,0 +1,245 @@
+import 'dart:convert';
+import 'dart:math';
+
+/// The formatting Ark keeps beside a note's plain words.
+///
+/// The plain words are the note: JW Library has them, syncs them and may
+/// change them. The rich version is stored next to them, and is only trusted
+/// as far as it says the same words. If the words were changed somewhere
+/// else, [Rich.on] carries the formatting over to the new words, so nothing
+/// has to be decided when a backup comes in, and every device gets the same.
+class Rich {
+  Rich(this.lines);
+  final List<RichLine> lines;
+
+  /// From the editor's own list of operations.
+  factory Rich.ops(List<Object?> ops) {
+    final lines = <RichLine>[];
+    var now = <Piece>[];
+    for (final o in ops) {
+      if (o is! Map || o['insert'] is! String) continue;
+      final a = {...?(o['attributes'] as Map?)?.cast<String, Object?>()}, parts = (o['insert']! as String).split('\n');
+      for (final (i, t) in parts.indexed) {
+        if (t.isNotEmpty) now.add(Piece(t, {for (final e in a.entries) if (!_block.contains(e.key)) e.key: e.value}));
+        if (i < parts.length - 1) {
+          lines.add(RichLine(now, {for (final e in a.entries) if (_block.contains(e.key)) e.key: e.value}));
+          now = [];
+        }
+      }
+    }
+    if (now.isNotEmpty || lines.isEmpty) lines.add(RichLine(now, const {}));
+    return Rich(lines);
+  }
+
+  static const _block = {'header', 'list', 'blockquote', 'code-block', 'align', 'indent', 'direction', 'line-height'};
+
+  static Rich? parse(Object? kept) {
+    if (kept is! String || kept.isEmpty) return null;
+    try {
+      return Rich.ops(jsonDecode(kept) as List);
+    } catch (_) {
+      return null; // the plain words are always there
+    }
+  }
+
+  /// Plain words, with "# ", "- " and "[ ] " at the start of a line read as
+  /// what they mean when [signs] is on (Ark's first pages were kept so).
+  factory Rich.plain(String text, {bool signs = false}) => Rich([
+        for (final l in text.replaceAll('\r\n', '\n').split('\n'))
+          if (signs) _signed(l) else RichLine(l.isEmpty ? [] : [Piece(l, const {})], const {}),
+      ]);
+
+  static RichLine _signed(String l) {
+    final m = RegExp(r'^(#{1,3} |- |\[[ x]\] )').firstMatch(l)?[0] ?? '', pieces = <Piece>[];
+    var at = m.length;
+    void add(String t, [Map<String, Object?> a = const {}]) => t.isEmpty ? null : pieces.add(Piece(t, a));
+    for (final b in RegExp(r'\*\*(.+?)\*\*|\*(.+?)\*').allMatches(l, at)) {
+      add(l.substring(at, b.start));
+      add(b[1] ?? b[2]!, {b[1] != null ? 'bold' : 'italic': true});
+      at = b.end;
+    }
+    add(l.substring(at));
+    return RichLine(pieces, switch (m) { '' => const {}, '- ' => const {'list': 'bullet'}, '[ ] ' => const {'list': 'unchecked'}, '[x] ' => const {'list': 'checked'}, _ => {'header': m.length - 1} });
+  }
+
+  /// What the note shows: [kept] if it still says [text], else [kept] with
+  /// its formatting carried over to [text].
+  static ({Rich rich, bool changed}) on(String text, Object? kept, {bool signs = false}) {
+    final r = parse(kept);
+    if (r == null) return (rich: Rich.plain(text, signs: signs), changed: false);
+    if (_same(r.text, text)) return (rich: r, changed: false);
+    return (rich: r._carried(text), changed: true);
+  }
+
+  static String _tidy(String t) => t.replaceAll('\r\n', '\n').replaceAll('\r', '\n').trimRight();
+  static bool _same(String a, String b) => _tidy(a) == _tidy(b);
+
+  bool get isPlain => lines.every((l) => l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty));
+
+  /// The words JW Library gets.
+  String get text {
+    final out = <String>[];
+    var n = 0;
+    for (final l in lines) {
+      n = l.block['list'] == 'ordered' ? n + 1 : 0;
+      out.add('${l.sign(n)}${l.words}');
+    }
+    return _tidy(out.join('\n'));
+  }
+
+  List<Map<String, Object?>> get ops => [
+        for (final l in lines) ...[
+          for (final p in l.pieces) {'insert': p.text, if (p.style.isNotEmpty) 'attributes': p.style},
+          {'insert': '\n', if (l.block.isNotEmpty) 'attributes': l.block},
+        ],
+      ];
+  String get kept => jsonEncode(ops);
+
+  Rich _carried(String text) {
+    final now = _tidy(text).split('\n'), was = <String>[];
+    var n = 0;
+    for (final l in lines) {
+      n = l.block['list'] == 'ordered' ? n + 1 : 0;
+      was.add('${l.sign(n)}${l.words}');
+    }
+    final out = <RichLine>[], same = _common(was, now);
+    var i = 0, j = 0;
+    void between(int toI, int toJ) {
+      // Lines that differ are paired by likeness, in order; the rest is new.
+      while (j < toJ) {
+        var best = -1, top = .4;
+        for (var k = i; k < toI; k++) {
+          final s = _alike(was[k], now[j]);
+          if (s > top) (best, top) = (k, s);
+        }
+        if (best >= 0) {
+          out.add(_line(lines[best], now[j]));
+          i = best + 1;
+        } else {
+          out.add(_fresh(now[j]));
+        }
+        j++;
+      }
+      i = toI;
+    }
+
+    for (final (a, b) in same) {
+      between(a, b);
+      out.add(lines[a]);
+      i = a + 1;
+      j = b + 1;
+    }
+    between(was.length, now.length);
+    return Rich(out);
+  }
+
+  static final _sign = RegExp(r'^(• |- |☐ |☑ |\d{1,3}\. )');
+
+  static RichLine _fresh(String t) {
+    final s = _sign.firstMatch(t)?[0];
+    return RichLine([if (t.length > (s?.length ?? 0)) Piece(t.substring(s?.length ?? 0), const {})], s == null ? const {} : {'list': _kind(s)});
+  }
+
+  static String _kind(String sign) => switch (sign) { '☐ ' => 'unchecked', '☑ ' => 'checked', '• ' || '- ' => 'bullet', _ => 'ordered' };
+
+  /// [was] with its words changed to [text]: letters that stayed keep their
+  /// style, and new ones take the style they were typed into.
+  static RichLine _line(RichLine was, String text) {
+    final listed = was.block.containsKey('list'), s = _sign.firstMatch(text)?[0];
+    final block = {...was.block}..removeWhere((k, _) => k == 'list' && s == null);
+    if (s != null && (listed || was.block.isEmpty)) block['list'] = _kind(s);
+    final words = s != null && block.containsKey('list') ? text.substring(s.length) : text;
+    final styles = [for (final p in was.pieces) for (var i = 0; i < p.text.length; i++) p.style], old = was.words;
+    var head = 0, tail = 0;
+    while (head < min(old.length, words.length) && old[head] == words[head]) {
+      head++;
+    }
+    while (tail < min(old.length, words.length) - head && old[old.length - 1 - tail] == words[words.length - 1 - tail]) {
+      tail++;
+    }
+    final keep = <int, int>{for (var i = 0; i < head; i++) i: i, for (var i = 1; i <= tail; i++) words.length - i: old.length - i};
+    // In between, whole words that stayed.
+    final a = _split(old, head, old.length - tail), b = _split(words, head, words.length - tail);
+    for (final (x, y) in _common([for (final w in a) w.$2], [for (final w in b) w.$2])) {
+      for (var i = 0; i < a[x].$2.length; i++) {
+        keep[b[y].$1 + i] = a[x].$1 + i;
+      }
+    }
+    final pieces = <Piece>[];
+    for (var i = 0; i < words.length; i++) {
+      // New letters are only styled inside a styled stretch, not at its edge.
+      var l = i, r = i;
+      while (l >= 0 && keep[l] == null) {
+        l--;
+      }
+      while (r < words.length && keep[r] == null) {
+        r++;
+      }
+      final inside = l >= 0 && r < words.length && jsonEncode(styles[keep[l]!]) == jsonEncode(styles[keep[r]!]);
+      final style = l >= 0 && (l == i || inside) ? styles[keep[l]!] : const <String, Object?>{};
+      if (pieces.isNotEmpty && jsonEncode(pieces.last.style) == jsonEncode(style)) {
+        pieces.last = Piece(pieces.last.text + words[i], pieces.last.style);
+      } else {
+        pieces.add(Piece(words[i], style));
+      }
+    }
+    return RichLine(pieces, block);
+  }
+
+  static List<(int, String)> _split(String t, int from, int to) => [
+        for (final m in RegExp(r'\s+|[^\s]+').allMatches(t.substring(from, max(from, to)))) (from + m.start, m[0]!),
+      ];
+
+  static double _alike(String a, String b) {
+    if (a.isEmpty || b.isEmpty) return 0;
+    final x = _split(a.toLowerCase(), 0, a.length).where((w) => w.$2.trim().isNotEmpty).map((w) => w.$2).toList();
+    final y = _split(b.toLowerCase(), 0, b.length).where((w) => w.$2.trim().isNotEmpty).map((w) => w.$2).toList();
+    return x.isEmpty || y.isEmpty ? 0 : 2 * _common(x, y).length / (x.length + y.length);
+  }
+
+  /// The longest run of things both have, in order.
+  static List<(int, int)> _common(List<String> a, List<String> b) {
+    var from = 0, ea = a.length, eb = b.length;
+    final out = <(int, int)>[], end = <(int, int)>[];
+    while (from < ea && from < eb && a[from] == b[from]) {
+      out.add((from, from));
+      from++;
+    }
+    while (ea > from && eb > from && a[ea - 1] == b[eb - 1]) {
+      end.add((--ea, --eb));
+    }
+    final h = ea - from, w = eb - from;
+    if (h > 0 && w > 0 && h * w <= 4000000) {
+      final t = List.generate(h + 1, (_) => List.filled(w + 1, 0));
+      for (var i = h - 1; i >= 0; i--) {
+        for (var j = w - 1; j >= 0; j--) {
+          t[i][j] = a[from + i] == b[from + j] ? t[i + 1][j + 1] + 1 : max(t[i + 1][j], t[i][j + 1]);
+        }
+      }
+      for (var i = 0, j = 0; i < h && j < w;) {
+        if (a[from + i] == b[from + j]) {
+          out.add((from + i++, from + j++));
+        } else if (t[i + 1][j] >= t[i][j + 1]) {
+          i++;
+        } else {
+          j++;
+        }
+      }
+    }
+    return out..addAll(end.reversed);
+  }
+}
+
+class RichLine {
+  RichLine(this.pieces, this.block);
+  final List<Piece> pieces;
+  final Map<String, Object?> block;
+  String get words => pieces.map((p) => p.text).join();
+  String sign(int n) => switch (block['list']) { 'bullet' => '• ', 'ordered' => '$n. ', 'unchecked' => '☐ ', 'checked' => '☑ ', _ => '' };
+}
+
+class Piece {
+  const Piece(this.text, this.style);
+  final String text;
+  final Map<String, Object?> style;
+}

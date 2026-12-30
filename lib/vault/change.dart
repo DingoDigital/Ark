@@ -66,7 +66,8 @@ const _rules = {
 };
 
 /// Details nobody should be asked about: the later one is simply taken.
-const _quiet = {'created', 'modified', 'style', 'version'};
+/// Formatting never argues: it's carried over to whichever words win (rich.dart).
+const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved'};
 
 Rule ruleFor(String kind) => _rules[kind] ?? Rule.ask;
 

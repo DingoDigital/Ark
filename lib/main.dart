@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations;
 
 import 'ark.dart';
 import 'home.dart';
@@ -13,6 +14,7 @@ void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Gentium Book Plus'], await rootBundle.loadString('fonts/OFL-gentium-book-plus.txt'));
+    yield LicenseEntryWithLineBreaks(['Nunito'], await rootBundle.loadString('fonts/OFL-nunito.txt'));
     yield LicenseEntryWithLineBreaks(['Noto Sans'], await rootBundle.loadString('fonts/OFL-noto-sans.txt'));
   });
   final ark = Ark()..start();
@@ -64,8 +66,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
           return MaterialApp(
             title: 'Ark',
             debugShowCheckedModeBanner: false,
-            theme: Look.light.theme(Brightness.light),
-            darkTheme: Look.dark.theme(Brightness.dark),
+            theme: Look.named(ark.choice('palette', 'Lilac'), dark: false).theme,
+            darkTheme: Look.named(ark.choice('palette', 'Lilac'), dark: true).theme,
+            localizationsDelegates: FlutterQuillLocalizations.localizationsDelegates,
             themeMode: ark.theme,
             // Over everything, so a locked Ark shows no open page either.
             builder: (context, child) => Stack(children: [

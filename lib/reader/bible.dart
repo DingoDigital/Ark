@@ -37,6 +37,10 @@ class Bible {
     return out;
   }
 
+  static Future<void> drop(String folder) async {
+    if (await _file(folder).exists()) await _file(folder).delete();
+  }
+
   static Future<Bible?> load(String folder) async {
     final f = _file(folder);
     if (!await f.exists()) return null;

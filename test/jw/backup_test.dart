@@ -63,6 +63,26 @@ void main() {
     expect(Backup.open(out).database.sublist(18, 20), b.database.sublist(18, 20));
   });
 
+  test('a note put elsewhere in Ark moves in the file, and its highlight stays', () async {
+    final b = await take(madeUp());
+    final note = vault.records['note/N-1']!['text'], marks = b.read()['mark/M-1'];
+    await vault.write([(kind: 'note', id: 'N-1', fields: {'place': const Place.verse(1, 1).key, 'block': [2, 5], 'mark': null, 'moved': true})]);
+    final (out, _) = b.merged(vault.records, now);
+    final h = Backup.open(out).read();
+    expect([h['note/N-1']!['place'], h['note/N-1']!['block'], h['note/N-1']!['mark']], [const Place.verse(1, 1).key, [2, 5], null]);
+    expect(h['note/N-1']!['text'], note);
+    expect(h['mark/M-1'], marks);
+    expect(h.length, b.read().length);
+  });
+
+  test('a formatted note reaches JW Library as plain words only', () async {
+    final b = await take(madeUp());
+    await vault.write([(kind: 'note', id: 'N-1', fields: {'text': 'Plain', 'rich': '[{"insert":"Plain","attributes":{"bold":true}}]', 'tint': 3, 'modified': '2026-12-30T00:00:00Z'})]);
+    final (out, _) = b.merged(vault.records, now);
+    expect(Backup.open(out).read()['note/N-1']!['text'], 'Plain');
+    expect(String.fromCharCodes(Backup.open(out).database).contains('attributes'), isFalse);
+  });
+
   test('two devices: each gets the union, and keeps what is its own', () async {
     final one = await take(madeUp());
     final two = await take(source: 'other', madeUp(device: 'Other', also: (db) => db.execute('''

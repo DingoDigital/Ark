@@ -56,7 +56,7 @@ void main() {
       expect(b.study.bookmarks.single.title, 'Romans 12');
       expect(b.nameOf(b.primary!), a.deviceName);
       await Future<void>.delayed(const Duration(seconds: 1)); // both listening
-      await b.saveNote(null, id: Ark.newId(), title: 'From the second', text: '', tags: {});
+      await b.saveNote(Ark.newId(), title: 'From the second', text: '');
       await until(() => a.study.notes.length == 5, 'a note crossing by itself');
       await a.close();
       await b.close();

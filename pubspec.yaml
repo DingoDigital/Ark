@@ -1,7 +1,7 @@
 name: ark
 description: "A private home for your study notes: gathers JW Library backups from every device, merges them, and adds rich notes."
 publish_to: none
-version: 0.3.0+3
+version: 0.4.0+4
 environment:
   sdk: ^3.12.0
 dependencies:
@@ -11,7 +11,9 @@ dependencies:
   file_selector: ^1.1.0
   flutter:
     sdk: flutter
+  flutter_quill: ^11.6.0
   flutter_secure_storage: ^11.2.0
+  html: ^0.15.8
   local_auth: ^3.0.4
   path_provider: ^2.1.7
   sqlite3: ^3.9.4
@@ -26,12 +28,23 @@ flutter:
   assets:
     - fonts/OFL-gentium-book-plus.txt
     - fonts/OFL-noto-sans.txt
+    - fonts/OFL-nunito.txt
   fonts:
     - family: Gentium Book Plus
       fonts:
         - asset: fonts/GentiumBookPlus-Regular.ttf
         - asset: fonts/GentiumBookPlus-Bold.ttf
           weight: 700
+        - asset: fonts/GentiumBookPlus-Italic.ttf
+          style: italic
+    - family: Nunito
+      fonts:
+        - asset: fonts/Nunito-500.ttf
+          weight: 500
+        - asset: fonts/Nunito-700.ttf
+          weight: 700
+        - asset: fonts/Nunito-800.ttf
+          weight: 800
     - family: Noto Sans
       fonts:
         - asset: fonts/NotoSans-Regular.ttf

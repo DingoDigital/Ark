@@ -1,12 +1,16 @@
 import 'dart:io';
 
 import 'package:ark/ark.dart';
-import 'package:ark/backups.dart';
 import 'package:ark/jw/place.dart';
-import 'package:ark/pages.dart';
-import 'package:ark/note_search.dart';
+import 'package:ark/parts.dart';
+import 'package:ark/reading.dart';
+import 'package:ark/rich.dart';
+import 'package:ark/settings.dart' show appVersion;
 import 'package:ark/study.dart';
+import 'package:ark/verse_box.dart';
+import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'jw/made_up.dart';
@@ -14,75 +18,123 @@ import 'try_ark.dart';
 
 const phone = Size(390, 844), surface = Size(1280, 800);
 
+Finder tab(String name) => find.byKey(ValueKey('tab $name')).evaluate().isNotEmpty ? find.byKey(ValueKey('tab $name')) : find.byType(NavigationDestination).at(['Home', 'Bible', 'Library', 'Notes', 'Settings'].indexOf(name));
+
+Future<void> press(WidgetTester t, Finder f) async {
+  // Lists build what's near; go down until it's there.
+  for (var i = 0; i < 40 && f.evaluate().isEmpty; i++) {
+    final list = find.byWidgetPredicate((w) => w is Scrollable && axisDirectionToAxis(w.axisDirection) == Axis.vertical).hitTestable();
+    await t.drag(list.at([for (final e in list.evaluate()) find.descendant(of: find.byElementPredicate((x) => x == e), matching: find.byKey(const ValueKey('tab Home'))).evaluate().isEmpty].indexOf(true)), const Offset(0, -120), warnIfMissed: false);
+    await settle(t);
+  }
+  await t.ensureVisible(f.last);
+  await t.pumpAndSettle();
+  await t.tap(f.last);
+  await settle(t);
+}
+
+/// Types into the formatted field that's open.
+Future<void> write(WidgetTester t, String words) async {
+  final c = t.widget<QuillEditor>(find.byType(QuillEditor).last).controller;
+  c.replaceText(0, c.document.length - 1, words, TextSelection.collapsed(offset: words.length));
+  await t.pump(const Duration(seconds: 2));
+  await settle(t);
+}
+
+Future<void> scrollTo(WidgetTester t, Finder f) async {
+  await t.scrollUntilVisible(f, 160, scrollable: find.descendant(of: find.byType(ListView).hitTestable().first, matching: find.byType(Scrollable)).first);
+  await t.pumpAndSettle();
+}
+
 void main() {
   for (final size in const [Size(320, 568), phone, Size(844, 390), surface]) {
     for (final text in [1.0, 2.0]) {
-      testWidgets('map, chapter and search fit ${size.width.toInt()} × ${size.height.toInt()}, text × $text', (t) async {
-        await open(t, size, text: text, mode: text == 2 ? Brightness.dark : Brightness.light);
-        expect(find.text('Ark'), findsOneWidget);
-        expect(t.takeException(), isNull);
-        await t.tap(find.byTooltip('Search notes'));
-        await t.pumpAndSettle();
-        expect(t.takeException(), isNull);
-        await t.tap(find.byTooltip('Back to the books'));
-        await t.pumpAndSettle();
-        await t.tap(find.text('Ge'));
-        await t.pumpAndSettle();
-        expect(find.textContaining('Genesis '), findsOneWidget);
-        expect(t.takeException(), isNull);
+      testWidgets('every screen fits ${size.width.toInt()} × ${size.height.toInt()}, text × $text', (t) async {
+        final ark = await open(t, size, text: text, mode: text == 2 ? Brightness.dark : Brightness.light, bible: true);
+        await t.runAsync(() async {
+          await ark.save([
+            (kind: 'page', id: 'p', fields: {'title': 'A made-up page', 'text': '# One\n- two **three**\n[ ] Romans 12:2', 'section': 'Talks', 'modified': '2026-12-01T00:00:00Z'}),
+            (kind: 'note', id: 'gone', fields: {'title': 'Old', 'gone': true}),
+          ]);
+          await ark.take(await Ark.look(madeUp()), ours: true);
+        });
+        await settle(t);
+        void good(String what) => expect(t.takeException(), isNull, reason: what);
+        good('home');
+        Future<void> to(String name) async {
+          await t.tap(tab(name));
+          await settle(t);
+          good(name);
+        }
+
+        await to('Bible');
+        await press(t, find.text('Ro'));
+        good('chapter');
+        await to('Library');
+        await to('Notes');
+        await press(t, find.byTooltip('New note'));
+        good('new note');
+        await t.binding.handlePopRoute();
+        await settle(t);
+        await to('Settings');
+        for (final group in ['Look', 'Reading', 'Editor', 'Devices', 'Publications', 'Security', 'Bin', 'About', 'JW Library']) {
+          final list = find.byType(ListView).hitTestable().first;
+          await t.drag(list, const Offset(0, 3000), warnIfMissed: false);
+          await settle(t);
+          for (var i = 0; i < 40 && find.widgetWithText(Line, group).hitTestable().evaluate().isEmpty; i++) {
+            await t.drag(list, const Offset(0, -80), warnIfMissed: false);
+            await t.pumpAndSettle();
+          }
+          await t.tap(find.widgetWithText(Line, group).hitTestable().first);
+          await settle(t);
+          good(group);
+          if (find.byType(BackButton).hitTestable().evaluate().isNotEmpty) {
+            await t.tap(find.byType(BackButton).hitTestable());
+            await settle(t);
+          }
+        }
       });
     }
   }
 
-  testWidgets('phone: a book opens at its newest note, and back returns to the map', (t) async {
+  testWidgets('phone: a book opens at its newest note, and back returns', (t) async {
     await open(t, phone);
-    await t.tap(find.text('Ro'));
-    await t.pumpAndSettle();
+    await t.tap(tab('Bible'));
+    await settle(t);
+    await press(t, find.text('Ro'));
     expect(find.text('Romans 12'), findsOneWidget);
-    expect(find.text('What shapes my thinking'), findsOneWidget);
-    await t.tap(find.byTooltip('Back'));
-    await t.pumpAndSettle();
-    expect(find.text('Hebrew-Aramaic Scriptures'), findsOneWidget);
-  });
-
-  testWidgets('search narrows, and a note opens its chapter', (t) async {
-    await open(t, phone);
-    await t.tap(find.byTooltip('Search notes'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), 'lamp psalms');
-    await t.pumpAndSettle();
-    expect(find.text('Three parts'), findsNothing);
-    await t.tap(find.text('A lamp, then a light'));
-    await t.pumpAndSettle();
-    expect(find.text('Psalms 119'), findsOneWidget);
-    // Opened scrolled to the verse and its chapter number, both in sight.
-    expect(find.text('A lamp, then a light').hitTestable(), findsOneWidget);
-    expect(find.text('119').hitTestable(), findsOneWidget);
-  });
-
-  testWidgets('phone: the system back closes search instead of the app', (t) async {
-    await open(t, phone);
-    await t.tap(find.byTooltip('Search notes'));
-    await t.pumpAndSettle();
+    expect(find.text('What shapes my thinking').hitTestable(), findsOneWidget);
     await t.binding.handlePopRoute();
-    await t.pumpAndSettle();
-    expect(find.text('Hebrew-Aramaic Scriptures'), findsOneWidget);
+    await settle(t);
+    expect(find.text('Ro').hitTestable(), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('Recent notes').hitTestable(), findsOneWidget);
   });
 
-  testWidgets('Surface: map and chapter side by side, and resizing keeps a search', (t) async {
+  testWidgets('home leads to a recent note, and to the search', (t) async {
+    await open(t, phone);
+    await press(t, find.text('What shapes my thinking'));
+    expect(find.byType(NoteForm), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, 3000));
+    await settle(t);
+    await press(t, find.text('Search notes, pages and the Bible'));
+    await t.enterText(find.byType(TextField).hitTestable(), 'lamp psalms');
+    await settle(t);
+    expect(find.text('Three parts').hitTestable(), findsNothing);
+    expect(find.text('A lamp, then a light').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('Surface: books and chapter side by side', (t) async {
     await open(t, surface);
+    await t.tap(tab('Bible'));
+    await settle(t);
     expect(find.text('Hebrew-Aramaic Scriptures'), findsOneWidget);
     expect(find.text('Romans 12'), findsOneWidget);
-    await t.tap(find.text('Pr'));
-    await t.pumpAndSettle();
+    await press(t, find.text('Pr'));
     expect(find.text('Proverbs 3'), findsOneWidget);
-    await t.tap(find.byTooltip('Search notes'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), 'lamp');
-    t.view.physicalSize = const Size(700, 800);
-    await t.pumpAndSettle();
-    expect(find.text('lamp'), findsOneWidget);
-    expect(find.text('A lamp, then a light'), findsOneWidget);
   });
 
   test('66 books, 1,189 chapters', () {
@@ -111,47 +163,6 @@ void main() {
     expect(dayName(DateTime(2025, 12, 12), now), '12 December 2025');
   });
 
-  for (final size in const [Size(320, 568), phone, surface]) {
-    for (final text in [1.0, 2.0]) {
-      testWidgets('every other screen fits ${size.width.toInt()} × ${size.height.toInt()}, text × $text', (t) async {
-        final ark = await open(t, size, text: text, bible: true);
-        await t.runAsync(() => ark.save([
-              (kind: 'page', id: 'p', fields: {'title': 'A made-up page', 'text': '# One\n- two **three**\n[ ] Romans 12:2', 'section': 'Talks', 'modified': '2026-12-01T00:00:00Z'}),
-              (kind: 'note', id: 'gone', fields: {'title': 'Old', 'gone': true}),
-            ]));
-        await t.runAsync(() async => ark.take(await Ark.look(madeUp()), ours: true));
-        await t.pumpAndSettle();
-        Future<void> see(Future<void> Function() go, String what) async {
-          await go();
-          await settle(t);
-          expect(find.text(what), findsWidgets, reason: what);
-          expect(t.takeException(), isNull, reason: what);
-          if (Navigator.of(t.element(find.byType(Scaffold).last)).canPop()) {
-            await t.tap(find.byType(BackButton).last);
-            await settle(t);
-          }
-        }
-
-        Future<void> reach(String text) async {
-          await t.scrollUntilVisible(find.text(text), 200, scrollable: find.descendant(of: find.byType(ListView).first, matching: find.byType(Scrollable)).first);
-          await t.pumpAndSettle();
-          await t.tap(find.text(text).first);
-        }
-
-        await see(() => reach('The Watchtower, January 2026'), 'A made-up article');
-        await see(() => reach('Notes on their own'), 'To ask on Sunday');
-        await see(() => t.tap(find.text('Pages').last), 'New page');
-        await see(() => t.tap(find.text('A made-up page')), 'Romans 12:2');
-        await see(() => t.tap(find.text('Backups').last), 'Test phone');
-        await see(() => reach('Recovery key'), 'Copy');
-        await see(() => reach('Bin'), 'Old');
-        await reach('Dark');
-        await settle(t, until: () => ark.theme == ThemeMode.dark);
-        expect(ark.theme, ThemeMode.dark);
-      });
-    }
-  }
-
   testWidgets('first start: begin here, or type the key of another device', (t) async {
     final ark = await open(t, phone, fresh: true);
     await t.tap(find.text('I have Ark on another device'));
@@ -165,42 +176,108 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Start here'));
     await settle(t, until: () => ark.stage == Stage.open);
-    expect(find.textContaining('Nothing here yet'), findsOneWidget);
+    expect(find.text('Bring in your JW Library notes'), findsOneWidget);
   });
 
-  testWidgets('a note is written on a verse, changed, deleted and brought back', (t) async {
+  for (final size in [phone, surface]) {
+    testWidgets('a verse number writes a note right there, no questions asked (${size.width.toInt()})', (t) async {
+      final ark = await open(t, size, samples: false, bible: true);
+      await t.tap(tab('Bible'));
+      await settle(t);
+      await press(t, find.text('Ro'));
+      await t.tap(find.bySemanticsLabel('Verse 2, write a note'));
+      await settle(t);
+      expect(find.byType(AlertDialog), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Title'), 'Made here');
+      await write(t, 'First words');
+      final n = ark.study.notes.single;
+      expect((n.title, n.text, n.place), ('Made here', 'First words', 'Romans 1:2'));
+
+      // A tag is typed in its own label.
+      await t.enterText(find.widgetWithText(TextField, 'Add a tag'), 'Talks,');
+      await settle(t);
+      await t.tap(find.byTooltip('Done'));
+      await settle(t);
+      expect(ark.study.notes.single.tags, ['Talks']);
+      expect(find.byType(NoteForm), findsNothing);
+
+      await press(t, find.text('Made here'));
+      await write(t, 'Better words');
+      expect(ark.study.notes.single.text, 'Better words');
+      await t.tap(find.byTooltip('Delete note'));
+      await settle(t);
+      expect(ark.bin.single.record['title'], 'Made here');
+      await t.tap(find.text('Undo'));
+      await settle(t);
+      expect(ark.study.notes.single.text, 'Better words');
+    });
+  }
+
+  testWidgets('a note on the whole chapter goes to its very start', (t) async {
     final ark = await open(t, phone, samples: false, bible: true);
-    await t.tap(find.text('Ro'));
+    await t.tap(tab('Bible'));
     await settle(t);
-    await t.tap(find.byTooltip('New note'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField), '2');
-    await t.tap(find.text('Write'));
-    await t.pumpAndSettle();
-    expect(find.text('Romans 1:2'), findsOneWidget);
-    await t.enterText(find.widgetWithText(TextField, 'Title'), 'Made here');
-    await t.enterText(find.widgetWithText(TextField, 'Your note'), 'First words');
-    await t.tap(find.byType(BackButton));
-    await settle(t, until: () => ark.study.notes.isNotEmpty);
-    final n = ark.study.notes.single;
-    expect((n.title, n.text, n.place), ('Made here', 'First words', 'Romans 1:2'));
+    await press(t, find.text('Ro'));
+    await press(t, find.text('Note on this chapter'));
+    await write(t, 'About all of it');
+    expect((ark.study.notes.single.verse, ark.study.notes.single.chapter), (null, 1));
+  });
 
-    await t.tap(find.text('Made here'));
-    await t.pumpAndSettle();
-    await t.enterText(find.widgetWithText(TextField, 'First words'), 'Better words');
-    await t.tap(find.byType(BackButton));
-    await settle(t, until: () => ark.study.notes.single.text == 'Better words');
-    expect(ark.records.of('note').length, 1);
+  testWidgets('opening a note and leaving it changes nothing at all', (t) async {
+    final ark = await open(t, phone);
+    final before = ark.records.seen.toString();
+    await press(t, find.text('What shapes my thinking'));
+    await t.tap(find.byTooltip('Write'));
+    await settle(t);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(ark.records.seen.toString(), before);
+  });
 
-    await t.tap(find.text('Made here'));
+  testWidgets('formatting stays in Ark, and survives new words from JW Library', (t) async {
+    final ark = await open(t, surface, samples: false);
+    await t.runAsync(() async {
+      final rich = Rich.ops([{'insert': 'Wait '}, {'insert': 'three', 'attributes': {'bold': true}}, {'insert': ' seconds\n'}]);
+      await ark.saveNote('n', title: 'T', text: rich.text, rich: rich.kept, put: const Put(null));
+      expect(ark.records['note/n']!['text'], 'Wait three seconds');
+      await ark.save([(kind: 'note', id: 'n', fields: {'text': 'Wait three long seconds'})]);
+    });
+    await settle(t);
+    await press(t, find.text('T'));
+    await t.tap(find.byTooltip('Write'));
+    await settle(t);
+    expect(find.text('Its words were changed in JW Library.'), findsOneWidget);
+    await t.tap(find.text('Swap with the version from before'));
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(ark.study.notes.single.text, 'Wait three seconds');
+    expect(Rich.parse(ark.study.notes.single.before)!.text, 'Wait three long seconds');
+  });
+
+  testWidgets('a scripture in a note opens the floating box, and from there the Bible', (t) async {
+    final ark = await open(t, surface, samples: false, bible: true);
+    await t.runAsync(() => ark.saveNote('n', title: 'T', text: 'See Gen 1:5, 6 today', put: const Put(null)));
+    await t.runAsync(() => ark.choose('bubbles', true));
+    await settle(t);
+    await press(t, find.text('T'));
+    await t.tap(find.text('Genesis 1:5, 6'));
+    await settle(t);
+    final box = find.byType(VerseBox);
+    expect(box, findsOneWidget);
+    // The whole chapter is there from the start, a line shows on either side,
+    // and scrolling changes neither shape nor place.
+    final view = find.descendant(of: box, matching: find.byType(Scrollable)), at = t.getRect(box), s = t.state<ScrollableState>(view).position;
+    expect(s.pixels, greaterThan(0));
+    expect(s.maxScrollExtent, greaterThan(s.pixels));
+    final whole = s.maxScrollExtent;
+    await t.drag(view, const Offset(0, 60));
     await t.pumpAndSettle();
-    await t.tap(find.byTooltip('Delete note'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Delete'));
-    await settle(t, until: () => ark.study.notes.isEmpty);
-    expect(ark.bin.single.record['title'], 'Made here');
-    await t.runAsync(() => ark.bringBack(ark.bin.single.record));
-    expect(ark.study.notes.single.text, 'Better words');
+    expect(t.getRect(box), at);
+    expect(s.maxScrollExtent, whole);
+    await t.tap(find.descendant(of: box, matching: find.byTooltip('Open in the Bible')));
+    await settle(t);
+    expect(find.text('Genesis 1'), findsOneWidget);
+    expect(box, findsNothing);
   });
 
   testWidgets('a backup is shared to Ark, and a file to restore is made from it', (t) async {
@@ -211,14 +288,17 @@ void main() {
     await settle(t, until: () => ark.study.notes.length == 4);
     expect(ark.study.publications.map((p) => p.key), contains('w|20260100'));
     expect(ark.study.bookmarks.single.title, 'Romans 12');
-    await t.runAsync(() => ark.saveNote(null, id: Ark.newId(), title: 'From Ark', text: 'x', tags: {'New'}, place: const Place.verse(40, 5).key, verse: 3));
-    await t.pumpAndSettle();
-    await t.tap(find.text('Backups').last);
-    await t.pumpAndSettle();
-    await t.tap(find.text('Make a file to restore'));
-    await t.pump(); // the progress line never settles
-    await t.pump(const Duration(seconds: 1));
+    await t.runAsync(() => ark.saveNote(Ark.newId(), title: 'From Ark', text: 'x', add: {'New'}, put: const Put(Place.verse(40, 5), block: [2, 3])));
+    await settle(t);
+    await t.tap(tab('Settings'));
+    await settle(t);
+    await press(t, find.text('JW Library'));
+    await press(t, find.text('Make a file to restore'));
     await t.tap(find.text('Nothing new since'));
+    for (var i = 0; i < 100 && find.text('Saved and checked').evaluate().isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await t.pump(const Duration(milliseconds: 50));
+    }
     await settle(t, until: () => find.text('Saved and checked').evaluate().isNotEmpty);
     final out = (await t.runAsync(() => Ark.look(native.saved!)))!;
     expect(out.holding.values.where((v) => v['title'] == 'From Ark'), hasLength(1));
@@ -231,72 +311,75 @@ void main() {
       await ark.take(await Ark.look(madeUp()), ours: true);
       await ark.take(await Ark.look(madeUp(device: 'Other', also: (db) => db.execute("update Note set Content = 'Other words' where NoteId = 1"))), ours: false);
     });
-    await t.pumpAndSettle();
-    await t.tap(find.text('Backups').last);
-    await t.pumpAndSettle();
-    await t.tap(find.text('1 question for you'));
-    await t.pumpAndSettle();
+    await settle(t);
+    await press(t, find.text('1 question for you'));
     await t.tap(find.text('Other words'));
     await settle(t, until: () => ark.questions.isEmpty);
     expect(find.text('All answered.'), findsOneWidget);
     expect(ark.study.notes.firstWhere((n) => n.id == 'N-1').text, 'Other words');
   });
 
-  testWidgets('Bible text: verses beside notes, and words are found', (t) async {
-    final native = TestNative();
-    await open(t, phone, bible: true, native: native);
-    await t.tap(find.text('Ro'));
-    await t.pumpAndSettle();
-    expect(find.textContaining('for verse 2,'), findsOneWidget);
-    await t.tap(find.text('2').last);
-    await t.pumpAndSettle();
-    await t.tap(find.text('Open in JW Library'));
-    await t.pumpAndSettle();
-    expect(native.opened, ['45 12 2']);
+  testWidgets('highlights sit on the words themselves', (t) async {
+    final ark = await open(t, surface, bible: true);
+    await t.tap(tab('Bible'));
+    await settle(t);
+    final marked = t.widgetList<MarkedText>(find.byType(MarkedText)).where((m) => m.marks.isNotEmpty).toList();
+    expect(marked, isNotEmpty);
+    expect(ark.counting.of, ark.study.marks.length);
+    expect(ark.counting.placed, greaterThan(ark.counting.of * .8));
   });
 
-  testWidgets('a page saves itself when Ark goes to the background', (t) async {
+  testWidgets('an article is read here, and a note goes on its paragraph', (t) async {
     final ark = await open(t, phone, samples: false);
-    await t.tap(find.text('Pages').last);
-    await t.pumpAndSettle();
-    await t.tap(find.text('New page'));
-    await t.pumpAndSettle();
-    await t.enterText(find.byType(TextField).last, 'See Romans 12:2');
+    await t.tap(tab('Library'));
+    await settle(t);
+    await scrollTo(t, find.text('Books and brochures'));
+    await press(t, find.text('Enjoy Life Forever!'));
+    await press(t, find.text('A Made-up Article'));
+    await settle(t, until: () => find.bySemanticsLabel('Paragraph 1, write a note').evaluate().isNotEmpty);
+    await t.tap(find.bySemanticsLabel('Paragraph 1, write a note'));
+    await settle(t);
+    await write(t, 'On the paragraph');
+    final n = ark.study.notes.single;
+    expect((n.at!.key, n.paragraph), ('lff|0|0|||101||0', 7));
+    expect(ark.study.titles[n.at!.key], 'A Made-up Article');
+    expect(ark.reading.first.title, 'A Made-up Article');
+  });
+
+  testWidgets('a page saves itself, formatted, when Ark goes to the background', (t) async {
+    final ark = await open(t, phone, samples: false);
+    await press(t, find.text('New page'));
+    final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
+    c.replaceText(0, 0, 'See Rom. 12:2', const TextSelection(baseOffset: 0, extentOffset: 3));
+    await t.pump();
+    await t.tap(find.byTooltip('Bold'));
     await t.pump();
     expect(find.text('Romans 12:2'), findsOneWidget);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await settle(t, until: () => ark.study.pages.isNotEmpty);
     expect(ark.study.mentions(45, 12).keys, [2]);
+    expect(ark.study.pages.single.text, 'See Rom. 12:2');
+    expect(ark.study.pages.single.rich.lines.first.pieces.first.style, {'bold': true});
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await t.pumpAndSettle();
   });
 
   testWidgets('nothing typed, nothing saved', (t) async {
     final ark = await open(t, phone, samples: false);
-    await t.tap(find.text('Pages').last);
-    await t.pumpAndSettle();
-    await t.tap(find.text('New page'));
-    await t.pumpAndSettle();
-    await t.tap(find.byType(BackButton));
+    await press(t, find.text('New page'));
+    await t.binding.handlePopRoute();
     await settle(t);
     expect(ark.study.pages, isEmpty);
     expect(find.byType(PageEditor), findsNothing);
   });
 
-  test('page signs: headings, to-dos and bold go on and off again', () {
-    final c = StyledText(text: 'one\ntwo')..selection = const TextSelection.collapsed(offset: 5);
-    c.line('# ');
-    expect(c.text, 'one\n# two');
-    c.line('[ ] ');
-    c.line('[ ] ');
-    expect(c.text, 'one\n[x] two');
-    c.line('[ ] ');
-    expect(c.text, 'one\ntwo');
-    c.selection = const TextSelection(baseOffset: 0, extentOffset: 3);
-    c.around('**');
-    expect(c.text, '**one**\ntwo');
-    c.around('**');
-    expect(c.text, 'one\ntwo');
+  testWidgets('a place is typed any way it is written', (t) async {
+    final ark = await open(t, phone, samples: false, bible: true);
+    for (final q in ['Gen 1:1', 'ge 1:1', 'Gen. 1:1-5', 'genesis 1:1, 2']) {
+      expect(placesFor(ark, q).first.$1, 'Genesis 1:1', reason: q);
+    }
+    expect(placesFor(ark, '1 cor 13').first.$1, '1 Corinthians 13');
+    expect(placesFor(ark, '').single.$1, 'On its own');
   });
 
   test('verses named in a text', () {

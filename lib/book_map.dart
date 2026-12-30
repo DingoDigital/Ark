@@ -3,9 +3,10 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import 'look.dart';
+import 'parts.dart' show holds;
 import 'study.dart';
 
-/// Every Bible book on one screen. The more it holds, the deeper its blue; the
+/// Every Bible book on one screen. The more it holds, the deeper its purple; the
 /// strip under it is made of the colours highlighted there.
 class BookMap extends StatelessWidget {
   const BookMap({super.key, required this.study, required this.onOpen, this.selected, this.below = const []});
@@ -26,17 +27,17 @@ class BookMap extends StatelessWidget {
       );
 
   Widget _part(BuildContext context, String title, Iterable<Book> part) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Semantics(header: true, child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).quiet))),
+        Semantics(header: true, child: Text(title, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: Look.of(context).quiet))),
         const SizedBox(height: 8),
         LayoutBuilder(builder: (context, box) => GridView(
           shrinkWrap: true,
           padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: max(6, box.maxWidth ~/ 80),
+            crossAxisCount: max(5, box.maxWidth ~/ 72),
             mainAxisExtent: MediaQuery.textScalerOf(context).scale(14) + 31,
-            mainAxisSpacing: 4,
-            crossAxisSpacing: 4,
+            mainAxisSpacing: 5,
+            crossAxisSpacing: 5,
           ),
           children: [for (final b in part) _Tile(study: study, book: b, selected: b.number == selected, onTap: () => onOpen(b.number))],
         )),
@@ -54,7 +55,7 @@ class _Tile extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context);
     final notes = study.notesIn(book.number), marks = study.marksIn(book.number), all = notes + marks;
-    final ground = selected ? look.chosen : all >= 12 ? look.much : all >= 6 ? look.some : look.soft;
+    final ground = selected ? look.fill : all >= 12 ? look.much : all >= 6 ? look.some : look.card;
     return Semantics(
       button: true,
       selected: selected,
@@ -66,7 +67,7 @@ class _Tile extends StatelessWidget {
         excludeFromSemantics: true,
         child: Material(
           color: ground,
-          borderRadius: BorderRadius.circular(4),
+          borderRadius: BorderRadius.circular(13),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
@@ -75,7 +76,7 @@ class _Tile extends StatelessWidget {
                 child: Center(
                   child: FittedBox(
                     fit: BoxFit.scaleDown,
-                    child: Text(book.short, style: TextStyle(fontSize: 14, fontWeight: all >= 6 || selected ? FontWeight.w600 : FontWeight.w400, color: selected ? Colors.white : look.ink)),
+                    child: Text(book.short, style: TextStyle(fontSize: 14, fontWeight: all >= 6 || selected ? FontWeight.w800 : FontWeight.w500, color: selected ? Colors.white : look.ink)),
                   ),
                 ),
               ),
@@ -86,7 +87,7 @@ class _Tile extends StatelessWidget {
                     : FractionallySizedBox(
                         widthFactor: (.2 + marks * .035).clamp(0, 1),
                         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                          for (final c in study.coloursIn(book.number).entries) Expanded(flex: c.value, child: ColoredBox(color: look.mark(c.key))),
+                          for (final c in study.coloursIn(book.number).entries) Expanded(flex: c.value, child: ColoredBox(color: look.dot(c.key))),
                         ]),
                       ),
               ),
@@ -96,13 +97,4 @@ class _Tile extends StatelessWidget {
       ),
     );
   }
-}
-
-/// "3 notes, 1 highlight".
-String holds(int notes, int marks) {
-  if (notes + marks == 0) return 'nothing yet';
-  return [
-    if (notes > 0) '$notes ${notes == 1 ? 'note' : 'notes'}',
-    if (marks > 0) '$marks ${marks == 1 ? 'highlight' : 'highlights'}',
-  ].join(', ');
 }

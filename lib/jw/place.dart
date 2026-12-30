@@ -34,6 +34,9 @@ const _titles = {
   'mwb': 'Life and Ministry Workbook', 'lff': 'Enjoy Life Forever!', 'lfb': 'Lessons You Can Learn From the Bible',
   'nwtsty': 'Bible (Study Edition)', 'nwt': 'Bible', 'sjj': 'Sing Out Joyfully', 'it': 'Insight on the Scriptures',
   'jy': 'Jesus: The Way, the Truth, the Life', 'od': 'Organized to Do Jehovah’s Will', 'es': 'Examining the Scriptures Daily',
+  'bhs': 'What Can the Bible Teach Us?', 'jr': 'God’s Word for Us Through Jeremiah', 'rr': 'Pure Worship of Jehovah', 'cl': 'Draw Close to Jehovah', 'ia': 'Imitate Their Faith', 'lv': 'Keep Yourselves in God’s Love',
+  'lvs': 'How to Remain in God’s Love', 'th': 'Apply Yourself to Reading and Teaching', 'be': 'Theocratic Ministry School Education', 'lr': 'Learn From the Great Teacher', 'bt': 'Bearing Thorough Witness',
+  'wcg': 'Walk Courageously With God', 'fg': 'Good News From God!', 'hf': 'Your Family Can Be Happy', 'll': 'Listen to God and Live Forever',
 };
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

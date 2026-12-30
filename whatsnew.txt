@@ -1,1 +1,1 @@
-The first working Ark. Bring in JW Library backups, see and change your notes, write pages of your own, read the Bible text beside your notes, and make a file JW Library can restore. Everything is encrypted, and your devices can stay in step.
+A new look and a home screen. Highlights sit on the words, publications open right in Ark, and notes can be formatted while JW Library still gets plain text. Tap a verse number to write a note there. Scriptures in your notes open in a small floating window.

@@ -23,12 +23,20 @@ What was found on 2026-12-29, and what was built.
 - The Study Edition is only offered as `.jwpub`: its study notes open in JW
   Library by link.
 
-## Highlights on the words: not yet
-A highlight is "words 3 to 9". Whether Ark counts words like JW Library is
-unproven, so a verse shows its colours under it, not on the words. To settle
-it: a real backup, and a look at the same verse in both.
+## Highlights on the words (`lib/reader/words.dart`)
+A highlight is "words 3 to 9". How JW Library counts words isn't written down,
+so `Count` knows 16 ways (dashes, apostrophes, footnote signs, the verse's
+number) and `Count.best` takes the one under which the most highlights fit.
+A highlight that doesn't fit is a bar under the verse, never a guess. Settings,
+Reading says how many fit. Not yet compared with JW Library side by side; until
+then Ark makes no highlights of its own.
 
-## Publications: next
-A Watchtower EPUB has `data-pid` paragraphs and document numbers that look
-like the backup's `DocumentId` and `BlockIdentifier`. To confirm with a real
-backup. Until then a publication lists its notes and opens in JW Library.
+## Publications (built: `lib/reader/shelf.dart`)
+- Opening one reads only the parts of its EPUB that are needed, by byte range:
+  the list of contents first, then each article when it's opened. What was
+  read is kept (300 MB, a setting; read longest ago goes first).
+- `article.dart` turns a page into blocks. `data-pid` is the backup's
+  `BlockIdentifier`; the file's name holds the `DocumentId`.
+- `week()` finds the workbook and Watchtower article of a date.
+- Not every publication is offered as EPUB: those open in JW Library.
+- `ARK_BIBLE=1 flutter test test/reader` tries it on the real jw.org.

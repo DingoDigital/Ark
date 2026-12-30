@@ -238,6 +238,12 @@ class Backup {
         if (was['title'] != (r['title'] ?? '') || was['text'] != (r['text'] ?? '')) {
           db.execute('update Note set Title = ?, Content = ?, LastModified = ? where NoteId = ?', [r['title'] ?? '', r['text'] ?? '', modified, id]);
         }
+        // Only a note that was given another place in Ark goes there. Its
+        // highlight stays where it was.
+        if (r['moved'] == true && (was['place'] != r['place'] || canonical(was['block']) != canonical(r['block']))) {
+          final block = r['block'] as List?, at = r['place'] as String?;
+          db.execute('update Note set LocationId = ?, UserMarkId = null, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), block?[0] ?? 0, block?[1], modified, id]);
+        }
       }
     }
 
@@ -298,6 +304,7 @@ class Backup {
       }
       if (r.gone != (now == null)) doubt('a missing ${r.kind}');
       if (now == null) continue;
+      if (r['moved'] == true && now['mark'] != null && now['mark'] != r['mark']) doubt('a note on a highlight it left');
       for (final f in r.names.where(checked.contains)) {
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
         if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
@@ -312,6 +319,7 @@ class Backup {
       }
       if (e.key.startsWith('mark/') || e.key.startsWith('note/')) {
         for (final f in const ['place', 'block', 'words', 'created']) {
+          if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && r?['moved'] == true) continue; // proven above, on purpose
           if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
         }
       } else if (e.key.startsWith('bookmark/') && canonical(e.value) != canonical(now)) {

@@ -25,3 +25,14 @@
 7. [~] 2026-12-29. A working first build for Android and Windows, with as much
    as can be done well. (0.3.0, built from the working branch: import, export,
    notes, tags, colours, pages, questions, bin, sync, lock, Bible text.)
+8. [~] 2026-12-29. After trying 0.3.0: highlights on the words; publications
+   streamed and kept; JW Library's purple but subtler, rounder; a design board
+   with options; home screen; settings page; editor width, tags at the top;
+   fewer popups; notes from a verse's number; colour and place in each note;
+   richer pages. (0.4.0.)
+9. [~] 2026-12-29. Formatting in JW Library notes too, plain underneath, and
+   safe when the note is changed in JW Library. (0.4.0.)
+10. [~] 2026-12-29. Design 1 (Lilac); bigger side bar buttons, more original
+   accents; ten app icons to pick from; the note's colour behind its editor;
+   every way of writing a scripture; links or bubbles; read or write; the
+   floating verse box. (0.4.0; the icon waits for his pick.)

@@ -11,8 +11,13 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'jw/backup.dart';
+import 'jw/place.dart';
+import 'look.dart' show serif;
 import 'native.dart';
 import 'reader/bible.dart';
+import 'reader/shelf.dart';
+import 'reader/words.dart';
+import 'scripture.dart';
 import 'study.dart';
 import 'vault/change.dart';
 import 'vault/intake.dart';
@@ -54,9 +59,25 @@ class Source {
   final bool ours;
 }
 
+/// Where a note goes: a verse or paragraph as [block], or the whole of [place].
+class Put {
+  const Put(this.place, {this.block, this.title = ''});
+  final Place? place;
+  final List<int>? block;
+
+  /// The document's name, for one Ark hasn't met.
+  final String title;
+}
+
+class Read {
+  const Read(this.at, this.title);
+  final Place at;
+  final String title;
+}
+
 /// Everything the screens need, on top of the vault.
 class Ark extends ChangeNotifier {
-  Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host});
+  Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host, this._shelf});
 
   final KeyPlace keys;
   final Native native;
@@ -69,6 +90,9 @@ class Ark extends ChangeNotifier {
   Secret? _secret;
   Bible? bible;
   double? fetching;
+
+  Shelf? _shelf;
+  Shelf get shelf => _shelf ??= Shelf('$folder/publications')..room = room;
 
   Vault get vault => _vault!;
   Records get records => vault.records;
@@ -177,36 +201,50 @@ class Ark extends ChangeNotifier {
     return '${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}';
   }
 
-  /// Saves a note's words and tags; only what's different is written.
-  Future<void> saveNote(Note? was, {required String id, required String title, required String text, required Set<String> tags, int? colour, String? place, int? verse}) async {
-    final now = Backup.stamp(DateTime.now()), r = records['note/$id'];
-    final fields = {
-      if (r == null || (was?.title ?? '') != title) 'title': title,
-      if (r == null || (was?.text ?? '') != text) 'text': text,
-      if (r == null) ...{'created': now, 'place': ?place, if (verse != null) 'block': [2, verse]},
+  /// Saves what's different in a note. [knowing]: what the writer had seen,
+  /// so a change from elsewhere meanwhile is a question, not lost.
+  Future<void> saveNote(String id, {String? title, String? text, String? rich, String? before, int? colour, String? mark, Put? put, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) async {
+    final now = Backup.stamp(DateTime.now()), fresh = records['note/$id'] == null;
+    final fields = <String, Object?>{
+      if (fresh) ...{'title': '', 'text': '', 'created': now},
+      'title': ?title, 'text': ?text, 'rich': ?rich, 'before': ?before, //
+      if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': null}},
+      if (colour != null && mark == null) 'tint': colour,
     };
-    final had = {...?was?.tags};
-    await save([
+    final at = put?.place;
+    await _write([
+      if (at != null && put!.title.isNotEmpty && !at.isBible && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
       if (fields.isNotEmpty) (kind: 'note', id: id, fields: {...fields, 'modified': now}),
-      for (final t in tags.difference(had)) ...[
-        if (records['tag/$t']?.gone ?? true) (kind: 'tag', id: t, fields: {'on': true, 'gone': false}),
-        (kind: 'tagged', id: '$id|$t', fields: {'on': true, 'gone': false}),
-      ],
-      for (final t in had.difference(tags)) (kind: 'tagged', id: '$id|$t', fields: {'gone': true}),
-      if (was?.mark != null && colour != null && colour != was!.colour) (kind: 'mark', id: was.mark!, fields: {'colour': colour}),
-    ]);
+      ..._tagging(id, add, drop),
+      if (colour != null && mark != null) (kind: 'mark', id: mark, fields: {'colour': colour}),
+    ], knowing);
   }
 
-  Future<void> savePage(Leaf? was, {required String id, required String title, required String text, required String section}) async {
-    final fields = {
-      if (was?.title != title) 'title': title,
-      if (was?.text != text) 'text': text,
-      if (was?.section != section) 'section': section,
-    };
-    if (fields.isNotEmpty) await save([(kind: 'page', id: id, fields: {...fields, 'modified': Backup.stamp(DateTime.now())})]);
+  List<Edit> _tagging(String id, Set<String> add, Set<String> drop) => [
+        for (final t in add) ...[
+          if (records['tag/$t']?.gone ?? true) (kind: 'tag', id: t, fields: {'on': true, 'gone': false}),
+          (kind: 'tagged', id: '$id|$t', fields: {'on': true, 'gone': false}),
+        ],
+        for (final t in drop) (kind: 'tagged', id: '$id|$t', fields: {'gone': true}),
+      ];
+
+  Future<void> _write(List<Edit> edits, Map<String, int>? knowing) async {
+    if (edits.isEmpty) return;
+    await vault.write(edits, knowing: knowing);
+    _changed();
+    _syncSoon();
+  }
+
+  Future<void> savePage(String id, {String? title, String? text, String? rich, String? section, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) {
+    final fields = {'title': ?title, 'text': ?text, 'rich': ?rich, 'section': ?section};
+    return _write([
+      if (fields.isNotEmpty) (kind: 'page', id: id, fields: {...fields, 'modified': Backup.stamp(DateTime.now())}),
+      ..._tagging(id, add, drop),
+    ], knowing);
   }
 
   Future<void> delete(String kind, String id) => save([(kind: kind, id: id, fields: {'gone': true})]);
+  Future<void> restore(String kind, String id) => save([(kind: kind, id: id, fields: {'gone': false})]);
   Future<void> bringBack(Record r) => save([(kind: r.kind, id: r.id, fields: {'gone': false})]);
 
   /// Deleted notes and pages, last deleted first.
@@ -362,6 +400,53 @@ class Ark extends ChangeNotifier {
   String? get primary => records['setting/primary']?['device'] as String?;
   Future<void> becomePrimary() => save([(kind: 'setting', id: 'primary', fields: {'device': vault.device})]);
 
+  /// Choices for this device alone.
+  T choice<T>(String name, T usual) => _vault != null && vault.local('choice $name') is T ? vault.local('choice $name') as T : usual;
+  Future<void> choose(String name, Object value) => _keep({'choice $name': value});
+
+  double get letters => choice('letters', 19.0);
+  double get spacing => choice('spacing', 1.5);
+  String get face => choice('face', serif);
+  bool get notesBeside => choice('beside', true);
+
+  /// How wide the editor may get.
+  double get sheet => const {'Full': double.infinity, 'Medium': 900.0, 'Narrow': 680.0}[choice('sheet', 'Full')] ?? double.infinity;
+  /// Cited scriptures as bubbles under the line, instead of links in it.
+  bool get bubbles => choice('bubbles', false);
+  List<Cite> cites(String text) => citesIn(text, last: bible == null ? null : (b, c) => bible!.chapter(b, c).keys.last);
+  bool get toolsBelow => choice('tools below', false);
+  int get room => choice('room', 300);
+  Future<void> setRoom(int mb) async {
+    await choose('room', mb);
+    shelf.room = mb;
+    await shelf.tidy();
+  }
+
+  /// What was read last: chapters and articles, newest first.
+  List<Read> get reading => [
+        for (final r in (vault.local('reading') as List?) ?? const [])
+          if (r case [final String key, final String title]) Read(Place.parse(key), title),
+      ];
+  void reads(Place at, String title) {
+    if (reading.firstOrNull?.at.key == at.key) return;
+    final all = [[at.key, title], for (final r in reading) if (r.at.key != at.key) [r.at.key, r.title]];
+    unawaited(_keep({'reading': all.take(12).toList()}));
+  }
+
+  /// How JW Library counts words, going by the highlights here themselves.
+  ({Count count, int placed, int of}) get counting {
+    final b = bible;
+    if (b == null) return (count: Count.usual, placed: 0, of: 0);
+    if (_counted case final c? when c.of == study.marks.length && identical(_countedOn, b)) return c;
+    _countedOn = b;
+    return _counted = Count.best([
+      for (final m in study.marks) (text: b.chapter(m.book, m.chapter)[m.verse] ?? '', start: m.start, end: m.end),
+    ]);
+  }
+
+  ({Count count, int placed, int of})? _counted;
+  Bible? _countedOn;
+
   ThemeMode get theme => _vault == null ? ThemeMode.system : ThemeMode.values.asNameMap()[vault.local('theme')] ?? ThemeMode.system;
   Future<void> setTheme(ThemeMode m) => _keep({'theme': m.name});
 
@@ -397,6 +482,12 @@ class Ark extends ChangeNotifier {
       fetching = null;
       notifyListeners();
     }
+  }
+
+  Future<void> dropBible() async {
+    await Bible.drop(folder!);
+    bible = null;
+    notifyListeners();
   }
 
   Future<void> close() async {

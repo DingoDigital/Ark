@@ -11,6 +11,7 @@ import 'package:ark/vault/vault.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'made_up_pubs.dart';
 import 'sample.dart';
 
 class TestKeys extends KeyPlace {
@@ -92,7 +93,7 @@ Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = 
   await t.runAsync(() async {
     final dir = Directory.systemTemp.createTempSync('ark');
     if (bible) madeUpBible(dir.path);
-    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative());
+    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative(), shelf: madeUpShelf(dir.path));
     addTearDown(() async {
       // A save still waiting for the test's own clock never ends; don't wait.
       await ark.close().timeout(const Duration(seconds: 1), onTimeout: () {});

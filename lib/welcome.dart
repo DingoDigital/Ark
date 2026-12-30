@@ -57,7 +57,7 @@ class _WelcomeState extends State<Welcome> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 440),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                Text('Ark', style: TextStyle(fontFamily: serif, fontSize: 46, fontWeight: FontWeight.w700, color: look.accent)),
+                Text('Ark', style: TextStyle(fontSize: 48, fontWeight: FontWeight.w800, color: look.accent)),
                 const SizedBox(height: 10),
                 Text(
                   failed
@@ -65,7 +65,7 @@ class _WelcomeState extends State<Welcome> {
                       : needs
                           ? 'Your notes are here, but this device no longer has the key. Type your recovery key to open them.'
                           : _typing
-                              ? 'On your other device, open Ark, then Backups and Add a device. Type the key it shows.'
+                              ? 'On your other device, open Ark, then Settings, Devices and Add a device. Type the key it shows.'
                               : 'A private home for your study notes. Everything is encrypted on this device.',
                   style: words,
                 ),
@@ -86,7 +86,7 @@ class _WelcomeState extends State<Welcome> {
                     maxLines: 3,
                     textCapitalization: TextCapitalization.characters,
                     style: const TextStyle(fontSize: 18, letterSpacing: 1),
-                    decoration: InputDecoration(border: const OutlineInputBorder(), labelText: 'Key', errorText: _wrong, errorMaxLines: 4),
+                    decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)), labelText: 'Key', errorText: _wrong, errorMaxLines: 4),
                   ),
                   const SizedBox(height: 16),
                   FilledButton(onPressed: _busy ? null : () => _do(() => ark.useKey(_key.text)), child: Text(needs ? 'Open' : 'Join')),
@@ -136,7 +136,7 @@ class KeyPage extends StatelessWidget {
             const SizedBox(height: 22),
             Container(
               padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-              decoration: BoxDecoration(color: look.soft, borderRadius: BorderRadius.circular(6)),
+              decoration: BoxDecoration(color: look.soft, borderRadius: look.cardShape),
               child: Column(children: [
                 for (var i = 0; i < 9; i += 3)
                   FittedBox(child: Text(key.sublist(i, i + 3).join(' - '), style: TextStyle(fontSize: 24, height: 1.6, letterSpacing: 2, fontWeight: FontWeight.w600, color: look.ink))),
@@ -146,7 +146,7 @@ class KeyPage extends StatelessWidget {
             Text('Whoever has this key can read your notes. Don\'t send it in a message.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet)),
             const SizedBox(height: 16),
             OutlinedButton.icon(
-              icon: const Icon(Icons.copy),
+              icon: const Icon(Icons.copy_rounded),
               label: const Text('Copy'),
               onPressed: () async {
                 await Clipboard.setData(ClipboardData(text: ark.recoveryKey));
@@ -199,7 +199,7 @@ class _LockedState extends State<Locked> {
       color: look.page,
       child: Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(Icons.lock_outline, size: 44, color: look.accent),
+          Icon(Icons.lock_rounded, size: 44, color: look.accent),
           const SizedBox(height: 18),
           FilledButton(onPressed: _ask, child: const Text('Unlock Ark')),
         ]),

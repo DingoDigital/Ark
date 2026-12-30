@@ -1,0 +1,104 @@
+import 'dart:math';
+
+/// How JW Library counts the words of a verse or paragraph. A highlight in a
+/// backup is "words 3 to 9", and nothing says how they are counted, so Ark
+/// tries each likely way on the highlights it holds and keeps the one that
+/// fits (docs/READER.md).
+class Count {
+  const Count({this.apostrophe = true, this.hyphen = true, this.signs = true, this.number = false});
+
+  /// Whether "don't" and "well-known" are one word, whether each comma and
+  /// quote counts, and whether the verse or paragraph number does.
+  final bool apostrophe, hyphen, signs, number;
+
+  static const usual = Count();
+  static final all = [
+    usual,
+    for (final a in [true, false])
+      for (final h in [true, false])
+        for (final s in [true, false])
+          for (final n in [false, true])
+            if (!(a && h && s && !n)) Count(apostrophe: a, hyphen: h, signs: s, number: n),
+  ];
+
+  static final _letter = RegExp(r'[\p{L}\p{N}\p{M}]', unicode: true);
+  static final _space = RegExp(r'[\s\u200b\u200c\u200d\u2060\ufeff\u00ad]');
+
+  /// Where each word starts and ends in [text]. [skip]: letters that are
+  /// shown but aren't part of the text, such as a footnote's star.
+  List<(int, int)> words(String text, {bool Function(int at)? skip}) {
+    final out = <(int, int)>[if (number) (0, 0)];
+    bool letter(int i) => i < text.length && !(skip?.call(i) ?? false) && _letter.hasMatch(text[i]);
+    for (var i = 0; i < text.length;) {
+      if ((skip?.call(i) ?? false) || _space.hasMatch(text[i])) {
+        i++;
+      } else if (letter(i)) {
+        final from = i++;
+        while (letter(i) || (i < text.length && letter(i + 1) && (apostrophe && '\u2019\''.contains(text[i]) || hyphen && '-\u2011'.contains(text[i])))) {
+          i++;
+        }
+        out.add((from, i));
+      } else {
+        if (signs) out.add((i, i + 1));
+        i++;
+      }
+    }
+    return out;
+  }
+
+  /// The letters that words [start] to [end] cover, or null if there aren't
+  /// that many: then Ark must not guess.
+  (int, int)? span(String text, int start, int end, {bool Function(int at)? skip}) {
+    final w = words(text, skip: skip);
+    if (end < 0) end = w.length - 1;
+    if (start < 0 || end < start || end >= w.length) return null;
+    final s = w[start], e = w[end];
+    return s.$1 >= e.$2 ? null : (s.$1, e.$2);
+  }
+
+  static const _closing = '.,;:!?)]\u201d\u2019', _opening = '([\u201c\u2018';
+
+  /// How natural this highlight looks under this way of counting. People mark
+  /// whole phrases: from the start, or after a pause, to a pause or the end.
+  double fit(String text, int start, int end) {
+    final w = words(text);
+    if (end < 0) return 0; // to the end says nothing
+    if (start < 0 || end < start || end >= w.length) return -6;
+    if (w[start].$1 >= w[end].$2) return -1;
+    var p = 0.0;
+    final first = text[w[start].$1], last = text[w[end].$2 - 1];
+    if (_closing.contains(first)) p -= 2;
+    if (_opening.contains(last)) p -= 2;
+    final before = text.substring(0, w[start].$1).trimRight(), after = text.substring(w[end].$2).trimLeft();
+    if (before.isEmpty || _closing.contains(before[before.length - 1]) || _opening.contains(first)) p += 1;
+    if (after.isEmpty) {
+      p += 2;
+    } else if (_closing.contains(last) || _closing.contains(after[0])) {
+      p += 1;
+    }
+    return p;
+  }
+
+  /// The way of counting that fits [marks] best, and how many of them it can
+  /// place. Stays with the usual one unless another is clearly better.
+  static ({Count count, int placed, int of}) best(List<({String text, int start, int end})> marks) {
+    final step = max(1, marks.length ~/ 600), some = [for (var i = 0; i < marks.length; i += step) marks[i]];
+    double score(Count c) => some.fold(0, (n, m) => n + c.fit(m.text, m.start, m.end));
+    var chosen = usual;
+    if (some.length >= 12) {
+      var top = score(usual) + some.length * .12;
+      for (final c in all.skip(1)) {
+        final s = score(c);
+        if (s > top) (chosen, top) = (c, s);
+      }
+    }
+    return (count: chosen, placed: marks.where((m) => chosen.span(m.text, m.start, m.end) != null).length, of: marks.length);
+  }
+
+  @override
+  bool operator ==(Object other) => other is Count && other.apostrophe == apostrophe && other.hyphen == hyphen && other.signs == signs && other.number == number;
+  @override
+  int get hashCode => Object.hash(apostrophe, hyphen, signs, number);
+  @override
+  String toString() => 'Count(apostrophe: $apostrophe, hyphen: $hyphen, signs: $signs, number: $number)';
+}

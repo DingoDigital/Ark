@@ -1,18 +1,21 @@
-# Where Ark stands (2026-12-29)
+# Where Ark stands (2026-12-30)
 
-**0.3.0 is the first working app**, on the working branch, waiting for Luca to
-try it and say "push". Not tried yet: a real backup, a restore in the real JW
-Library, a real phone or Surface.
+**0.4.0**, on the working branch: the whole look and every screen redone after
+Luca tried 0.3.0 ("works, but is very basic"). Waiting for him to try it and
+say "push".
 
 To try first, in this order:
-1. Bring in a backup (keep a copy of it somewhere else).
+1. Highlights: do they sit on the same words as in JW Library? (Settings,
+   Reading says how many fit.)
 2. Make a file to restore, and restore it on the device that matters least.
 3. Make a new backup there and bring it in: Ark should say nothing was lost.
 
-Next: a fresh backup from after the 2027-01-01 overhaul (Ark refuses unknown
-formats until it's checked); highlights on the words; publications' text; QR
-code for adding a device; pictures and audio in pages; reading JW Library's
-folder on Windows.
+Open for Luca: the app icon (ten were drawn; the old hull stays until he picks).
+
+Next: that icon; a fresh backup from after the 2027-01-01 overhaul (Ark refuses
+unknown formats until it's checked); making highlights in Ark; QR code for
+adding a device; pictures and audio in pages; reading JW Library's folder on
+Windows.
 
 # The handover
 

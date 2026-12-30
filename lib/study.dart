@@ -3,6 +3,8 @@
 library;
 
 import 'jw/place.dart';
+import 'rich.dart';
+import 'scripture.dart';
 import 'vault/change.dart';
 
 class Book {
@@ -12,15 +14,21 @@ class Book {
   final int chapters;
 }
 
-/// A highlight: words [start] to [end] of a verse, as JW Library counts them.
+/// A highlight: words [start] to [end] of a verse, as JW Library counts them;
+/// an [end] of -1 is the end of the verse. In a publication, [verse] is the
+/// paragraph and there's no book.
 class Mark {
   const Mark(this.colour, this.book, this.chapter, this.verse, this.start, this.end);
   final int colour, book, chapter, verse, start, end;
 }
 
 class Note {
-  const Note({this.id = '', this.at, this.mark, this.paragraph, required this.title, required this.text, required this.changed, required this.device, this.colour = 0, this.book, this.chapter, this.verse, this.tags = const []});
+  const Note({this.id = '', this.at, this.mark, this.paragraph, required this.title, required this.text, required this.changed, required this.device, this.colour = 0, this.book, this.chapter, this.verse, this.tags = const [], this.kept, this.before});
   final String id, title, text, device;
+
+  /// The formatted words (rich.dart), and those from before JW Library changed them.
+  final String? kept, before;
+  ({Rich rich, bool changed}) get rich => Rich.on(text, kept);
 
   /// Where JW Library has it, and the highlight it hangs on.
   final Place? at;
@@ -28,7 +36,8 @@ class Note {
   final int? paragraph;
   final DateTime changed;
 
-  /// 1 to 6 as in JW Library; 0 is plain.
+  /// 1 to 6 as in JW Library; 0 is plain. Of its highlight, or without one a
+  /// colour only Ark knows.
   final int colour;
   final int? book, chapter, verse;
   final List<String> tags;
@@ -43,10 +52,16 @@ class Note {
 
 /// A page of Ark's own: not tied to a note, and never sent to JW Library.
 class Leaf {
-  Leaf({required this.id, required this.title, required this.text, required this.section, required this.changed});
+  Leaf({required this.id, required this.title, required this.text, required this.section, required this.changed, this.kept, this.tags = const []});
   final String id, title, text, section;
+  final String? kept;
+  final List<String> tags;
+
+  /// Ark's first pages had signs in them, such as "# ".
+  Rich get rich => Rich.on(text, kept, signs: true).rich;
+  late final plain = kept == null ? rich.text : text;
   final DateTime changed;
-  late final verses = versesIn('$title\n$text');
+  late final verses = versesIn('$title\n$plain');
 }
 
 class Bookmark {
@@ -56,17 +71,11 @@ class Bookmark {
   final int? verse;
 }
 
-final _verse = RegExp('(?<![A-Za-z0-9])(${{for (final b in books) ...[b.name, 'Psalm', b.short]}.map(RegExp.escape).join('|')})\\.? (\\d{1,3}):(\\d{1,3})');
-
-/// The verses a text mentions, such as "Romans 12:2" or "Ro 12:2", in order.
-List<({int book, int chapter, int verse})> versesIn(String text) => [
-      for (final m in _verse.allMatches(text))
-        if (books.firstWhere((b) => b.name == m[1] || b.short == m[1] || (m[1] == 'Psalm' && b.short == 'Ps')) case final b when int.parse(m[2]!) >= 1 && int.parse(m[2]!) <= b.chapters)
-          (book: b.number, chapter: int.parse(m[2]!), verse: int.parse(m[3]!)),
-    ];
+/// The verses a text cites, each range by its first.
+List<({int book, int chapter, int verse})> versesIn(String text) => [for (final c in citesIn(text)) for (final v in c.verses) (book: c.book, chapter: c.chapter, verse: v.$1)];
 
 class Study {
-  Study({required List<Note> notes, required this.marks, this.pages = const [], this.bookmarks = const [], this.titles = const {}, this.elsewhere = const {}}) : notes = [...notes]..sort((a, b) => b.changed.compareTo(a.changed));
+  Study({required List<Note> notes, required this.marks, this.pages = const [], this.bookmarks = const [], this.titles = const {}, this.elsewhere = const {}, this.inDocuments = const {}}) : notes = [...notes]..sort((a, b) => b.changed.compareTo(a.changed));
 
   /// Newest first.
   final List<Note> notes;
@@ -80,21 +89,27 @@ class Study {
   /// Highlights outside the Bible, counted by [Place.key].
   final Map<String, int> elsewhere;
 
+  /// The same highlights, by document.
+  final Map<int, List<Mark>> inDocuments;
+
   factory Study.from(Records records) {
     final names = <String, String>{
       for (final r in records.of('setting'))
         if (r.id.startsWith('from:')) r.id.substring(5): '${r['name']}',
     };
-    final marks = <Mark>[], elsewhere = <String, int>{};
+    final marks = <Mark>[], elsewhere = <String, int>{}, inDocuments = <int, List<Mark>>{};
     for (final r in records.of('mark')) {
       final at = _place(r['place']);
       if (at == null) continue;
       if (!at.isBible || at.chapter == null) {
         elsewhere[at.key] = (elsewhere[at.key] ?? 0) + 1;
+        for (final w in (r['words'] as List?) ?? const []) {
+          if (w case [1, final int pid, final int? start, final int? end] when at.document != null) (inDocuments[at.document!] ??= []).add(Mark(r['colour'] as int? ?? 0, 0, 0, pid, start ?? 0, end ?? -1));
+        }
         continue;
       }
       for (final w in (r['words'] as List?) ?? const []) {
-        if (w case [2, final int verse, final int? start, final int? end]) marks.add(Mark(r['colour'] as int? ?? 0, at.book!, at.chapter!, verse, start ?? 0, end ?? 31));
+        if (w case [2, final int verse, final int? start, final int? end]) marks.add(Mark(r['colour'] as int? ?? 0, at.book!, at.chapter!, verse, start ?? 0, end ?? -1));
       }
     }
     final tags = <String, List<String>>{};
@@ -105,6 +120,7 @@ class Study {
     return Study(
       marks: marks,
       elsewhere: elsewhere,
+      inDocuments: inDocuments,
       titles: {for (final r in records.of('place')) r.id: '${r['title']}'},
       notes: [
         for (final r in records.of('note'))
@@ -114,14 +130,15 @@ class Study {
               id: r.id, at: at, mark: mark == null || mark.gone ? null : mark.id, title: '${r['title'] ?? ''}', text: '${r['text'] ?? ''}', //
               changed: DateTime.tryParse('${r['modified'] ?? r['created'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(r.writers.values.first),
               device: names[r.writers.keys.first] ?? 'another device',
-              colour: mark == null || mark.gone ? 0 : mark['colour'] as int? ?? 0,
+              colour: (mark == null || mark.gone ? r['tint'] : mark['colour']) as int? ?? 0,
+              kept: r['rich'] as String?, before: r['before'] as String?,
               book: at != null && at.isBible ? at.book : null, chapter: at != null && at.isBible ? at.chapter : null,
               verse: block != null && block[0] == 2 ? block[1] as int? : null, paragraph: block != null && block[0] == 1 ? block[1] as int? : null,
               tags: (tags[r.id] ?? [])..sort(),
             );
           }(),
       ],
-      pages: [for (final r in records.of('page')) Leaf(id: r.id, title: '${r['title'] ?? ''}', text: '${r['text'] ?? ''}', section: '${r['section'] ?? ''}', changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027))]
+      pages: [for (final r in records.of('page')) Leaf(id: r.id, title: '${r['title'] ?? ''}', text: '${r['text'] ?? ''}', section: '${r['section'] ?? ''}', kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027))]
         ..sort((a, b) => b.changed.compareTo(a.changed)),
       bookmarks: [
         for (final r in records.of('bookmark'))
@@ -151,6 +168,7 @@ class Study {
     }
     return [for (final k in {...n.keys, ...m.keys}) (key: k, notes: n[k] ?? 0, marks: m[k] ?? 0)]..sort((a, b) => publicationName(a.key).compareTo(publicationName(b.key)));
   }();
+  List<Note> onDocument(int id) => notes.where((n) => n.at?.document == id).toList();
   late final List<Note> loose = notes.where((n) => n.at == null && n.book == null).toList();
 
   /// Pages that mention a verse of this chapter, by verse.
@@ -166,7 +184,15 @@ class Study {
 
   late final Map<int, int> _notesIn = _count(notes.map((n) => n.book));
   late final Map<int, int> _marksIn = _count(marks.map((m) => m.book));
-  late final List<String> tags = ({for (final n in notes) ...n.tags}.toList())..sort();
+
+  /// The tags in use, most used first.
+  late final List<String> tags = () {
+    final n = <String, int>{};
+    for (final t in [for (final x in notes) ...x.tags, for (final x in pages) ...x.tags]) {
+      n[t] = (n[t] ?? 0) + 1;
+    }
+    return n.keys.toList()..sort((a, b) => n[a] != n[b] ? n[b]!.compareTo(n[a]!) : a.toLowerCase().compareTo(b.toLowerCase()));
+  }();
   late final List<int> colours = ({for (final n in notes) if (n.colour > 0) n.colour}.toList())..sort();
 
   static Map<int, int> _count(Iterable<int?> all) {
