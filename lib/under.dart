@@ -94,7 +94,17 @@ class _UnderlinedState extends State<Underlined> {
     final me = mounted ? _box.currentContext?.findRenderObject() : null;
     if (me is! RenderBox || !me.attached) return;
     final here = me.globalToLocal(at);
-    for (final l in _linesOf(sheet, me)) {
+    final lines = _linesOf(sheet, me);
+    if (widget.ark.bibleSigns && Go.maybeOf(context) != null) {
+      for (final l in lines) {
+        for (final f in _find(l.line.toPlainText())) {
+          if (f.kind != Under.scripture || l.rects(f).lastOrNull == null || (_signAt(l.rects(f).last) - here).distance > 12) continue;
+          _close();
+          return Go.of(context).open(f.what);
+        }
+      }
+    }
+    for (final l in lines) {
       if (!(l.at & l.box.size).inflate(2).contains(here)) continue;
       final text = l.line.toPlainText();
       for (final f in _find(text)) {
@@ -177,12 +187,15 @@ class _UnderlinedState extends State<Underlined> {
             child: widget.child,
             builder: (context, child) {
               _turn++;
-              return CustomPaint(key: _box, foregroundPainter: _Lines(this, Look.of(context), _turn), child: child);
+              return CustomPaint(key: _box, foregroundPainter: _Lines(this, Look.of(context), _turn, widget.ark.bibleSigns && Go.maybeOf(context) != null), child: child);
             },
           ),
         ),
       );
 }
+
+/// Where the small Bible stands: at the top right of a scripture.
+Offset _signAt(Rect r) => Offset(r.right + 3, r.top + r.height * .12);
 
 class _Under extends SingleChildLayoutDelegate {
   const _Under(this.at);
@@ -243,14 +256,15 @@ RenderParagraph? _first(RenderObject o) {
 }
 
 class _Lines extends CustomPainter {
-  _Lines(this.of, this.look, this.turn);
+  _Lines(this.of, this.look, this.turn, this.signs);
   final _UnderlinedState of;
   final Look look;
   final int turn;
+  final bool signs;
 
   // Where the lines go, until the words or their room change: the cursor
   // blinks twice a second, and nothing else is different then.
-  static final _drawn = Expando<(String, Size, int, bool, List<(Under, Rect)>)>();
+  static final _drawn = Expando<(String, Size, int, bool, List<(Under, Rect, bool)>)>();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -266,13 +280,22 @@ class _Lines extends CustomPainter {
       final open = found.where((f) => f.kind != Under.scripture && f.to == cursor).firstOrNull;
       var had = _drawn[l.box];
       if (had == null || had.$1 != text || had.$2 != l.box.size || had.$3 != turn || had.$4 != (open != null) || open != null) {
-        had = (text, l.box.size, turn, open != null, [for (final f in found) if (f != open) for (final r in l.rects(f)) (f.kind, r.shift(-l.at))]);
+        had = (text, l.box.size, turn, open != null, [for (final f in found) if (f != open) for (final (i, r) in l.rects(f).reversed.indexed) (f.kind, r.shift(-l.at), i == 0 && f.kind == Under.scripture)]);
         _drawn[l.box] = had;
       }
-      for (final (kind, r) in had.$5) {
+      for (final (kind, r, last) in had.$5) {
         _line(canvas, kind, r.shift(l.at));
+        if (last && signs) _sign(canvas, _signAt(r.shift(l.at)));
       }
     }
+  }
+
+  static final _book = <Color, TextPainter>{};
+  void _sign(Canvas canvas, Offset at) {
+    const i = Icons.menu_book_rounded;
+    final ink = look.dark ? look.card : Colors.white, p = _book[ink] ??= TextPainter(text: TextSpan(text: String.fromCharCode(i.codePoint), style: TextStyle(fontFamily: i.fontFamily, package: i.fontPackage, fontSize: 10, height: 1, color: ink)), textDirection: TextDirection.ltr)..layout();
+    canvas.drawCircle(at, 7.5, Paint()..color = look.accent);
+    p.paint(canvas, at - Offset(p.width / 2, p.height / 2));
   }
 
   void _line(Canvas canvas, Under kind, Rect r) {
@@ -295,5 +318,5 @@ class _Lines extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Lines old) => old.turn != turn || old.look != look;
+  bool shouldRepaint(_Lines old) => old.turn != turn || old.look != look || old.signs != signs;
 }

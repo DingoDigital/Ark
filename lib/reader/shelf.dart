@@ -161,7 +161,13 @@ class Shelf {
 
   /// Looks up what [c] says. Throws a [ShelfError] in plain words.
   Future<Quote> find(PubCite c) async {
-    final v = await open(c.publication);
+    final Volume v;
+    try {
+      v = await open(c.publication);
+    } on NotOffered {
+      if (c.page == null || c.document != null || c.publication.endsWith('|0')) rethrow;
+      return _printed(c);
+    }
     final docs = <int>[];
     Map<int, int> pages = const {};
     if (c.document != null) {
@@ -179,6 +185,8 @@ class Shelf {
         docs.addAll({?pages[c.page], ?pages[c.page! + 1]});
       }
     }
+    // The EPUBs of 2012 to 2015 are laid out without numbers.
+    if (docs.isEmpty && c.page != null && !v.own && !c.publication.endsWith('|0')) return _printed(c);
     if (docs.isEmpty) throw const ShelfError('Ark couldn\'t find that place in it.');
     Quote quote(int document, Article a, List<Block> blocks) => Quote(v.name, v.contents.where((e) => e.document == document).firstOrNull?.title ?? a.title, document, a, [for (final b in blocks) if (b.kind != BlockKind.answer) b], paragraph: blocks.length == a.blocks.length ? null : blocks.map((b) => b.pid).nonNulls.firstOrNull);
     bool shown(Block b) => b.kind != BlockKind.question && b.kind != BlockKind.picture;
@@ -208,9 +216,56 @@ class Shelf {
       final on = a.blocks.sublist(i).where((b) => b.kind == BlockKind.text || b.kind == BlockKind.item).skip(c.from! - 1).take(c.to! - c.from! + 1).toList();
       if (on.isNotEmpty) return quote(docs.first, a, on);
     }
-    final next = a.pages[c.page! + 1], z = next == null ? a.blocks.length : a.blocks.indexWhere((b) => b.pid == next);
+    final next = a.pages[(c.pageTo ?? c.page!) + 1], z = next == null ? a.blocks.length : a.blocks.indexWhere((b) => b.pid == next);
     return quote(docs.first, a, a.blocks.sublist(i, z <= i ? min(i + 3, a.blocks.length) : z).where(shown).toList());
   }
+
+  /// The issues of 2011 to 2015 are read from their PDF. There the page is looked up, with the pages around it.
+  Future<Quote> _printed(PubCite c) async {
+    final kept = File('${_dir(c.publication)}/issue.pdf'), about = File('${_dir(c.publication)}/issue.json');
+    String name;
+    Uint8List bytes;
+    if (await kept.exists() && await about.exists()) {
+      name = await about.readAsString();
+      bytes = await kept.readAsBytes();
+      kept.setLastModified(DateTime.now()).ignore();
+    } else {
+      final [symbol, issue] = c.publication.split('|');
+      final n = int.parse(issue), found = jsonDecode(utf8.decode(await _get(Uri.parse('https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&langwritten=E&alllangs=0&fileformat=PDF&pub=$symbol&issue=${n % 100 == 0 ? n ~/ 100 : n}'))));
+      final pdfs = switch (found) { {'files': {'E': {'PDF': final List l}}} => l, _ => null };
+      if (pdfs == null || pdfs.isEmpty || (pdfs.first as Map)['filesize'] as int > 40000000) throw const NotOffered();
+      name = '${(found as Map)['pubName']}';
+      bytes = await _get(Uri.parse(((pdfs.first as Map)['file'] as Map)['url'] as String));
+      await _keep(kept, bytes);
+      await _keep(about, utf8.encode(name));
+    }
+    final pdf = PdfPages(bytes), all = <Block>[], cited = <Block>[], last = c.pageTo ?? c.page!;
+    try {
+      final many = (await pdf.titles()).length;
+      if (c.page! < 1 || c.page! > many) throw const ShelfError('Ark couldn\'t find that place in it.');
+      for (var p = max(1, c.page! - 2); p <= min(many, last + 2); p++) {
+        for (final b in (await pdf.article(0, p - 1)).blocks) {
+          // The line at the top and bottom of every page says nothing here.
+          if (b.text.contains(_running) || b.text.trim().length < 3) continue;
+          final now = Block(b.kind, pid: all.length + 1, runs: b.runs);
+          all.add(now);
+          if (p >= c.page! && p <= last) cited.add(now);
+        }
+      }
+    } finally {
+      await pdf.close();
+    }
+    if (c.from != null) {
+      // Each paragraph begins with its number.
+      int at(int n, [int from = 0]) => cited.indexWhere((b) => RegExp('(?:^|[\u201d.?!] )$n(?:[,–-] ?\\d+)? [^\\d.]').hasMatch(b.text) && b.kind == BlockKind.text, from);
+      final a = at(c.from!), z = a < 0 ? -1 : at((c.to ?? c.from!) + 1, a + 1);
+      if (a >= 0) cited.replaceRange(0, cited.length, cited.sublist(a, z > a ? z : min(a + 2, cited.length)));
+    }
+    if (cited.isEmpty) throw const ShelfError('Ark couldn\'t find that place in it.');
+    return Quote(name, last == c.page ? 'page ${c.page}' : 'pages ${c.page}-$last', 0, Article(0, all, const {}), cited);
+  }
+
+  static final _running = RegExp(r'^(?:\d{1,3} )?(?:THE WATCHTOWER|Awake!)\b.{0,40}\d{4}(?: \d{1,3})?$|^w\d\d \d\d/\d\d|^[A-Z][A-Za-z]{2,8} (?:\d{1,2}, )?\d{4} \d{1,3}$', caseSensitive: false);
 
   Future<Uint8List> picture(Volume v, String src) => v._inside != null ? _file(v, '', src) : _file(v, src.split('/').last, 'OEBPS/$src');
   Future<Uint8List> cover(Volume v) => v._inside?.pdf != null ? v._inside!.pdf!.front() : v.cover == null ? throw const NotOffered() : _file(v, 'cover.jpg', v.cover!);

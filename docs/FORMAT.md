@@ -56,7 +56,10 @@ Things worth knowing:
 
 - Integer ids are local to each device. Only GUIDs and natural keys travel.
 - A note's colour is its highlight's `ColorIndex`; a note without
-  `UserMarkId` shows plain. Seen: notes with no place at all (standalone),
+  `UserMarkId` shows plain. One without highlighted words gets its colour from
+  a `UserMark` without any `BlockRange` (as JWLManager does): Ark writes that
+  for a coloured note with a place, under a GUID made from the note's, and reads
+  it back as only a colour. A note with no place at all stays plain there. Seen: notes with no place at all (standalone),
   notes on a whole document, on a paragraph (BlockType 1) and on a verse
   (BlockType 2). Two notes can share one highlight.
 - Bible locations: KeySymbol `nwtsty` / `nwt`, BookNumber 1–66,

@@ -863,9 +863,9 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
         _placing = false;
       }),
     );
-    final leaves = _placing && note?.mark != null && _mark != null ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
+    final leaves = _placing && note?.mark != null && _mark != null && ark.hasWords(_mark!) ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
     final delete = IconButton(tooltip: 'Delete note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), done = IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: widget.onDone);
-    final dots = Dots(chosen: _colour, none: _mark == null, onPick: (c) {
+    final dots = Dots(chosen: _colour, none: _mark == null || !ark.hasWords(_mark!), onPick: (c) {
       _set(() => _colour = c);
       widget.onColour?.call(c);
     });
@@ -1345,7 +1345,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
                                   if (reading) RichView(_sheet.rich, style: words, home: _id) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
-                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}', top: 14)),
+                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}')),
                                   ListenableBuilder(listenable: Listenable.merge([ark, _sheet.quiet]), builder: (context, _) => _others(look)),
                                 ]),
                               ),

@@ -1,7 +1,9 @@
 import 'dart:math';
+import 'dart:ui' show BoxHeightStyle;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'ark.dart';
 import 'chapter.dart' show BibleOffer;
@@ -15,11 +17,22 @@ import 'reader/shelf.dart' show NotOffered, ShelfError;
 import 'reading.dart' show MarkedText;
 import 'scripture.dart';
 
-/// Where the box is. It opens in the middle, and then goes exactly where the
-/// mouse or finger takes it.
+/// Where a box is. It opens in the middle, or a step from the one it was opened
+/// in, and then goes exactly where the mouse or finger takes it.
 class BoxPlace extends ChangeNotifier {
-  /// Its corner, as it was dragged; null in the middle.
+  BoxPlace();
+
+  /// Where [other] is now, in its stead.
+  BoxPlace.instead(BoxPlace other) : _at = other._at, _step = other._step;
+
+  /// A step lower, so the name of the one below stays in sight and in reach.
+  BoxPlace.on(BoxPlace below) : _step = below._shown;
+
+  /// Its corner, as it was dragged; null until then.
   Offset? _at;
+
+  /// The corner of the one below.
+  Offset? _step;
   Offset _shown = Offset.zero;
 
   void grab() => _at = _shown;
@@ -28,7 +41,16 @@ class BoxPlace extends ChangeNotifier {
     notifyListeners();
   }
 
-  void middle() => _at = null;
+  Offset _of(Size room, Size box) {
+    const edge = BoxLayout.edge;
+    final x = max(edge, room.width - box.width - edge), y = max(edge, room.height - box.height - edge);
+    if (_at case final at?) return Offset(at.dx.clamp(edge, x), at.dy.clamp(edge, y));
+    final from = _step;
+    if (from == null) return Offset((room.width - box.width) / 2, (room.height - box.height) / 2);
+    // No room to the side or below: then the other way.
+    final dx = from.dx + 26 <= x ? from.dx + 26 : (from.dx - 26).clamp(edge, x), dy = from.dy + 50;
+    return Offset(dx, dy <= y ? dy : (from.dy - 50 >= edge ? min(from.dy - 50, y) : (from.dy - y).abs() > 30 ? y : edge));
+  }
 }
 
 class BoxLayout extends SingleChildLayoutDelegate {
@@ -38,19 +60,55 @@ class BoxLayout extends SingleChildLayoutDelegate {
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints constraints) => constraints.loosen().deflate(const EdgeInsets.all(edge));
   @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final child = childSize;
-    final most = Offset(max(edge, size.width - child.width - edge), max(edge, size.height - child.height - edge)), at = place._at;
-    return place._shown = at == null ? Offset((size.width - child.width) / 2, (size.height - child.height) / 2) : Offset(at.dx.clamp(edge, most.dx), at.dy.clamp(edge, most.dy));
-  }
+  Offset getPositionForChild(Size size, Size childSize) => place._shown = place._of(size, childSize);
 
   @override
   bool shouldRelayout(BoxLayout oldDelegate) => oldDelegate.place != place;
 }
 
+/// Comes up when it's opened, and fades when it's [gone].
+class BoxRise extends StatefulWidget {
+  const BoxRise({super.key, required this.gone, required this.onGone, required this.child});
+  final bool gone;
+  final VoidCallback onGone;
+  final Widget child;
+  @override
+  State<BoxRise> createState() => _BoxRiseState();
+}
+
+class _BoxRiseState extends State<BoxRise> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), reverseDuration: const Duration(milliseconds: 130));
+  late final _eased = CurvedAnimation(parent: _a, curve: Curves.easeOutCubic);
+  bool _begun = false;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_begun) return;
+    _begun = true;
+    still(context) ? _a.value = 1 : _a.forward();
+  }
+
+  @override
+  void didUpdateWidget(BoxRise old) {
+    super.didUpdateWidget(old);
+    if (widget.gone && !old.gone) _a.animateBack(0, duration: Duration(milliseconds: still(context) ? 0 : 130)).whenComplete(() => mounted ? widget.onGone() : null);
+  }
+
+  @override
+  void dispose() {
+    _eased.dispose();
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(ignoring: widget.gone, child: FadeTransition(opacity: _eased, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(_eased), child: widget.child)));
+}
+
 /// A cited verse in a small floating window. The whole chapter is in it from
 /// the start: one greyed line shows above and below, and scrolling brings the
-/// rest up to full strength. Nothing appears, moves or changes size.
+/// rest up. The cited verses keep a colour behind them. Nothing appears, moves
+/// or changes size.
 class VerseBox extends StatefulWidget {
   const VerseBox({super.key, required this.ark, required this.cite, required this.width, required this.most, required this.onOpen, required this.onClose, required this.place});
   final Ark ark;
@@ -66,6 +124,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
   late final _light = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
   ScrollController? _scroll;
   double _height = 0;
+  List<Rect> _cited = [];
   Object? _for;
 
   @override
@@ -79,7 +138,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
   TextDirection get _way => widget.ark.boxBible?.fromRight ?? false ? TextDirection.rtl : TextDirection.ltr;
 
   List<TextSpan> _spans(Map<int, String> text, Look look, double t) {
-    final c = widget.cite, faint = Color.lerp(look.quiet.withValues(alpha: .5), look.ink, t);
+    final c = widget.cite, faint = Color.lerp(look.quiet.withValues(alpha: .5), look.ink.withValues(alpha: .8), t);
     return [
       for (final (i, v) in text.entries.indexed) ...[
         if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t))),
@@ -96,6 +155,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final spans = _spans(text, look, 0);
     final p = TextPainter(text: TextSpan(style: style, children: spans), textDirection: _way, textScaler: scale)..layout(maxWidth: widget.width - side * 2);
     var at = 0, from = -1, to = 0;
+    _cited = [];
     final keys = text.keys.toList();
     var i = 0;
     for (final v in keys) {
@@ -105,6 +165,11 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
       if (widget.cite.has(v)) {
         if (from < 0) from = start;
         to = at - 1;
+        // The verse's lines, for the colour behind it.
+        for (final b in p.getBoxesForSelection(TextSelection(baseOffset: start, extentOffset: to), boxHeightStyle: BoxHeightStyle.max)) {
+          final r = b.toRect(), had = _cited.lastOrNull;
+          had != null && (had.center.dy - r.center.dy).abs() < 3 ? _cited.last = had.expandToInclude(r) : _cited.add(r);
+        }
       }
     }
     final lines = p.computeLineMetrics(), tops = <double>[0];
@@ -162,7 +227,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: side),
                     physics: const ClampingScrollPhysics(),
-                    child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value))))),
+                    child: SelectionArea(child: CustomPaint(painter: _Behind(_cited, look.some), child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(selectionRegistrar: SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .3), textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value))))))),
                   ),
                 ),
               ),
@@ -170,6 +235,24 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
       ],
     );
   }
+}
+
+class _Behind extends CustomPainter {
+  _Behind(this.lines, this.colour);
+  final List<Rect> lines;
+  final Color colour;
+  @override
+  void paint(Canvas canvas, Size size) {
+    // One shape, so nothing is drawn twice where two lines meet.
+    var all = Path();
+    for (final r in lines) {
+      all = Path.combine(PathOperation.union, all, Path()..addRRect(RRect.fromRectAndRadius(Rect.fromLTRB(r.left - 3, r.top - .5, r.right + 3, r.bottom + .5), const Radius.circular(5))));
+    }
+    canvas.drawPath(all, Paint()..color = colour);
+  }
+
+  @override
+  bool shouldRepaint(_Behind old) => old.lines != lines || old.colour != colour;
 }
 
 /// The floating window itself: its name on top, where it's dragged by.
@@ -233,7 +316,10 @@ class PubBox extends StatefulWidget {
   State<PubBox> createState() => _PubBoxState();
 }
 
-class _PubBoxState extends State<PubBox> {
+class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
+  late final _light = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
+  ScrollController? _scroll;
+  final _cited = GlobalKey();
   Quote? _got;
   String? _wrong;
 
@@ -243,28 +329,98 @@ class _PubBoxState extends State<PubBox> {
     if (widget.cite.words.isEmpty) _get();
   }
 
+  @override
+  void dispose() {
+    _light.dispose();
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  /// The same place in the Watchtower Online Library, for the browser. It
+  /// looks up one page or place, written short.
+  static Uri online(PubCite c) {
+    var name = c.name.replaceAll(RegExp(r'pp?\.\s*'), '');
+    if (c.pageTo != null) name = name.replaceFirst(RegExp('${c.page}\\s*[-–,]\\s*${c.pageTo}'), '${c.page}');
+    return Uri.https('wol.jw.org', '/en/wol/l/r1/lp-e', {'q': name});
+  }
+
   Future<void> _get() async {
     setState(() => _wrong = null);
     try {
       final q = await widget.ark.shelf.find(widget.cite);
       if (mounted) setState(() => _got = q);
     } on ShelfError catch (e) {
-      if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org doesn\'t offer ${publicationName(widget.cite.publication)} as readable text. If you have the .jwpub file, add it in the Library and this opens too.' : e.message);
+      if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org doesn\'t offer ${publicationName(widget.cite.publication)} as text that Ark can read. The website has it. Or add its .jwpub file in the Library, and it opens here too.' : e.message);
     } catch (_) {
       if (mounted) setState(() => _wrong = 'That couldn\'t be opened.');
     }
   }
 
+  double? _height;
+
+  /// All of the article, opened at what's referred to. That keeps a colour
+  /// behind it; the rest is greyed until it's scrolled to.
+  Widget _whole(BuildContext context, Quote q, TextStyle style, Look look, Widget Function(BuildContext, Block) words) {
+    final cited = Set<Block>.identity()..addAll(q.blocks), all = [for (final b in q.article.blocks) if (cited.contains(b) || b.kind != BlockKind.picture && b.kind != BlockKind.answer) if (b.text.trim().isNotEmpty) b];
+    final from = all.indexWhere(cited.contains), to = all.lastIndexWhere(cited.contains), some = from >= 0 && (from > 0 || to < all.length - 1);
+    if (from < 0) return const SizedBox.shrink();
+    final before = all.sublist(0, from), here = all.sublist(from, to + 1), after = all.sublist(to + 1);
+    // Just high enough for it and a line on each side.
+    if (_height == null) {
+      final line = style.fontSize! * 1.5;
+      var h = some ? 18.0 : 10.0;
+      for (final b in some ? here : all) {
+        final p = TextPainter(text: TextSpan(text: b.text, style: style), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context))..layout(maxWidth: widget.width - BoxFrame.side * 2);
+        h += p.height + 9;
+        p.dispose();
+        if (h > widget.most) break;
+      }
+      _height = min(widget.most, max(h + (before.isEmpty ? 0 : line + 9) + (after.isEmpty ? 0 : line * 1.4), after.length > 3 ? line * 8 : 0));
+      _scroll = ScrollController(initialScrollOffset: before.isEmpty ? 0 : -line - 9);
+    }
+    final faint = _light.drive(Tween(begin: .45, end: .8).chain(CurveTween(curve: Curves.easeOut)));
+    Widget rest(List<Block> of, int i) => Padding(padding: const EdgeInsets.symmetric(horizontal: BoxFrame.side), child: FadeTransition(opacity: faint, child: words(context, of[i])));
+    return SizedBox(
+      height: _height,
+      child: NotificationListener<ScrollStartNotification>(
+        onNotification: (_) {
+          if (_light.value == 0) _light.forward();
+          return false;
+        },
+        child: CustomScrollView(
+          controller: _scroll,
+          center: _cited,
+          physics: const ClampingScrollPhysics(),
+          slivers: [
+            SliverList.builder(itemCount: before.length, itemBuilder: (_, i) => rest(before, before.length - 1 - i)),
+            SliverToBoxAdapter(
+              key: _cited,
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.fromLTRB(BoxFrame.side - 8, 9, BoxFrame.side - 8, 0),
+                decoration: some ? BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(14)) : null,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in here) words(context, b)]),
+              ),
+            ),
+            if (after.isNotEmpty) SliverPadding(padding: const EdgeInsets.only(top: 9), sliver: SliverList.builder(itemCount: after.length, itemBuilder: (_, i) => rest(after, i))),
+            const SliverToBoxAdapter(child: SizedBox(height: 10)),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), ark = widget.ark, c = widget.cite, q = _got, doc = q?.document ?? c.document;
+    final look = Look.of(context), ark = widget.ark, c = widget.cite, q = _got, doc = q == null ? c.document : q.loose ? null : q.document;
     final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95, height: 1.5, color: look.ink, letterSpacing: 0);
     final own = isOwnPlace(c.publication), named = q == null ? publicationName(c.publication) : [if (publicationName(c.publication).startsWith('Publication "')) q.publication else publicationName(c.publication), if (q.title.isNotEmpty) q.title].join(', ');
-    Widget words(Block b) {
+    Widget words(BuildContext context, Block b) {
       final all = ark.refs(b.text);
       return Padding(
         padding: EdgeInsets.only(bottom: 9, left: b.kind == BlockKind.item ? 12 : 0),
         child: MarkedText(
+          registrar: SelectionContainer.maybeOf(context),
           block: linked(b, [for (final (i, r) in all.indexed) (start: r.start, end: r.end, link: 'ref-$i')]),
           style: switch (b.kind) { BlockKind.heading || BlockKind.subheading => style.copyWith(fontWeight: FontWeight.w700), BlockKind.small || BlockKind.caption => style.copyWith(fontSize: ark.letters * .82, color: look.quiet), _ => style },
           onLink: (l) {
@@ -282,6 +438,7 @@ class _PubBoxState extends State<PubBox> {
       place: widget.place,
       onClose: widget.onClose,
       buttons: [
+        if (q?.loose ?? false) IconButton(tooltip: 'Open on the website', icon: const Icon(Icons.open_in_browser_rounded, size: 20), onPressed: () => launchUrl(online(c), mode: LaunchMode.externalApplication)),
         if (doc != null && !own) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded, size: 19), onPressed: () => ark.native.document(doc)),
         if (doc != null) IconButton(tooltip: 'Open the article', icon: const Icon(Icons.auto_stories_rounded, size: 20), onPressed: () => widget.onOpen(c.publication, doc, q?.paragraph ?? c.first)),
       ],
@@ -290,7 +447,7 @@ class _PubBoxState extends State<PubBox> {
         if (_wrong != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(BoxFrame.side, 2, BoxFrame.side, 14),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_wrong!, style: TextStyle(fontSize: 15, height: 1.45, color: look.ink)), const SizedBox(height: 8), OutlinedButton(onPressed: _get, child: const Text('Try again'))]),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_wrong!, style: TextStyle(fontSize: 15, height: 1.45, color: look.ink)), const SizedBox(height: 8), Wrap(spacing: 8, runSpacing: 6, children: [if (!own) FilledButton.icon(icon: const Icon(Icons.open_in_browser_rounded, size: 19), label: const Text('Open on the website'), onPressed: () => launchUrl(online(c), mode: LaunchMode.externalApplication)), OutlinedButton(onPressed: _get, child: const Text('Try again'))])]),
           )
         else
           AnimatedSize(
@@ -301,14 +458,15 @@ class _PubBoxState extends State<PubBox> {
               constraints: BoxConstraints(maxHeight: widget.most),
               child: q == null && c.words.isEmpty
                   ? const Padding(padding: EdgeInsets.fromLTRB(BoxFrame.side, 8, BoxFrame.side, 24), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3))))
-                  : SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(BoxFrame.side, 0, BoxFrame.side, 10),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        if (q == null)
-                          for (final p in c.words.split('\n')) words(Block(BlockKind.text, runs: [Run(p)]))
-                        else
-                          for (final b in q.blocks) if (b.kind != BlockKind.picture) words(b),
-                      ]),
+                  : SelectionArea(
+                      child: Builder(
+                        builder: (context) => q == null
+                            ? SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(BoxFrame.side, 0, BoxFrame.side, 10),
+                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in c.words.split('\n')) words(context, Block(BlockKind.text, runs: [Run(p)]))]),
+                              )
+                            : _whole(context, q, style, look, words),
+                      ),
                     ),
             ),
           ),

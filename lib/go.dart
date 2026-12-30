@@ -36,9 +36,10 @@ class Go extends InheritedWidget {
   final void Function(Widget page)? whole;
 
   /// The same for a sheet or dialog, which stands outside the screen it's from.
-  static Widget pass(BuildContext context, Widget child) {
+  /// In a floating box [open] shows a reference in a box of its own.
+  static Widget pass(BuildContext context, Widget child, {ValueChanged<Object>? open}) {
     final g = of(context);
-    return Go(ark: g.ark, cite: g.cite, quote: g.quote, verse: g.verse, document: g.document, publication: g.publication, page: g.page, sticky: g.sticky, note: g.note, newNote: g.newNote, tab: g.tab, tags: g.tags, whole: g.whole, child: child);
+    return Go(ark: g.ark, cite: open ?? g.cite, quote: open ?? g.quote, verse: g.verse, document: g.document, publication: g.publication, page: g.page, sticky: g.sticky, note: g.note, newNote: g.newNote, tab: g.tab, tags: g.tags, whole: g.whole, child: child);
   }
 
   static Go? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<Go>();

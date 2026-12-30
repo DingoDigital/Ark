@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:ark/library.dart' show ArticlePage;
@@ -41,6 +42,35 @@ void main() {
     expect((q.document, q.paragraph, q.title), (101, 7, 'A Made-up Article'));
     expect(q.blocks.map((b) => b.text), ['SOME words* stand here. (Ps. 1:1) And more.', 'A point']);
     await expectLater(shelf.find(pubsIn('w26.01 30 ¶1').single), throwsA(isA<ShelfError>()));
+  });
+
+  test('more pages, small issue numbers and the Watchtower for everyone', () {
+    final c = pubsIn('w11 4/15 pp. 20, 21').single;
+    expect((c.publication, c.page, c.pageTo), ('w|20110415', 20, 21));
+    expect(PubCite.fromJson(c.toJson()).pageTo, 21);
+    expect([for (final t in ['wp16.3 p. 6', 'wp18.2 4', 'g17.4 p. 5', 'g18.1 3', 'w11 6/1 p. 5', 'w07 6/1 p. 5']) pubsIn(t).single.publication],
+        ['wp|20160500', 'wp|20180500', 'g|20170800', 'g|20180300', 'wp|20110601', 'w|20070601']);
+  });
+
+  test('an issue without an EPUB is read from its PDF, once', () async {
+    final dir = Directory.systemTemp.createTempSync('ark'), file = pdf(), asked = <String>[];
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final shelf = Shelf('${dir.path}/publications', get: (u, {from, to}) async {
+      asked.add(u.queryParameters['fileformat'] ?? 'file');
+      if (u.host != 'b.jw-cdn.org') return file;
+      if (u.queryParameters['fileformat'] != 'PDF' || u.queryParameters['issue'] != '20110415') throw const NotOffered();
+      return utf8.encode(jsonEncode({'pubName': 'A made-up issue', 'files': {'E': {'PDF': [{'filesize': file.length, 'file': {'url': 'https://cfp2.jw-cdn.org/w.pdf'}}]}}}));
+    });
+    final q = await shelf.find(pubsIn('w11 4/15 p. 1').single);
+    expect((q.loose, q.title), (true, 'page 1'));
+    expect(q.blocks.map((b) => b.text), contains(startsWith('Some made-up words stand here')));
+    // The page after it stands around it.
+    expect(q.blocks.map((b) => b.text), isNot(contains('KEEP GOING')));
+    expect(q.article.blocks.map((b) => b.text), contains('KEEP GOING'));
+    expect((await shelf.find(pubsIn('w11 4/15 pp. 1, 2').single)).blocks.map((b) => b.text), contains('KEEP GOING'));
+    expect(asked.where((a) => a == 'file').length, 1, reason: 'kept');
+    await expectLater(shelf.find(pubsIn('w11 4/15 p. 30').single), throwsA(isA<ShelfError>()));
+    await expectLater(shelf.find(pubsIn('w06 12/1 11').single), throwsA(isA<NotOffered>()));
   });
 
   testWidgets('a reference in a note opens in the floating box, and from there the article', (t) async {

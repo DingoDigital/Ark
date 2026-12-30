@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/marking.dart';
+import 'package:ark/study.dart';
 import 'package:ark/vault/change.dart' show canonical;
 import 'package:ark/vault/intake.dart';
 import 'package:ark/vault/keys.dart';
@@ -83,6 +84,33 @@ void main() {
     final (out, _) = b.merged(vault.records, now);
     expect(Backup.open(out).read()['note/N-1']!['text'], 'Plain');
     expect(String.fromCharCodes(Backup.open(out).database).contains('attributes'), isFalse);
+  });
+
+  test('a coloured note without highlighted words keeps its colour in JW Library and back', () async {
+    final b = await take(madeUp());
+    const article = Place(symbol: 'w', issue: 20260100, language: 0, document: 555);
+    await vault.write([
+      (kind: 'note', id: 'A', fields: {'title': 'On the article', 'text': 'x', 'place': article.key, 'tint': 3, 'created': '2026-12-30T00:00:00Z', 'modified': '2026-12-30T00:00:00Z'}),
+      (kind: 'note', id: 'B', fields: {'title': 'On its own', 'text': 'x', 'tint': 3, 'created': '2026-12-30T00:00:00Z', 'modified': '2026-12-30T00:00:00Z'}),
+      (kind: 'note', id: 'C', fields: {'title': 'Plain', 'text': 'x', 'place': article.key, 'created': '2026-12-30T00:00:00Z', 'modified': '2026-12-30T00:00:00Z'}),
+    ]);
+    final (out, _) = b.merged(vault.records, now);
+    final h = Backup.open(out).read(), mark = h['note/A']!['mark'];
+    expect(mark, matches(r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'));
+    expect((h['mark/$mark']!['colour'], h['mark/$mark']!['place'], '${h['mark/$mark']!['words']}'), (3, article.key, '[]'));
+    expect((h['note/B']!['mark'], h['note/C']!['mark']), (null, null), reason: 'JW Library has no place for the colour of a note without one');
+    // Back from JW Library: the same, once, and its colour can change there.
+    final again = await take(out);
+    expect(rows(Backup.open(again.merged(vault.records, now).$1))..remove('LastModified'), rows(again)..remove('LastModified'));
+    final study = Study.from(vault.records);
+    expect([for (final id in ['A', 'B', 'C']) study.notes.firstWhere((n) => n.id == id).colour], [3, 3, 0]);
+    expect(study.elsewhere[article.key], isNull, reason: 'it is no highlight');
+    await vault.write([(kind: 'mark', id: '$mark', fields: {'colour': 5})]);
+    expect(Backup.open(again.merged(vault.records, now).$1).read()['mark/$mark']!['colour'], 5);
+    // Plain again.
+    await vault.write([(kind: 'mark', id: '$mark', fields: {'gone': true}), (kind: 'note', id: 'A', fields: {'mark': null, 'tint': 0})]);
+    final plain = Backup.open(again.merged(vault.records, now).$1).read();
+    expect((plain['note/A']!['mark'], plain['mark/$mark']), (null, null));
   });
 
   test('two devices: each gets the union, and keeps what is its own', () async {
@@ -220,7 +248,9 @@ update InputField set Value = 'Another answer';''')));
     (file, h) = b.merged(vault.records, now);
     expect([h['mark/M-1']!['colour'], h['mark/M-1']!['words'], h['note/N-1']!['mark']], [6, [[2, 2, 0, 9], [2, 3, 0, 4]], 'M-1']);
     expect(h.containsKey('mark/$mid'), isFalse);
-    expect(h['note/ON']!.containsKey('mark'), isFalse);
+    // Its note keeps the colour, on a highlight without words.
+    final only = h['mark/${h['note/ON']!['mark']}']!;
+    expect((h['note/ON']!['mark'] == mid, only['colour'], '${only['words']}'), (false, 3, '[]'));
     expect(vault.records['note/ON']!['tint'], 3);
 
     // No two on the same word, in the file itself.

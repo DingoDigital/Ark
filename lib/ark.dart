@@ -350,6 +350,8 @@ class Ark extends ChangeNotifier {
   /// Saves what's different in a note. [knowing]: what the writer had seen,
   /// so a change from elsewhere meanwhile is a question, not lost.
   Future<void> saveNote(String id, {String? title, String? text, String? rich, String? before, int? colour, String? mark, Put? put, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) async {
+    // A form still open can hold a highlight that's gone by now.
+    if (records['mark/$mark']?.gone ?? false) mark = null;
     final now = Backup.stamp(DateTime.now()), fresh = records['note/$id'] == null;
     final fields = <String, Object?>{
       if (fresh) ...{'title': '', 'text': '', 'created': now},
@@ -357,14 +359,24 @@ class Ark extends ChangeNotifier {
       if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': null} else if (put.mark != null) 'mark': put.mark},
       if (colour != null && mark == null) 'tint': colour,
     };
-    final at = put?.place;
+    final at = put?.place, bare = mark != null && !hasWords(mark);
+    // What only held the colour of a note stays where it was: the note takes
+    // its colour along, and gets a new one in the next file.
+    final left = put == null || fresh ? null : records['note/$id']?['mark'] as String?;
+    if (left != null && !hasWords(left)) fields['tint'] = colour ?? records['mark/$left']?['colour'] ?? 0;
+    // Plain again: then what only held the colour goes too.
+    if (bare && colour == 0 && fields['mark'] == null) fields.addAll({'mark': null, 'tint': 0});
     await _write([
       if (at != null && put!.title.isNotEmpty && !at.isBible && !isOwn(at.publication) && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
       if (fields.isNotEmpty) (kind: 'note', id: id, fields: {...fields, 'modified': now}),
       ..._tagging(id, add, drop),
-      if (colour != null && mark != null) (kind: 'mark', id: mark, fields: {'colour': colour}),
+      if (left != null && !hasWords(left) && records.of('note').where((n) => !n.gone && n['mark'] == left).length < 2) (kind: 'mark', id: left, fields: const {'gone': true}),
+      if (colour != null && mark != null && !(bare && mark == left)) (kind: 'mark', id: mark, fields: bare && colour == 0 ? const {'gone': true} : {'colour': colour}),
     ], knowing);
   }
+
+  /// Whether highlight [mark] is on words; else it only gives a note its colour.
+  bool hasWords(String mark) => (records['mark/$mark']?['words'] as List?)?.isNotEmpty ?? true;
 
   /// What's typed in [box] on a page of a publication; empty clears it.
   Future<void> saveAnswer(Place at, String box, String text, {String title = '', Map<String, int>? knowing}) async {
@@ -1141,6 +1153,8 @@ class Ark extends ChangeNotifier {
   /// Cited scriptures as bubbles under the line, instead of links in it.
   /// The same on every device, unlike the choices above.
   bool get bubbles => records['setting/bubbles']?['on'] as bool? ?? choice('bubbles', true);
+  /// A small Bible at each scripture while it's written in a note.
+  bool get bibleSigns => choice('bible signs', true);
   Future<void> setBubbles(bool on) => save([(kind: 'setting', id: 'bubbles', fields: {'on': on})]);
   /// Everything a text refers to, in order: scriptures, and places in other
   /// publications.

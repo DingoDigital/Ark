@@ -150,7 +150,7 @@ class Study {
     final marks = <Mark>[], elsewhere = <String, int>{}, inDocuments = <int, List<Mark>>{};
     for (final r in records.of('mark')) {
       final (at, its) = _once(_marked, r, r.turn, () => _marksOf(r));
-      if (at == null) continue;
+      if (at == null || (r['words'] as List?)?.isEmpty == true) continue; // only a note's colour
       if (at.isBible && at.chapter != null) {
         marks.addAll(its);
         continue;

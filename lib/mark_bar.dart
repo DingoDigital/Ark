@@ -6,11 +6,14 @@ import 'parts.dart';
 
 /// The colours that float by the chosen words, and what else can be done.
 class MarkBar extends StatelessWidget {
-  const MarkBar({super.key, required this.at, required this.scroll, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen, this.onScroll});
+  const MarkBar({super.key, required this.at, required this.scroll, required this.offset, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen, this.onScroll});
 
   /// The words, on the scrolled page.
   final Rect at;
   final ScrollController scroll;
+
+  /// How far that page is scrolled now.
+  final double Function() offset;
 
   /// The highlight's own colour; null for words that aren't marked yet.
   final int? colour;
@@ -25,7 +28,7 @@ class MarkBar extends StatelessWidget {
     final look = Look.of(context);
     Widget button(IconData i, String name, VoidCallback f) => IconButton(tooltip: name, icon: Icon(i, size: 22), onPressed: f);
     return CustomSingleChildLayout(
-      delegate: _By(at, scroll),
+      delegate: _By(at, scroll, offset),
       child: Arrive(
         child: Material(
           color: look.card,
@@ -57,16 +60,17 @@ class MarkBar extends StatelessWidget {
 
 /// Above the words, or under them near the top; never off the screen.
 class _By extends SingleChildLayoutDelegate {
-  _By(this.at, this.scroll) : super(relayout: scroll);
+  _By(this.at, this.scroll, this.offset) : super(relayout: scroll);
   final Rect at;
   final ScrollController scroll;
+  final double Function() offset;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(maxWidth: c.maxWidth - 16, maxHeight: c.maxHeight);
 
   @override
   Offset getPositionForChild(Size size, Size child) {
-    final r = at.translate(0, scroll.hasClients ? -scroll.offset : 0), above = r.top - child.height - 10;
+    final r = at.translate(0, scroll.hasClients ? -offset() : 0), above = r.top - child.height - 10;
     // Under the words there's room left for a phone's own handles.
     final y = above >= 6 ? above : r.bottom + 34;
     double within(double v, double most) => v.clamp(8.0, most < 8 ? 8.0 : most);

@@ -5,6 +5,7 @@ import 'package:ark/jw/place.dart';
 import 'package:ark/passages.dart';
 import 'package:ark/under.dart';
 import 'package:ark/writing.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -49,6 +50,77 @@ void main() {
     await press(t, find.bySemanticsLabel('Show less of this note'));
     await settle(t);
     expect(t.getRect(find.byType(Fold).at(0)).height, one.height);
+  });
+
+  testWidgets('read, it is one field, and the text waits at its end; written in, each side scrolls by itself', (t) async {
+    final ark = await open(t, const Size(1280, 800), samples: false, bible: true);
+    await t.runAsync(() async {
+      for (var v = 1; v <= 25; v++) {
+        await ark.saveNote('n$v', title: 'Note on $v', text: [for (var i = 0; i < 5; i++) 'Line $i of $v'].join('\n'), put: Put(const Place.verse(5, 6), block: [2, v]));
+      }
+    });
+    Go.of(t.element(find.byType(Scaffold).last)).verse(5, 6);
+    await settle(t);
+    final page = t.getRect(find.byType(Passages)), left = page.topLeft + const Offset(200, 300), right = page.topRight + const Offset(-200, 300);
+    final f = t.renderObject<RenderBeside>(find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Field'));
+    double text() => top(t, verse(1));
+    double notes() => top(t, words('Note on 1').first);
+    Future<void> wheel(Offset at, double by) async {
+      final m = TestPointer(1, PointerDeviceKind.mouse)..hover(at);
+      await t.sendEventToBinding(m.scroll(Offset(0, by)));
+      await t.pumpAndSettle();
+    }
+
+    expect(f.most, greaterThan(f.textMost + 500), reason: 'the notes are longer');
+    final (t0, n0) = (text(), notes());
+    // Together, whichever side the pointer is on.
+    await wheel(right, 60);
+    expect((text() - t0, notes() - n0), (-60, -60));
+    await wheel(left, 60);
+    expect((text() - t0, notes() - n0), (-120, -120));
+    // The text stops at its end; the notes go on to theirs.
+    await wheel(left, 20000);
+    expect(text() - t0, closeTo(-f.textMost, .01));
+    expect(notes() - n0, closeTo(-f.most, .01));
+    final last = t.getRect(find.byType(Fold).last);
+    expect(page.bottom - last.bottom, inInclusiveRange(20, 60), reason: 'nothing empty after the last one');
+    // Opening one moves neither side.
+    final (t1, l1) = (text(), top(t, words('Note on 25').first));
+    await press(t, words('Note on 25'));
+    expect(text(), closeTo(t1, 1));
+    expect(top(t, find.byType(NoteForm)), closeTo(l1, 30));
+    // Apart: each by itself, and the wheel never goes over to the other.
+    final form = top(t, find.byType(NoteForm));
+    await wheel(left, -200);
+    expect(text() - t1, closeTo(200, 1));
+    expect(top(t, find.byType(NoteForm)), form);
+    await wheel(right, -150);
+    expect(text() - t1, closeTo(200, 1));
+    expect(top(t, find.byType(NoteForm)) - form, closeTo(150, 1));
+    await wheel(right, 9000);
+    await wheel(right, 9000);
+    expect(text() - t1, closeTo(200, 1));
+    // The cursor at the end is kept on the screen, and the text stays.
+    t.widget<SheetField>(find.byType(SheetField)).sheet.focus.requestFocus();
+    await t.pumpAndSettle();
+    final q = t.widget<SheetField>(find.byType(SheetField)).sheet.control;
+    q.replaceText(q.document.length - 1, 0, '\nmore' * 40, TextSelection.collapsed(offset: q.document.length - 1 + 200));
+    await t.pumpAndSettle();
+    expect(text() - t1, closeTo(200, 1));
+    expect(t.getRect(find.byType(SheetField)).bottom, lessThan(page.bottom + 5));
+    // Done: one field again.
+    await wheel(right, 500);
+    await t.tap(find.byTooltip('Done').hitTestable().first);
+    await settle(t);
+    await t.pumpAndSettle();
+    expect(find.byType(NoteForm), findsNothing);
+    expect(words('Note on 25').hitTestable(), findsWidgets, reason: 'what was written is still there');
+    final (t2, n2) = (text(), notes());
+    await wheel(left, -5000);
+    expect(notes() - n2, greaterThan(text() - t2 - .01));
+    expect(text(), closeTo(t0, .01));
+    expect(notes(), closeTo(n0, .01));
+    expect(t.takeException(), isNull);
   });
 
   testWidgets('without the notes the text is in the middle, and one can still be written', (t) async {

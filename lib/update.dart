@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:cryptography/dart.dart';
 import 'package:flutter/material.dart';
@@ -40,7 +41,7 @@ class Newer {
 /// Looks for a newer Ark, fetches it, checks it, and hands it over. Nothing is
 /// replaced before the user says so.
 class Updates extends ChangeNotifier {
-  Updates(this.ark, {this.build = thisBuild, bool? windows, bool? portable, this.ask = _ask, this.fetch = _fetch})
+  Updates(this.ark, {this.build = thisBuild, bool? windows, bool? portable, this.ask = _ask, this.fetch = _fetch, this.waits = _waits})
       : windows = windows ?? Platform.isWindows,
         portable = portable ?? Platform.isWindows && !File('${File(Platform.resolvedExecutable).parent.path}\\unins000.exe').existsSync();
   final Ark ark;
@@ -51,7 +52,11 @@ class Updates extends ChangeNotifier {
   /// a newer one is offered, and he fetches and unpacks it himself.
   final bool portable;
   final Future<Map<String, Object?>> Function() ask;
-  final Stream<List<int>> Function(Uri) fetch;
+  final Future<(int, Stream<List<int>>)> Function(Uri, int from) fetch;
+
+  /// How long to wait after each try that brought nothing.
+  final List<Duration> waits;
+  static const _waits = [Duration(seconds: 2), Duration(seconds: 5), Duration(seconds: 10), Duration(seconds: 20), Duration(seconds: 40)];
 
   Newer? newer;
   File? _ready;
@@ -78,10 +83,21 @@ class Updates extends ChangeNotifier {
     return jsonDecode(words) as Map<String, Object?>;
   }
 
-  static Stream<List<int>> _fetch(Uri at) async* {
-    final a = await (await _client.getUrl(at)).close();
-    if (a.statusCode != 200) throw HttpException('${a.statusCode}');
-    yield* a.timeout(const Duration(seconds: 60));
+  /// The bytes from [from] on, and where they really start: a server that can't
+  /// go on in the middle begins again at 0.
+  static Future<(int, Stream<List<int>>)> _fetch(Uri at, int from) async {
+    final q = await _client.getUrl(at);
+    if (from > 0) q.headers.set('range', 'bytes=$from-');
+    final a = await q.close().timeout(const Duration(seconds: 45));
+    // GitHub sends on to its own store, and nowhere else.
+    if (a.redirects.any((r) => r.location.hasAuthority && (r.location.scheme != 'https' || !RegExp(r'(^|\.)(github\.com|githubusercontent\.com)$').hasMatch(r.location.host)))) throw const FormatException();
+    final start = a.statusCode == 206 ? int.tryParse(RegExp(r'^bytes (\d+)-').firstMatch(a.headers.value('content-range') ?? '')?[1] ?? '') : a.statusCode == 200 ? 0 : null;
+    if (start == null) {
+      a.listen((_) {}).cancel().ignore();
+      if (a.statusCode == 416) return (0, const Stream<List<int>>.empty());
+      throw HttpException('${a.statusCode}');
+    }
+    return (start, a.timeout(const Duration(seconds: 30)));
   }
 
   void _say(String s) {
@@ -92,13 +108,38 @@ class Updates extends ChangeNotifier {
   /// At the start.
   Future<void> begin() async {
     if (!possible) return;
-    // What an update left behind is of no more use once this one runs.
-    unawaited(Future(() async {
-      if (await _place.exists()) await _place.delete(recursive: true);
-    }).onError((_, _) {}));
-    if (!ark.choice('updates', true)) return;
+    // What an install left behind in Android is of no more use.
+    if (!windows) ark.native.forgetInstalls().ignore();
+    if (!ark.choice('updates', true)) return _tidy();
     await look(quiet: true);
   }
+
+  /// One file at most is kept: the newest Ark that isn't in yet. What's put in,
+  /// what's older and what nobody went on with is deleted.
+  Future<void> _tidy() async {
+    final n = newer, keep = n == null || portable ? null : _name(n);
+    try {
+      if (!await _place.exists()) return;
+      await for (final f in _place.list()) {
+        final name = f.path.split(RegExp(r'[/\\]')).last, age = DateTime.now().difference((await f.stat()).modified);
+        if (keep != null && (name == keep || name == '$keep.part') && (windows || age < const Duration(days: 2))) continue;
+        if (_ready?.path == f.path) _ready = null;
+        await f.delete(recursive: true);
+      }
+    } catch (_) {} // the next time
+  }
+
+  /// Its own print is in the name, so parts of two files never mix.
+  String _name(Newer n) => 'ark-${n.build}-${n.sha256.substring(0, 12)}.${windows ? 'exe' : 'apk'}';
+
+  static Future<bool> _whole(String path, int size, String sha256) => Isolate.run(() async {
+        final f = File(path);
+        if (!await f.exists() || await f.length() != size) return false;
+        final sum = const DartSha256().newHashSink();
+        await f.openRead().forEach(sum.add);
+        sum.close();
+        return [for (final b in (await sum.hash()).bytes) b.toRadixString(16).padLeft(2, '0')].join() == sha256;
+      });
 
   /// Asked every hour while Ark is open.
   Future<void> daily() async {
@@ -114,6 +155,12 @@ class Updates extends ChangeNotifier {
       final found = Newer.of(await ask(), than: build, windows: windows, portable: portable);
       if (found?.build != newer?.build) _ready = null;
       newer = found;
+      await _tidy();
+      if (found != null && !portable && _ready == null) {
+        final f = File('${_place.path}/${_name(found)}'), part = File('${f.path}.part');
+        if (await _whole(f.path, found.size, found.sha256)) _ready = f;
+        had = await part.exists() ? (await part.length() / found.size).clamp(0, 1) : 0;
+      }
       looking = false;
       _say(found == null ? 'This is the newest one.' : '');
       // Small, and no phone plan pays for it: it can be ready by itself.
@@ -124,53 +171,128 @@ class Updates extends ChangeNotifier {
     }
   }
 
+  /// How much of it came before, when a download was broken off.
+  double had = 0;
+  bool _stop = false;
+
+  /// Ends the download, and keeps nothing of it.
+  void stop() => _stop = true;
+
   /// Fetches it. It only counts once every byte is what the build machine made.
+  /// A bad connection only makes it slower: it goes on where it was, after a
+  /// while, and also the next time Ark is open.
   Future<void> get() async {
     final n = newer;
     if (n == null || portable || going != null || ready) return;
-    going = 0;
+    _stop = false;
+    going = had;
     _say('');
-    final to = File('${_place.path}/${windows ? 'ark.exe' : 'ark.apk'}');
-    IOSink? out;
+    final to = File('${_place.path}/${_name(n)}'), part = File('${to.path}.part');
+    var tries = 0;
     try {
       await _place.create(recursive: true);
-      final sum = const DartSha256().newHashSink();
-      out = to.openWrite();
-      var size = 0, shown = 0;
-      await for (final part in fetch(n.file)) {
-        size += part.length;
-        if (size > n.size) break;
-        out.add(part);
-        sum.add(part);
+      while (true) {
+        final before = await part.exists() ? await part.length() : 0;
+        try {
+          if (before < n.size) await _more(n, part, before);
+          break;
+        } on FileSystemException {
+          rethrow;
+        } on IOException catch (_) {
+          if (await _wait(part, before, tries++)) tries = 0;
+        } on TimeoutException catch (_) {
+          if (await _wait(part, before, tries++)) tries = 0;
+        }
+      }
+      if (_stop) throw const _Stopped();
+      if (!await _whole(part.path, n.size, n.sha256)) throw const FormatException();
+      _ready = await part.rename(to.path);
+      _end('');
+    } on _Stopped {
+      await _gone(part);
+      _end('');
+    } on FormatException {
+      await _gone(part);
+      _end('The download wasn\'t whole, so it was thrown away. Try again.');
+    } on FileSystemException catch (e) {
+      await _gone(part);
+      _end(const {28, 112}.contains(e.osError?.errorCode) ? 'There isn\'t enough room on this device for the update.' : 'The update couldn\'t be kept on this device. Try again.');
+    } catch (_) {
+      had = await part.exists() ? (await part.length() / n.size).clamp(0, 1) : 0;
+      _end('The connection is too bad right now. What came so far is kept, and it goes on from there.');
+    }
+  }
+
+  void _end(String s) {
+    going = null;
+    if (_ready != null || s.isEmpty) had = 0;
+    _say(s);
+  }
+
+  static Future<void> _gone(File f) => f.delete().then((_) {}, onError: (_) {});
+
+  /// Waits before the next try, longer each time. True if something came, so
+  /// that a slow line isn't given up on.
+  Future<bool> _wait(File part, int before, int tries) async {
+    final came = (await part.exists() ? await part.length() : 0) > before;
+    if (!came && tries >= waits.length) throw const _GaveUp();
+    _say('The connection broke off. Ark goes on by itself.');
+    final until = DateTime.now().add(waits[came ? 0 : tries]);
+    while (DateTime.now().isBefore(until)) {
+      if (_stop) throw const _Stopped();
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    _say('');
+    return came;
+  }
+
+  Future<void> _more(Newer n, File part, int before) async {
+    final (from, bytes) = await fetch(n.file, before);
+    if (from != 0 && from != before) throw const FormatException();
+    final out = await part.open(mode: from == 0 ? FileMode.write : FileMode.append);
+    var size = from, shown = from;
+    try {
+      await for (final b in bytes) {
+        if (_stop) throw const _Stopped();
+        size += b.length;
+        if (size > n.size) throw const FormatException();
+        await out.writeFrom(b);
         if (size - shown > n.size / 100) {
           shown = size;
           going = size / n.size;
           notifyListeners();
-          await out.flush();
         }
       }
+      await out.flush();
+    } finally {
       await out.close();
-      sum.close();
-      final got = [for (final b in (await sum.hash()).bytes) b.toRadixString(16).padLeft(2, '0')].join();
-      if (size != n.size || got != n.sha256) throw const FormatException();
-      _ready = to;
-      going = null;
-      _say('');
-    } catch (e) {
-      await out?.close().onError((_, _) {});
-      await to.delete().then((_) {}, onError: (_) {});
-      going = null;
-      _say(e is FormatException ? 'The download wasn\'t whole, so it was thrown away. Try again.' : 'The download stopped. Try again when the connection is better.');
     }
+    // Broken off without a word.
+    if (size < n.size) throw const HttpException('short');
   }
 
   /// Puts it in. On Windows Ark closes and comes back; on Android the phone
   /// asks first. Says what's wrong, or null.
   Future<String?> put() async {
-    final f = _ready;
-    if (f == null) return null;
+    final f = _ready, n = newer;
+    if (f == null || n == null) return null;
     try {
-      if (!windows) return await ark.native.install(f.path) == 'allow' ? 'Allow Ark to install its updates there, then come back and tap Update again.' : null;
+      // Looked at once more, right before it's used.
+      if (!await _whole(f.path, n.size, n.sha256)) {
+        _ready = null;
+        await _gone(f);
+        _say('');
+        return 'The update was damaged, so it was thrown away. Try again.';
+      }
+      if (!windows) {
+        final how = await ark.native.install(f.path);
+        if (how == 'allow') return 'Allow Ark to install its updates there, then come back and tap Update again.';
+        if (how == null || how == 'asked') return null;
+        _ready = null;
+        await _gone(f);
+        _say('');
+        return answered(how);
+      }
       if (ark.tape.going) return 'A recording is being made. Finish it first.';
       await saveAll();
       // The installer waits until this one is gone, and opens the new one.
@@ -188,9 +310,18 @@ class Updates extends ChangeNotifier {
   static String answered(String how) => switch (how) {
         'stopped' => 'Not updated.',
         'key' => 'This update is signed with a new key, so it can\'t go over the Ark that\'s here. Save your recovery key, uninstall Ark, and install the new one from the releases page.',
+        'other' => 'That file isn\'t a newer Ark, so it was thrown away.',
         'room' => 'There isn\'t enough room on this phone for the update.',
         _ => 'Android didn\'t take the update.',
       };
+}
+
+class _Stopped implements Exception {
+  const _Stopped();
+}
+
+class _GaveUp implements Exception {
+  const _GaveUp();
 }
 
 /// On Home while there's a newer Ark; in Settings always, with the switch.
@@ -213,12 +344,12 @@ class UpdateCard extends StatelessWidget {
               if (u.portable) Padding(padding: const EdgeInsets.only(top: 6), child: Text('This is the portable Ark: close it, and unpack the new one over it or beside it. Your notes stay.', style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
               const SizedBox(height: 14),
               if (u.going case final double g)
-                Row(children: [Expanded(child: LinearProgressIndicator(value: g, minHeight: 8, borderRadius: BorderRadius.circular(4))), const SizedBox(width: 12), Text('${(g * 100).round()}%', style: TextStyle(fontFamily: round, fontWeight: FontWeight.w700, color: look.ink))])
+                Row(children: [Expanded(child: LinearProgressIndicator(value: g, minHeight: 8, borderRadius: BorderRadius.circular(4))), const SizedBox(width: 12), Text('${(g * 100).round()}%', style: TextStyle(fontFamily: round, fontWeight: FontWeight.w700, color: look.ink)), IconButton(tooltip: 'Stop the download', icon: const Icon(Icons.close_rounded, size: 20), onPressed: u.stop)])
               else
                 Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                   if (u.portable) FilledButton.icon(icon: const Icon(Icons.download_rounded, size: 20), label: Text('Download (${(n.size / 1000000).round()} MB)'), onPressed: () => launchUrl(n.file, mode: LaunchMode.externalApplication)) else FilledButton.icon(
                     icon: Icon(u.windows ? Icons.restart_alt_rounded : Icons.system_update_rounded, size: 20),
-                    label: Text(!u.ready ? 'Update (${(n.size / 1000000).round()} MB)' : u.windows ? 'Restart and update' : 'Update'),
+                    label: Text(!u.ready && u.had > 0 ? 'Go on from ${(u.had * 100).round()}%' : !u.ready ? 'Update (${(n.size / 1000000).round()} MB)' : u.windows ? 'Restart and update' : 'Update'),
                     onPressed: () async {
                       if (!u.ready) await u.get();
                       if (!u.ready || !context.mounted || (u.windows && !u.ready)) return;

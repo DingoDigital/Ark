@@ -339,17 +339,56 @@ class _RichViewState extends State<RichView> {
 }
 
 /// The scriptures a text cites, to tap.
-class Cites extends StatelessWidget {
-  const Cites(this.text, {super.key, this.top = 8});
+class Cites extends StatefulWidget {
+  const Cites(this.text, {super.key, this.top});
   final String text;
-  final double top;
+
+  /// The room above: a line of the text, if nothing is said.
+  final double? top;
+  @override
+  State<Cites> createState() => _CitesState();
+}
+
+class _CitesState extends State<Cites> {
+  /// Null until it's opened or closed by hand: then a long list starts closed.
+  bool? _open;
   @override
   Widget build(BuildContext context) {
     final go = Go.maybeOf(context);
     if (go == null || !go.ark.bubbles) return const SizedBox.shrink();
     // Line by line: only one that changed is gone through again.
-    final all = {for (final l in text.split('\n')) for (final r in go.ark.refs(l)) r.to}.take(24);
-    return all.isEmpty ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: top), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c))]));
+    final all = {for (final l in widget.text.split('\n')) for (final r in go.ark.refs(l)) r.to}, open = _open ?? all.length <= 12, look = Look.of(context);
+    if (all.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: EdgeInsets.only(top: widget.top ?? go.ark.letters * 1.3),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (all.length > 3)
+          Semantics(
+            button: true,
+            expanded: open,
+            label: open ? 'Hide the references' : 'Show the references',
+            excludeSemantics: true,
+            onTap: () => setState(() => _open = !open),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _open = !open),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(2, 5, 6, 5),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(open ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 22, color: look.ink.withValues(alpha: .75)),
+                  const SizedBox(width: 4),
+                  Text('${all.length} references', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: look.ink.withValues(alpha: .78))),
+                ]),
+              ),
+            ),
+          ),
+        if (open || all.length <= 3)
+          Padding(
+            padding: EdgeInsets.only(top: all.length > 3 ? 4 : 0),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c))]),
+          ),
+      ]),
+    );
   }
 }
 

@@ -289,6 +289,20 @@ class Backup {
       }
     }
 
+    // A coloured note without highlighted words hangs on a highlight that
+    // covers none: that's the only place JW Library has for its colour.
+    int? tinted(Record r) {
+      final t = _tint(r, records);
+      if (t == null) return null;
+      final id = marks[t.$1];
+      if (id != null) {
+        db.execute('update UserMark set ColorIndex = ? where UserMarkId = ?', [t.$2, id]);
+        return id;
+      }
+      db.execute('insert into UserMark (ColorIndex, LocationId, StyleIndex, UserMarkGuid, Version) values (?,?,0,?,1)', [t.$2, place(r['place']! as String), t.$1]);
+      return marks[t.$1] = db.lastInsertRowId;
+    }
+
     final notes = <String, int>{for (final n in db.select('select NoteId, Guid from Note')) n['Guid'] as String: n['NoteId'] as int};
     for (final r in records.all.where((r) => r.kind == 'note' && !_apart(records, r))) {
       final id = notes[r.id];
@@ -304,7 +318,7 @@ class Backup {
       if (id == null) {
         final block = r['block'] as List?, at = r['place'] as String?;
         db.execute('insert into Note (Guid, UserMarkId, LocationId, Title, Content, LastModified, Created, BlockType, BlockIdentifier) values (?,?,?,?,?,?,?,?,?)',
-            [r.id, marks[r['mark']], at == null ? null : place(at), r['title'] ?? '', r['text'] ?? '', modified, r['created'] ?? modified, block?[0] ?? 0, block?[1]]);
+            [r.id, marks[r['mark']] ?? tinted(r), at == null ? null : place(at), r['title'] ?? '', r['text'] ?? '', modified, r['created'] ?? modified, block?[0] ?? 0, block?[1]]);
         notes[r.id] = db.lastInsertRowId;
       } else {
         final was = there['note/${r.id}']!;
@@ -317,6 +331,7 @@ class Backup {
           final block = r['block'] as List?, at = r['place'] as String?;
           db.execute('update Note set LocationId = ?, UserMarkId = null, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), block?[0] ?? 0, block?[1], modified, id]);
         }
+        if (_tint(r, records) != null) db.execute('update Note set UserMarkId = ?, LastModified = ? where NoteId = ?', [tinted(r), modified, id]);
       }
     }
 
@@ -402,6 +417,15 @@ class Backup {
         );
       }).$1;
 
+  /// The highlight without words that a coloured note needs, and its colour.
+  /// The same on every device. Null: it has a highlight, no colour or no place.
+  static (String, int)? _tint(Record r, Records records) {
+    final colour = r['tint'], at = r['place'], mark = r['mark'];
+    if (colour is! int || colour < 1 || at == null || mark != null && !(records['mark/$mark']?.gone ?? true)) return null;
+    final h = [for (final b in const DartSha256().hashSync(utf8.encode('tint|${r.id}|$at')).bytes.take(16)) b.toRadixString(16).padLeft(2, '0')].join();
+    return ('${h.substring(0, 8)}-${h.substring(8, 12)}-${h.substring(12, 16)}-${h.substring(16, 20)}-${h.substring(20)}', colour);
+  }
+
   static void _ranges(CommonDatabase db, int mark, Record r) {
     for (final w in r['words']! as List) {
       final [type, ident, start, end] = w as List;
@@ -425,8 +449,11 @@ class Backup {
       }
       if (r.gone != (now == null)) doubt('a missing ${r.kind}');
       if (now == null) continue;
-      if (r['moved'] == true && now['mark'] != null && now['mark'] != r['mark']) doubt('a note on a highlight it left');
+      final tint = r.kind == 'note' ? _tint(r, records) : null;
+      if (tint != null && (now['mark'] != tint.$1 || holds['mark/${tint.$1}']?['colour'] != tint.$2 || canonical(holds['mark/${tint.$1}']!['words']) != '[]')) doubt('a note\'s colour');
+      if (tint == null && r['moved'] == true && now['mark'] != null && now['mark'] != r['mark']) doubt('a note on a highlight it left');
       for (final f in r.names.where(checked.contains)) {
+        if (f == 'mark' && tint != null) continue; // proven above
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
         if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
       }

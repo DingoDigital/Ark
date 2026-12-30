@@ -144,7 +144,7 @@ class _BrowsePageState extends State<BrowsePage> {
   static int _answers(Study study) => study.answers.values.fold(0, (n, all) => n + all.length);
 
   /// Each highlight once, however many verses it runs over: place and colour.
-  List<(String, int, Place)> _marks(Study study) => [for (final r in ark.records.of('mark')) if (r['place'] case final String k) (r.id, r['colour'] as int? ?? 0, Place.parse(k))];
+  List<(String, int, Place)> _marks(Study study) => [for (final r in ark.records.of('mark')) if ((r['words'] as List?)?.isNotEmpty ?? true) if (r['place'] case final String k) (r.id, r['colour'] as int? ?? 0, Place.parse(k))];
 
   List<Widget> _shown(BuildContext context, Look look, Study study, Extras? more, bool none) {
     Widget quiet(String t) => Padding(padding: const EdgeInsets.fromLTRB(30, 20, 30, 20), child: Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)));

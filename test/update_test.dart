@@ -31,7 +31,7 @@ void main() {
   testWidgets('the portable one is told, and fetches nothing by itself', (t) async {
     final ark = await open(t, phone, samples: false), u = Updates(ark, build: 11, windows: true, portable: true, ask: () async => release(12, [1])..['assets'] = [
       for (final n in ['Ark-Windows.exe', 'Ark-Windows-Portable.zip']) {'name': n, 'size': 9000000, 'digest': 'sha256:${sum([1])}', 'browser_download_url': '${Newer.page}/download/build-12/$n'},
-    ], fetch: (_) => throw StateError('fetched'));
+    ], fetch: (_, _) => throw StateError('fetched'));
     addTearDown(u.dispose);
     await t.runAsync(u.look);
     expect(u.newer!.file.path, endsWith('Ark-Windows-Portable.zip'));
@@ -46,7 +46,7 @@ void main() {
   testWidgets('a newer Ark is offered, fetched, checked and handed to Android', (t) async {
     final native = TestNative(), ark = await open(t, phone, samples: false, native: native), file = List.filled(5000, 7);
     var sent = [...file]..[9] = 8;
-    final u = Updates(ark, build: 11, windows: false, portable: false, ask: () async => release(12, file), fetch: (_) => Stream.fromIterable([for (var i = 0; i < 5000; i += 500) sent.sublist(i, i + 500)]));
+    final u = Updates(ark, build: 11, windows: false, portable: false, ask: () async => release(12, file), fetch: (_, _) async => (0, Stream.fromIterable([for (var i = 0; i < 5000; i += 500) sent.sublist(i, i + 500)])));
     addTearDown(u.dispose);
     await t.runAsync(u.look);
     expect(u.newer!.build, 12);
@@ -58,14 +58,14 @@ void main() {
     await settle(t);
     expect(u.ready, isFalse);
     expect(u.said, contains('thrown away'));
-    expect(File('${ark.folder}/update/ark.apk').existsSync(), isFalse);
+    expect(Directory('${ark.folder}/update').listSync(), isEmpty);
     sent = file;
     await t.runAsync(u.get);
     await settle(t);
     expect(u.ready, isTrue);
     await t.tap(find.text('Update'));
     await settle(t);
-    expect(native.installs.single, endsWith('update/ark.apk'));
+    expect(native.installs.single, allOf(contains('update/ark-12-'), endsWith('.apk')));
     expect(find.textContaining('Allow Ark'), findsOneWidget);
     await t.pump(const Duration(seconds: 6));
     await settle(t);
@@ -73,5 +73,80 @@ void main() {
     await settle(t);
     expect(native.installs.length, 2);
     expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a bad connection only makes it slower, and one file at most stays', (t) async {
+    final ark = await open(t, phone, samples: false), file = [for (var i = 0; i < 5000; i++) i % 251], from = <int>[];
+    var works = false;
+    Updates make(int build) => Updates(ark, build: build, windows: false, portable: false, waits: const [Duration.zero, Duration.zero], ask: () async => release(12, file), fetch: (_, at) async {
+          from.add(at);
+          if (!works && from.length > 2) throw const SocketException('gone');
+          // Breaks off after 1000 more, or says nothing more at all.
+          Stream<List<int>> some() async* {
+            yield file.sublist(at, works ? file.length : at + 1000);
+            if (!works) throw const HttpException('broken');
+          }
+          return (at, some());
+        });
+    List<String> kept() => [for (final f in Directory('${ark.folder}/update').listSync()) f.path.split('/').last];
+    final u = make(11);
+    addTearDown(u.dispose);
+    await t.runAsync(() async {
+      await Directory('${ark.folder}/update').create();
+      await File('${ark.folder}/update/ark-9-old.apk').writeAsString('old');
+      await u.look();
+      expect(kept(), isEmpty, reason: 'an older one goes');
+      await u.get();
+      expect((u.ready, u.going), (false, null));
+      expect(from, [0, 1000, 2000, 2000, 2000]);
+      expect(u.said, contains('goes on from there'));
+      expect(u.had, .4);
+    });
+    // Ark was closed meanwhile; the next one goes on.
+    final v = make(11);
+    addTearDown(v.dispose);
+    await t.runAsync(() async {
+      await v.look();
+      expect(v.had, .4);
+      works = true;
+      await v.get();
+      expect((from.last, v.ready), (2000, true));
+      expect(kept().single, endsWith('.apk'));
+      // Opened again before it's put in: still ready.
+      final w = make(11);
+      await w.look();
+      expect(w.ready, isTrue);
+      w.dispose();
+      // Once it's in, nothing stays.
+      final x = make(12);
+      await x.look();
+      expect(kept(), isEmpty);
+      x.dispose();
+    });
+  });
+
+  testWidgets('a download can be stopped, and what was changed on the disk is never put in', (t) async {
+    final native = TestNative(), ark = await open(t, phone, samples: false, native: native), file = List.filled(5000, 7);
+    late Updates u;
+    var stop = true;
+    u = Updates(ark, build: 11, windows: false, portable: false, ask: () async => release(12, file), fetch: (_, at) async => (0, () async* {
+          yield file.sublist(0, 2000);
+          if (stop) u.stop();
+          yield file.sublist(2000);
+        }()));
+    addTearDown(u.dispose);
+    await t.runAsync(() async {
+      await u.look();
+      await u.get();
+      expect((u.ready, u.going, u.said, u.had), (false, null, '', 0));
+      expect(Directory('${ark.folder}/update').listSync(), isEmpty);
+      stop = false;
+      await u.get();
+      expect(u.ready, isTrue);
+      final f = Directory('${ark.folder}/update').listSync().single as File;
+      await f.writeAsBytes([...file]..[3] = 1);
+      expect(await u.put(), contains('damaged'));
+      expect((u.ready, f.existsSync(), native.installs.length), (false, false, 0));
+    });
   });
 }

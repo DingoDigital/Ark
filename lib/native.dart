@@ -18,6 +18,9 @@ class Native {
   /// must be let first.
   Future<String?> install(String path) => _line.invokeMethod<String>('install', path);
 
+  /// Lets Android delete its own copy of an update that was never put in.
+  Future<void> forgetInstalls() => _line.invokeMethod<void>('forget installs');
+
   /// The next file that was shared, with its name; each comes once.
   Future<(String, Uint8List)?> incoming() async => Platform.isAndroid ? _named(await _line.invokeMapMethod<String, Object?>('take')) : null;
 

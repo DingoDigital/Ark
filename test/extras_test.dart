@@ -1,0 +1,207 @@
+import 'package:ark/ark.dart';
+import 'package:ark/go.dart';
+import 'package:ark/jw/place.dart';
+import 'package:ark/reader/quote.dart';
+import 'package:ark/scripture.dart';
+import 'package:ark/under.dart';
+import 'package:ark/update.dart';
+import 'package:ark/verse_box.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'app_test.dart' show phone, surface;
+import 'try_ark.dart';
+
+Finder words(String w) => find.textContaining(w, findRichText: true);
+
+void main() {
+  Future<Ark> note(WidgetTester t, String text) async {
+    final ark = await open(t, surface, samples: false, bible: true);
+    await t.runAsync(() => ark.saveNote('n', title: 'T', text: text, put: const Put(Place.verse(5, 6), block: [2, 1])));
+    Go.of(t.element(find.byType(Scaffold).last)).verse(5, 6);
+    await settle(t);
+    return ark;
+  }
+
+  testWidgets('a long list of references folds, and can be left out', (t) async {
+    final ark = await note(t, [for (var i = 1; i <= 21; i++) 'Gen 1:$i'].join('\n'));
+    await t.tap(find.text('T').hitTestable().first);
+    await settle(t);
+    await t.pump(const Duration(milliseconds: 350));
+    expect(find.text('21 references'), findsWidgets);
+    expect(find.text('Genesis 1:21'), findsNothing);
+    final b = find.text('21 references').last;
+    await t.ensureVisible(b);
+    await settle(t);
+    await t.tap(b);
+    await settle(t);
+    expect(find.text('Genesis 1:21'), findsOneWidget, reason: 'all of them, however many');
+    await t.tap(find.text('21 references').last);
+    await settle(t);
+    expect(find.text('Genesis 1:21'), findsNothing);
+    await t.runAsync(() => ark.setBubbles(false));
+    await settle(t);
+    expect(find.text('21 references'), findsNothing);
+  });
+
+  testWidgets('the small Bible opens the verses while a note is written', (t) async {
+    final ark = await note(t, 'Gen 1:5');
+    await t.tap(words('Gen 1:5').hitTestable().first);
+    await settle(t);
+    // Every letter of the test's font is as wide as the font is high.
+    final r = t.getRect(find.byType(Underlined)), at = r.topLeft + Offset('Gen 1:5'.length * ark.letters * .9 + 5, 5);
+    await t.runAsync(() => ark.choose('bible signs', false));
+    await settle(t);
+    await t.tapAt(at);
+    await t.pumpAndSettle();
+    expect(find.byType(VerseBox), findsNothing);
+    await t.runAsync(() => ark.choose('bible signs', true));
+    await settle(t);
+    await t.pump(const Duration(seconds: 1));
+    await t.tapAt(at);
+    await t.pumpAndSettle();
+    expect(find.byType(VerseBox), findsOneWidget);
+  });
+
+  testWidgets('the boxes show what is around, keep the place in colour, and let words be copied', (t) async {
+    String? copied;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') copied = (c.arguments as Map)['text'] as String;
+      return null;
+    });
+    Future<void> copy(Offset from, Offset to) async {
+      copied = null;
+      final m = await t.startGesture(from, kind: PointerDeviceKind.mouse);
+      await t.pump(const Duration(milliseconds: 20));
+      await m.moveTo(to);
+      await t.pump();
+      await m.up();
+      await t.pumpAndSettle();
+      await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await t.pumpAndSettle();
+    }
+
+    await note(t, 'x');
+    final go = Go.of(t.element(find.byType(Scaffold).last));
+    go.open(pubsIn('w26.01 2 ¶1').single);
+    await settle(t, until: () => words('SOME words').evaluate().isNotEmpty);
+    final box = find.byType(PubBox), cited = find.descendant(of: box, matching: words('SOME words'));
+    // The article's name is above it, one line shows, and it can be scrolled to.
+    final s = t.state<ScrollableState>(find.descendant(of: box, matching: find.byType(Scrollable)).first).position;
+    expect((s.minScrollExtent < 0, s.pixels < 0), (true, true));
+    expect(find.descendant(of: box, matching: words('In a box')), findsOneWidget);
+    final coloured = find.ancestor(of: cited, matching: find.byWidgetPredicate((w) => w is Container && w.decoration is BoxDecoration));
+    expect(coloured, findsOneWidget);
+    s.jumpTo(s.minScrollExtent);
+    await t.pumpAndSettle();
+    expect(find.descendant(of: box, matching: words('A Made-up Article')).hitTestable(), findsWidgets);
+    expect(coloured, findsOneWidget, reason: 'still told apart');
+    final r = t.getRect(cited.first);
+    await copy(r.topLeft + const Offset(1, 5), r.topLeft + const Offset(90, 5));
+    expect(copied, startsWith('SOME'));
+    await t.tap(find.byTooltip('Close'));
+    await settle(t);
+    go.open(citesIn('Gen 1:5').single);
+    await settle(t);
+    final verse = find.descendant(of: find.byType(VerseBox), matching: find.byType(RichText)).last, v = t.getRect(find.descendant(of: find.byType(VerseBox), matching: find.byType(Scrollable)).first);
+    expect(verse, findsWidgets);
+    await copy(v.topLeft + const Offset(20, 40), v.topLeft + const Offset(200, 40));
+    expect(copied, isNotEmpty);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a scripture in a box opens a box of its own on top, and the first stays', (t) async {
+    for (final size in [surface, phone]) {
+      final ark = await open(t, size, samples: false, bible: true);
+      final go = Go.of(t.element(find.byType(Scaffold).last)), pub = pubsIn('w26.01 2 ¶1').single;
+      go.open(pub);
+      await settle(t, until: () => words('SOME words').evaluate().isNotEmpty);
+      final box = find.byType(PubBox), verse = find.byType(VerseBox), first = t.getRect(box);
+      await t.tapOnText(find.textRange.ofSubstring('Ps. 1:1'));
+      await settle(t);
+      expect((box.evaluate().length, verse.evaluate().length), (1, 1));
+      expect(t.getRect(box), first, reason: 'the first stays where it was');
+      final second = t.getRect(verse);
+      expect((second.top - first.top).abs(), greaterThan(40), reason: 'its name can still be read and dragged');
+      expect(second.overlaps(first), isTrue);
+      // A third, on the second.
+      Go.of(t.element(find.descendant(of: verse, matching: find.byType(Scrollable)).first)).open(citesIn('Gen 1:5').single);
+      await settle(t);
+      expect(verse, findsNWidgets(2));
+      expect(t.getRect(verse.last).topLeft, isNot(second.topLeft));
+      // Asked for again it's the same one, and comes to the front.
+      Go.of(t.element(find.descendant(of: box, matching: find.byType(Scrollable)).first)).open(citesIn('Ps. 1:1').single);
+      await settle(t);
+      expect(verse, findsNWidgets(2));
+      expect(t.widget<VerseBox>(verse.last).cite, citesIn('Ps. 1:1').single);
+      // Touched, the first comes to the front.
+      await t.tapAt(first.topLeft + const Offset(24, 24));
+      await settle(t);
+      expect(t.widgetList(find.byWidgetPredicate((w) => w is PubBox || w is VerseBox)).last, isA<PubBox>());
+      // Closed one at a time; from the page one takes the place of them all.
+      await t.tap(find.descendant(of: box, matching: find.byTooltip('Close')));
+      await settle(t);
+      expect((box.evaluate().length, verse.evaluate().length), (0, 2));
+      go.open(pub);
+      await settle(t, until: () => find.descendant(of: box, matching: words('SOME words')).evaluate().isNotEmpty);
+      expect((box.evaluate().length, verse.evaluate().length), (1, 0));
+      expect(t.takeException(), isNull);
+      expect(ark.locked, isFalse);
+    }
+  });
+
+  testWidgets('a note on a whole chapter keeps its colour, also back from JW Library', (t) async {
+    final ark = await note(t, 'x');
+    int colour() => ark.study.notes.singleWhere((n) => n.id == 'c').colour;
+    Future<void> put(int c) async {
+      await t.runAsync(() => ark.saveNote('c', title: 'On the chapter', colour: c, mark: ark.study.notes.where((n) => n.id == 'c').firstOrNull?.mark, put: ark.study.notes.any((n) => n.id == 'c') ? null : const Put(Place.verse(5, 6))));
+      await settle(t);
+    }
+
+    await put(3);
+    expect(colour(), 3);
+    await put(5);
+    expect(colour(), 5);
+    // As it comes back from JW Library: on a highlight without words.
+    await t.runAsync(() => ark.save([(kind: 'mark', id: 'bare', fields: {'colour': 5, 'place': const Place.verse(5, 6).key, 'words': <Object>[], 'style': 0, 'version': 1}), (kind: 'note', id: 'c', fields: {'mark': 'bare'})]));
+    await settle(t);
+    expect(colour(), 5);
+    expect(ark.hasWords('bare'), isFalse);
+    await put(2);
+    expect(colour(), 2);
+    // Moved, it takes the colour along.
+    await t.runAsync(() => ark.saveNote('c', put: const Put(Place.verse(5, 7))));
+    await settle(t);
+    expect(colour(), 2);
+    expect(ark.records['mark/bare']!.gone, isTrue, reason: 'it held nothing else');
+    await t.runAsync(() => ark.save([(kind: 'mark', id: 'bare', fields: {'gone': false, 'colour': 2}), (kind: 'note', id: 'c', fields: {'mark': 'bare'})]));
+    await settle(t);
+    await put(0);
+    expect(colour(), 0);
+    expect(ark.records['mark/bare']!.gone, isTrue, reason: 'it held nothing else');
+    await t.runAsync(() => ark.saveNote('c', colour: 4, mark: 'bare'));
+    await settle(t);
+    expect(colour(), 4, reason: 'a form that was open all along');
+  });
+
+  testWidgets('a newer Ark shows on the way to Settings', (t) async {
+    for (final size in [surface, phone]) {
+      final ark = await open(t, size, samples: false);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsNothing);
+      ark.updates.newer = Newer(99, 'Ark 9', '', Uri.parse(Newer.page), 1, '0' * 64);
+      // ignore: invalid_use_of_protected_member, invalid_use_of_visible_for_testing_member
+      ark.updates.notifyListeners();
+      await settle(t);
+      expect(find.byIcon(Icons.arrow_upward_rounded), findsOneWidget);
+      if (size == phone) {
+        await t.tap(find.text('More'));
+        await settle(t);
+        expect(find.text('Ark 9 is out'), findsWidgets);
+      }
+    }
+  });
+}

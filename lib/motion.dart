@@ -62,6 +62,7 @@ class _GlideState extends State<Glide> {
 }
 
 class GlideController extends ScrollController {
+  GlideController({super.keepScrollOffset});
   @override
   ScrollPosition createScrollPosition(ScrollPhysics physics, ScrollContext context, ScrollPosition? oldPosition) => _Gliding(physics: physics, context: context, initialPixels: initialScrollOffset, keepScrollOffset: keepScrollOffset, oldPosition: oldPosition, debugLabel: debugLabel);
 }

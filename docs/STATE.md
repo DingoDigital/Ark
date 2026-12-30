@@ -2,7 +2,7 @@
 
 **0.8.0** pushed to `main` on his word. New: CHANGELOG 28 to 33.
 
-On the working branch, not pushed: **0.9.0**, CHANGELOG 34 to 38.
+**0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
@@ -11,6 +11,8 @@ Waits for him:
 4. After 2027-01-01: a fresh backup from each device (`tool/inspect_backup.py`).
 5. A restore file through the share menu: is JW Library in the list?
 6. A real playlist from one device to another: does it arrive whole?
+7. A coloured note on a whole article, restored in JW Library: does it show the
+   colour there?
 
 Still open from the outset: a note on a whole book; audio on every device;
 changing the recovery key; iPhone. More on the planner.

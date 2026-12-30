@@ -120,16 +120,29 @@
    into the file that's restored.
 33. [~] 2026-12-30. "Verses" is gone from Notes: searching the Bible is the Bible
    tab's own search now. Searching everything still shows the first verses.
-34. [~] 2026-12-30. Stutters and lag while writing, and battery: a long note is no
+34. [x] -> 0.10.0, 2026-12-30. Stutters and lag while writing, and battery: a long note is no
    longer gone through for every letter, a save only draws what changed, syncing
    waits while he writes, the window's place isn't looked at every 4 seconds.
-35. [~] 2026-12-30. A note between the verses can go on with the whole window, also
+35. [x] -> 0.10.0, 2026-12-30. A note between the verses can go on with the whole window, also
    on a phone on its side. A button at the top hides or shows the notes; without
    them the text is in the middle.
-36. [~] 2026-12-30. Long notes are folded, with an arrow. Notes beside the text move
+36. [x] -> 0.10.0, 2026-12-30. Long notes are folded, with an arrow. Notes beside the text move
    down where they'd overlap; the text never has a gap.
-37. [~] 2026-12-30. Spelling (red) and a little grammar (blue), every English, words
+37. [x] -> 0.10.0, 2026-12-30. Spelling (red) and a little grammar (blue), every English, words
    learned from the Bible and publications, his own dictionary, correcting by
    itself separately for each (off until he turns it on).
-38. [~] 2026-12-30. Scriptures are underlined while writing and open with a tap;
+38. [x] -> 0.10.0, 2026-12-30. Scriptures are underlined while writing and open with a tap;
    "12v5", "12.5", "Dt" and two spaces count too.
+39. [x] -> 0.10.0, 2026-12-30. Text and notes scroll as one; while a note beside the text is
+   written each side scrolls by itself. No empty room under the text.
+40. [x] -> 0.10.0, 2026-12-30. The references under a note fold and nothing is cut off; a line
+   of room above; settings for the list and for a small Bible at each scripture.
+41. [x] -> 0.10.0, 2026-12-30. "w11 4/15 pp. 20, 21" and the like open: older issues from
+   their PDF, with the website as the way out.
+42. [x] -> 0.10.0, 2026-12-30. The floating boxes hold the whole article or chapter, keep the
+   place in colour, and their words can be copied. Boxes open on top of boxes.
+43. [x] -> 0.10.0, 2026-12-30. Updates: no files left behind, a download that survives a bad
+   connection, checked before it's installed; an arrow on Settings.
+44. [x] -> 0.10.0, 2026-12-30. A note without highlighted words keeps its colour, also in the
+   file for JW Library.
+45. [x] -> 0.10.0, 2026-12-30. "Push it when you're done with everything and tested."

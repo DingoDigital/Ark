@@ -82,6 +82,10 @@ How each area works and why. Read the section before changing it.
   lower when the one before is in the way, then with its verse's number.
 - `Fold`: at most eight lines or so, then an arrow. What's unfolded is only
   remembered while the page is open.
+- Read, it's one field: `_field` scrolls both, and the text waits at its end while
+  longer notes go on. While a note beside it is written the two come apart
+  (`_part`, nothing moves); after Done the note stays put and the text glides back
+  beside it (`_join`, `_back`). 40 under the last line, nothing more.
 - "The whole screen" is `Go.whole`: a `NotePage` in the same tab without Ark's bar.
   Under 480 high everything about the note goes below its words.
 
@@ -104,6 +108,14 @@ How each area works and why. Read the section before changing it.
 - `icon.svg` is a whole scene that runs on past its edges: Android cuts its own
   shape, Windows gets `icons/app.ico` (small sizes come closer to the boat).
   `node tool/icons.mjs` draws them all; the Windows job copies the `.ico` in.
+
+## Floating boxes (`lib/verse_box.dart`, `_open` in `lib/home.dart`)
+- The whole chapter or article is in it, opened at the place. That keeps a colour
+  behind it; what's around is grey until it's scrolled. Words can be selected.
+- A reference tapped in a box opens one on top, a step lower (`BoxPlace.on`); from
+  the page it takes the place of them all. Back and Esc close the one in front.
+- `Cites` (`lib/reading.dart`): the list under a note, folded when over 12. The small
+  Bible while writing is drawn by `lib/under.dart`.
 
 ## Movement (`lib/motion.dart`)
 - Only where it answers something: a highlight is drawn, a note unfolds, the
@@ -149,6 +161,11 @@ How each area works and why. Read the section before changing it.
 - The window's place is in `window.json` beside the vault.
 
 ## Updates (`lib/update.dart`)
+- A download goes on where it stopped (Range), waits longer each time, and is
+  checked against GitHub's SHA-256 before it's handed over; on Android also its name,
+  version and signer (`tool/MainActivity.kt`). At most one file is kept, and none
+  once it's in (`_tidy`, `Replaced`).
+- A newer one shows as an arrow on Settings.
 - Looks at the Releases page once a day. Android asks the person; on Windows the
   installer (`tool/windows.iss`) runs silently, waits for Ark to close, and opens the new one.
   The portable .zip (no `unins000.exe` beside it) only says there's a newer one.

@@ -4,7 +4,7 @@ import 'article.dart';
 /// "lff lesson 5" or "Song 138". Only the place: its words are looked up when
 /// it's opened (docs/READER.md).
 class PubCite {
-  const PubCite(this.publication, this.name, {this.document, this.first, this.last, this.page, this.part, this.from, this.to, this.words = '', this.start = 0, this.end = 0});
+  const PubCite(this.publication, this.name, {this.document, this.first, this.last, this.page, this.pageTo, this.part, this.from, this.to, this.words = '', this.start = 0, this.end = 0});
 
   /// As `Place.publication` has it: `w|20180600`.
   final String publication;
@@ -17,7 +17,7 @@ class PubCite {
 
   /// Or as people write it: the page, or the lesson, chapter or song; and the
   /// numbers printed at the paragraphs.
-  final int? page, part, from, to;
+  final int? page, pageTo, part, from, to;
 
   /// What it says, where the file that refers to it brings that along.
   final String words;
@@ -25,10 +25,10 @@ class PubCite {
   /// Where it stands in the text.
   final int start, end;
 
-  PubCite named(String name) => PubCite(publication, name, document: document, first: first, last: last, page: page, part: part, from: from, to: to);
-  Map<String, Object?> toJson() => {'pub': publication, 'name': name, 'doc': ?document, 'first': ?first, 'last': ?last, 'page': ?page, 'part': ?part, 'from': ?from, 'to': ?to};
+  PubCite named(String name) => PubCite(publication, name, document: document, first: first, last: last, page: page, pageTo: pageTo, part: part, from: from, to: to);
+  Map<String, Object?> toJson() => {'pub': publication, 'name': name, 'doc': ?document, 'first': ?first, 'last': ?last, 'page': ?page, 'to page': ?pageTo, 'part': ?part, 'from': ?from, 'to': ?to};
   PubCite.fromJson(Map<String, Object?> j)
-      : this(j['pub']! as String, j['name']! as String, document: j['doc'] as int?, first: j['first'] as int?, last: j['last'] as int?, page: j['page'] as int?, part: j['part'] as int?, from: j['from'] as int?, to: j['to'] as int?);
+      : this(j['pub']! as String, j['name']! as String, document: j['doc'] as int?, first: j['first'] as int?, last: j['last'] as int?, page: j['page'] as int?, pageTo: j['to page'] as int?, part: j['part'] as int?, from: j['from'] as int?, to: j['to'] as int?);
 
   @override
   bool operator ==(Object other) => other is PubCite && other.toJson().toString() == toJson().toString();
@@ -39,6 +39,10 @@ class PubCite {
 /// What a reference turned out to be.
 class Quote {
   const Quote(this.publication, this.title, this.document, this.article, this.blocks, {this.paragraph});
+
+  /// From an issue that's only there as a PDF: its pages have no number of
+  /// their own that a note could belong to.
+  bool get loose => document == 0;
 
   /// The publication's name, and the article's.
   final String publication, title;
@@ -51,15 +55,18 @@ class Quote {
 }
 
 const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const _s = '[\\s\u200b]*', _gap = '[\\s\u200b]+', _pages = '(?:pp?\\.$_s)?(\\d{1,4})(?:$_s[-–,]$_s\\d{1,4})?', _pars = '(?:,?$_s(?:¶|pars?\\.)$_s(\\d{1,3})(?:$_s[-–,]$_s(\\d{1,3}))?)?';
-final _magazine = RegExp('(?<![\\p{L}\\p{N}])(w|g)(\\d\\d)(?:\\.(\\d\\d)|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
+const _s = '[\\s\u200b]*', _gap = '[\\s\u200b]+', _pages = '(?:pp?\\.$_s)?(\\d{1,4})(?:$_s[-–,]$_s(\\d{1,4}))?', _pars = '(?:,?$_s(?:¶|pars?\\.)$_s(\\d{1,3})(?:$_s[-–,]$_s(\\d{1,3}))?)?';
+final _magazine = RegExp('(?<![\\p{L}\\p{N}])(wp|w|g)(\\d\\d)(?:\\.(\\d{1,2})|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
 final _book = RegExp(
-    '(?<![\\p{L}\\p{N}-])(lff|lfb|lmd|lvs|lv|th|bhs|bh|bt|jy|jr|cf|ia|cl|rr|wcg|kr|od|fg|it-[12]|ip-[12]|be|fy|jd|cj|re|dp|ypq|yp1|yp2|mrt|rs|sjj)$_gap(?:(?:lessons?|study|studies|chapters?|chaps?\\.?|ch\\.|songs?)$_gap(\\d{1,3})(?:[-–]\\d{1,3})?|(pp?\\.$_s)?(\\d{1,4})(?:$_s[-–]$_s\\d{1,4})?)$_pars(?!\\d|:)',
+    '(?<![\\p{L}\\p{N}-])(lff|lfb|lmd|lvs|lv|th|bhs|bh|bt|jy|jr|cf|ia|cl|rr|wcg|kr|od|fg|it-[12]|ip-[12]|be|fy|jd|cj|re|dp|ypq|yp1|yp2|mrt|rs|sjj)$_gap(?:(?:lessons?|study|studies|chapters?|chaps?\\.?|ch\\.|songs?)$_gap(\\d{1,3})(?:[-–]\\d{1,3})?|(pp?\\.$_s)?(\\d{1,4})(?:$_s[-–]$_s(\\d{1,4}))?)$_pars(?!\\d|:)',
     unicode: true);
 final _song = RegExp('(?<![\\p{L}\\p{N}])(?:Song|SONG)$_gap(\\d{1,3})(?!\\d|$_s:)', unicode: true);
 
 /// These are words too: "it will be 3 days".
 const _words = {'be', 're', 'th', 'od'};
+
+/// "pp. 20, 21" is two pages; "pp. 20, 3" isn't a range.
+int? _after(int? page, int? to) => page != null && to != null && to > page && to - page < 40 ? to : null;
 
 /// Every publication a text refers to, in the short way the publications do.
 List<PubCite> pubsIn(String text) {
@@ -68,14 +75,18 @@ List<PubCite> pubsIn(String text) {
   bool free(Match m) => out.every((o) => m.end <= o.start || m.start >= o.end);
   String said(Match m) => m[0]!.replaceAll(RegExp('[\\s\u200b]+'), ' ').trim();
   for (final m in _magazine.allMatches(text)) {
-    final yy = int.parse(m[2]!), year = yy < 50 ? 2000 + yy : 1900 + yy, month = n(m[3]) ?? n(m[4]) ?? _months.indexOf(m[6]!.toLowerCase()) + 1, day = n(m[5]) ?? 0;
+    final yy = int.parse(m[2]!), year = yy < 50 ? 2000 + yy : 1900 + yy, printed = n(m[3]) ?? n(m[4]) ?? _months.indexOf(m[6]!.toLowerCase()) + 1, day = n(m[5]) ?? 0;
+    // From 2016 on these two count their numbers, not the months.
+    final month = m[3] == null || year < 2016 || m[1] == 'w' ? printed : m[1] == 'wp' ? (year < 2018 ? printed * 2 - 1 : printed * 4 - 3) : year < 2018 ? printed * 2 : printed * 4 - 1;
+    // The issues of the 1st were for the public.
+    final symbol = m[1] == 'w' && day == 1 && year > 2007 && year < 2016 ? 'wp' : m[1];
     if (month < 1 || month > 12 || day > 31) continue;
-    out.add(PubCite('${m[1]}|${year * 10000 + month * 100 + day}', said(m), page: n(m[7]), from: n(m[8]), to: n(m[9]) ?? n(m[8]), start: m.start, end: m.end));
+    out.add(PubCite('$symbol|${year * 10000 + month * 100 + day}', said(m), page: n(m[7]), pageTo: _after(n(m[7]), n(m[8])), from: n(m[9]), to: n(m[10]) ?? n(m[9]), start: m.start, end: m.end));
   }
   for (final m in _book.allMatches(text)) {
-    if (!free(m) || m[2] == null && m[3] == null && m[5] == null && _words.contains(m[1])) continue;
+    if (!free(m) || m[2] == null && m[3] == null && m[6] == null && _words.contains(m[1])) continue;
     final song = m[1] == 'sjj';
-    out.add(PubCite('${m[1]}|0', said(m), part: n(m[2]) ?? (song ? n(m[4]) : null), page: song ? null : n(m[4]), from: n(m[5]), to: n(m[6]) ?? n(m[5]), start: m.start, end: m.end));
+    out.add(PubCite('${m[1]}|0', said(m), part: n(m[2]) ?? (song ? n(m[4]) : null), page: song ? null : n(m[4]), pageTo: song ? null : _after(n(m[4]), n(m[5])), from: n(m[6]), to: n(m[7]) ?? n(m[6]), start: m.start, end: m.end));
   }
   for (final m in _song.allMatches(text)) {
     if (free(m) && int.parse(m[1]!) > 0) out.add(PubCite('sjj|0', 'Song ${m[1]}', part: n(m[1]), start: m.start, end: m.end));

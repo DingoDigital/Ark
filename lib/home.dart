@@ -97,7 +97,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   KeyEventResult _early(KeyEvent e) => HardwareKeyboard.instance.isAltPressed ? _late(e) : KeyEventResult.ignored;
 
   void _back() {
-    if (_cite != null) return _close();
+    if (_boxed) return _close(_boxes.lastWhere((b) => !_going.contains(b.place)).place);
     if (_tab != Tab.home || (_deep[_tab] ?? false)) Navigator.of(context).maybePop();
   }
 
@@ -205,7 +205,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            for (final (t, i, name, under) in const [(Tab.audio, Icons.mic_none_rounded, 'Audio', 'Record, and keep sound files'), (Tab.browse, Icons.dataset_outlined, 'Browse', 'Counts, playlists, typed answers, bookmarks'), (Tab.settings, Icons.tune_rounded, 'Settings', 'JW Library, devices, look, security')]) Line(icon: i, title: name, under: under, onTap: () => Navigator.pop(context, t)),
+            for (final (t, i, name, under) in const [(Tab.audio, Icons.mic_none_rounded, 'Audio', 'Record, and keep sound files'), (Tab.browse, Icons.dataset_outlined, 'Browse', 'Counts, playlists, typed answers, bookmarks'), (Tab.settings, Icons.tune_rounded, 'Settings', 'JW Library, devices, look, security')]) Line(icon: t == Tab.settings && ark.updates.newer != null ? Icons.system_update_rounded : i, title: name, under: t == Tab.settings && ark.updates.newer != null ? '${ark.updates.newer!.name.isEmpty ? 'A newer Ark' : ark.updates.newer!.name} is out' : under, onTap: () => Navigator.pop(context, t)),
           ]),
         ),
       ),
@@ -223,45 +223,62 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
   void _sticky(Leaf? p, {String folder = ''}) => openSticky(context, ark, page: p, folder: folder);
 
-  /// A [Cite] or a [PubCite].
-  Object? _cite;
-  final _place = BoxPlace();
+  /// The floating boxes, the one in front last. [what] is a [Cite] or a [PubCite].
+  List<({Object what, BoxPlace place})> _boxes = [];
+  final _going = <BoxPlace>{};
+  bool get _boxed => _boxes.any((b) => !_going.contains(b.place));
 
-  void _close() => setState(() {
-        _cite = null;
-        _place.middle();
+  /// From the page it takes the place of what's open; from within a box
+  /// ([on]) it comes on top of that one.
+  void _open(Object what, [BoxPlace? on]) => setState(() {
+        final open = [for (final b in _boxes) if (!_going.contains(b.place)) b], had = open.where((b) => b.what == what).firstOrNull;
+        if (on == null) _going.addAll([for (final b in open) if (b != had) b.place]);
+        if (had != null) {
+          _boxes = [..._boxes.where((b) => b != had), had];
+        } else {
+          _boxes = [..._boxes, (what: what, place: on != null ? BoxPlace.on(on) : open.isEmpty ? BoxPlace() : BoxPlace.instead(open.first.place))];
+        }
       });
+  void _forward(BoxPlace p) {
+    if (_boxes.last.place == p || _going.contains(p)) return;
+    setState(() => _boxes = [..._boxes.where((b) => b.place != p), _boxes.firstWhere((b) => b.place == p)]);
+  }
+
+  /// One box, or all of them.
+  void _close([BoxPlace? p]) => setState(() => _going.addAll([for (final b in _boxes) if (p == null || b.place == p) b.place]));
 
   /// Over whatever is open: in the middle, until it's dragged somewhere.
-  Widget _box(Object c) => LayoutBuilder(
+  Widget _box(Object c, BoxPlace place) => LayoutBuilder(
         builder: (context, box) => CustomSingleChildLayout(
-          delegate: BoxLayout(_place),
-          child: RepaintBoundary(
-            child: c is PubCite
-                ? PubBox(
-                    key: ValueKey(c),
-                    ark: ark,
-                    cite: c,
-                    width: (box.maxWidth - 24).clamp(200.0, 430.0),
-                    most: box.maxHeight * .42,
-                    place: _place,
-                    onOpen: (p, d, at) {
-                      _close();
-                      _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: at));
-                    },
-                    onClose: _close,
-                  )
-                : VerseBox(
-              ark: ark,
-              cite: c as Cite,
-              width: (box.maxWidth - 24).clamp(200.0, 430.0),
-              most: box.maxHeight * .42,
-              place: _place,
-              onOpen: () {
-                _close();
-                _verse(c.book, c.chapter, c.first);
-              },
-              onClose: _close,
+          delegate: BoxLayout(place),
+          child: Listener(
+            onPointerDown: (_) => _forward(place),
+            child: RepaintBoundary(
+              child: c is PubCite
+                  ? PubBox(
+                      ark: ark,
+                      cite: c,
+                      width: (box.maxWidth - 24).clamp(200.0, 430.0),
+                      most: box.maxHeight * .42,
+                      place: place,
+                      onOpen: (p, d, at) {
+                        _close();
+                        _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: at));
+                      },
+                      onClose: () => _close(place),
+                    )
+                  : VerseBox(
+                      ark: ark,
+                      cite: c as Cite,
+                      width: (box.maxWidth - 24).clamp(200.0, 430.0),
+                      most: box.maxHeight * .42,
+                      place: place,
+                      onOpen: () {
+                        _close();
+                        _verse(c.book, c.chapter, c.first);
+                      },
+                      onClose: () => _close(place),
+                    ),
             ),
           ),
         ),
@@ -277,13 +294,23 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         final look = Look.of(context), wide = box.maxWidth >= 720, low = box.maxHeight < 700, tight = box.maxHeight < 480;
         const tabs = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.menu_book_outlined, Icons.menu_book_rounded, 'Bible'), (Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library'), (Icons.sticky_note_2_outlined, Icons.sticky_note_2_rounded, 'Notes'), (Icons.mic_none_rounded, Icons.mic_rounded, 'Audio'), (Icons.dataset_outlined, Icons.dataset_rounded, 'Browse'), (Icons.tune_rounded, Icons.tune_rounded, 'Settings')];
         Widget icon(IconData i, Color c) => Icon(i, size: wide ? 29 : 25, color: c);
+        // An arrow where a newer Ark can be put in.
+        Widget newer(Widget child) => ListenableBuilder(
+              listenable: ark.updates,
+              builder: (context, _) => ark.updates.newer == null ? child : Badge(padding: const EdgeInsets.all(1.5), largeSize: 17, backgroundColor: look.accent, label: Icon(Icons.arrow_upward_rounded, size: 14, color: look.dark ? look.card : Colors.white, semanticLabel: 'A newer Ark is out'), child: child),
+            );
         // A dot where a recording is being made.
-        Widget taping(Tab? t, Widget child) => t != null && t != Tab.audio ? child : ListenableBuilder(listenable: ark.tape, builder: (context, _) => Badge(isLabelVisible: ark.tape.going, smallSize: 10, backgroundColor: const Color(0xFFD04A52), child: child));
+        Widget taping(Tab? t, Widget child) {
+          if (t == Tab.settings) return newer(child);
+          if (t != null && t != Tab.audio) return child;
+          final dot = ListenableBuilder(listenable: ark.tape, builder: (context, _) => Badge(isLabelVisible: ark.tape.going, smallSize: 10, backgroundColor: const Color(0xFFD04A52), child: child));
+          return t == null ? newer(dot) : dot;
+        }
         final body = Go(
           key: _body,
           ark: ark,
-          cite: (c) => setState(() => _cite = c),
-          quote: (c) => setState(() => _cite = c),
+          cite: _open,
+          quote: _open,
           verse: _verse,
           document: (p, d, {paragraph}) => _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: paragraph)),
           publication: (p) => _push(VolumePage(ark: ark, publication: p)),
@@ -386,16 +413,19 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ),
                 ),
               if (wide && !alone && look.rail == look.page && look.edged) Container(width: 1, color: look.line),
-              Expanded(key: const ValueKey('pages'), child: Stack(children: [Positioned.fill(child: body), Positioned.fill(
-                  child: AnimatedSwitcher(
-                    duration: Duration(milliseconds: still(context) ? 0 : 200),
-                    reverseDuration: Duration(milliseconds: still(context) ? 0 : 130),
-                    switchInCurve: Curves.easeOutCubic,
-                    layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [for (final b in before) IgnorePointer(child: b), ?now]),
-                    transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), child: child)),
-                    child: switch (_cite) { null => null, final c => KeyedSubtree(key: ValueKey(c), child: Go.pass(_body.currentContext!, _box(c))) },
+              Expanded(key: const ValueKey('pages'), child: Stack(children: [Positioned.fill(child: body), for (final b in _boxes)
+                  Positioned.fill(
+                    key: ObjectKey(b.place),
+                    child: BoxRise(
+                      gone: _going.contains(b.place),
+                      onGone: () => setState(() {
+                        _boxes = [..._boxes.where((x) => x != b)];
+                        _going.remove(b.place);
+                      }),
+                      child: Go.pass(_body.currentContext!, _box(b.what, b.place), open: (what) => _open(what, b.place)),
+                    ),
                   ),
-                )])),
+                ])),
             ]),
             bottomNavigationBar: wide || typing || alone
                 ? null

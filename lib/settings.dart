@@ -21,7 +21,7 @@ import 'reading.dart';
 import 'study.dart' show Mark;
 import 'welcome.dart';
 
-const appVersion = '0.9.0';
+const appVersion = '0.10.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {
@@ -216,8 +216,17 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _editor(BuildContext context) => Narrow(children: [
         _panel([
           Pick(title: 'Width of a study', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
-          Pick(title: 'Scriptures you cite', under: 'Such as Gen 1:1-5. The same on every device.', chosen: ark.bubbles, all: const [(true, 'Links and bubbles'), (false, 'Links only')], onPick: ark.setBubbles),
           Pick(title: 'Formatting buttons', chosen: ark.toolsBelow, all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
+        ]),
+        _panel([
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            title: Text('References under a note', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.of(context).ink)),
+            subtitle: Text('A list of the scriptures and publications in it. In the words they can be tapped either way. The same on every device.', style: TextStyle(fontSize: 14, height: 1.4, color: Look.of(context).quiet)),
+            value: ark.bubbles,
+            onChanged: ark.setBubbles,
+          ),
+          _switch('A small Bible at each scripture', 'While you write. A tap on it opens the verses.', 'bible signs', true),
         ]),
         _panel([
           _switch('Check spelling', 'A red line. Every English is right: colour and color.', 'spelling', true),

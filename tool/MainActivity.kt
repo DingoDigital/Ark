@@ -12,6 +12,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
@@ -122,6 +123,7 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "rate" -> result.success(mapOf("now" to (shown()?.refreshRate?.toDouble() ?: 0.0), "best" to (shown()?.supportedModes?.maxOfOrNull { it.refreshRate }?.toDouble() ?: 0.0), "saver" to getSystemService(PowerManager::class.java).isPowerSaveMode))
                     "install" -> install(File(call.arguments as String), result)
+                    "forget installs" -> { forget(); result.success(null) }
                     "recording" -> {
                         val service = Intent(this, RecordingService::class.java)
                         if (call.arguments != true) stopService(service) else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service)
@@ -283,10 +285,14 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
         thread {
+            var open = -1
             try {
+                wrong(file)?.let { how -> return@thread runOnUiThread { result.success(how) } }
+                forget()
                 val installer = packageManager.packageInstaller
                 val about = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(packageName); setSize(file.length()) }
                 val id = installer.createSession(about)
+                open = id
                 installer.openSession(id).use { s ->
                     s.openWrite("ark", 0, file.length()).use { to -> file.inputStream().use { it.copyTo(to) }; s.fsync(to) }
                     val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
@@ -294,9 +300,30 @@ class MainActivity : FlutterFragmentActivity() {
                 }
                 runOnUiThread { result.success("asked") }
             } catch (e: Exception) {
+                if (open >= 0) try { packageManager.packageInstaller.abandonSession(open) } catch (_: Exception) {}
                 runOnUiThread { result.error("install", "Android couldn't take in the update.", null) }
             }
         }
+    }
+
+    /** Android keeps its own copy of an update until it's put in or given up. */
+    private fun forget() {
+        val installer = packageManager.packageInstaller
+        for (s in installer.mySessions) try { installer.abandonSession(s.sessionId) } catch (_: Exception) {}
+    }
+
+    /** What speaks against this file: it has to be Ark, newer, and signed with the same key. Android looks again itself. */
+    @Suppress("DEPRECATION")
+    private fun wrong(file: File): String? {
+        val signed = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else 0
+        val it = packageManager.getPackageArchiveInfo(file.path, signed) ?: return "other"
+        val me = packageManager.getPackageInfo(packageName, signed)
+        if (it.packageName != packageName) return "other"
+        if (Build.VERSION.SDK_INT < 28) return if (it.versionCode <= me.versionCode) "other" else null
+        if (it.longVersionCode <= me.longVersionCode) return "other"
+        val new = it.signingInfo?.apkContentsSigners?.toSet() ?: return null
+        val now = me.signingInfo?.apkContentsSigners?.toSet() ?: return null
+        return if (new.isNotEmpty() && new != now) "key" else null
     }
 
     private val installed = object : BroadcastReceiver() {
@@ -339,5 +366,12 @@ class RecordingService : Service() {
         val note = Notification.Builder(this, "recording").setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Ark is recording").setContentIntent(open).setOngoing(true).build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(1, note)
         return START_NOT_STICKY
+    }
+}
+
+/** Right after an update is in, also when Ark isn't opened: the file it came from goes. */
+class Replaced : BroadcastReceiver() {
+    override fun onReceive(context: Context, news: Intent) {
+        if (news.action == Intent.ACTION_MY_PACKAGE_REPLACED) File(context.filesDir, "update").deleteRecursively()
     }
 }

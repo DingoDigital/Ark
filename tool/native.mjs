@@ -35,6 +35,8 @@ if (what === 'android') {
   }
   // Ark: what keeps the microphone on while a recording is made.
   if (flutter) change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone"/>\n    </application>');
+  // Ark: throws the update's file away as soon as it's in.
+  if (flutter) change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <receiver android:name=".Replaced" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>\n    </application>');
   // Signing: the private upload key when the build has it, else the public test key (installs, but never for a store).
   const test = {file: at('tool/test-key.bin'), pass: 'test-key', alias: 'test'}, key = process.env.KEYSTORE ? {file: process.env.KEYSTORE, pass: null, alias: process.env.KEYSTORE_ALIAS || 'upload'} : test;
   const pass = key.pass ? JSON.stringify(key.pass) : 'System.getenv("KEYSTORE_PASSWORD")';

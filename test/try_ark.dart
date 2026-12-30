@@ -48,6 +48,8 @@ class TestNative extends Native {
   void listen(void Function() ready, {void Function(String)? installed}) => this.ready = ready;
   final installs = <String>[];
   @override
+  Future<void> forgetInstalls() async {}
+  @override
   Future<String?> install(String path) async {
     installs.add(path);
     return installs.length == 1 ? 'allow' : 'asked';

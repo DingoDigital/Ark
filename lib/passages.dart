@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -97,7 +98,7 @@ class Passages extends StatefulWidget {
   State<Passages> createState() => _PassagesState();
 }
 
-class _PassagesState extends State<Passages> {
+class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin {
   final _target = GlobalKey();
   ({int at, String id, Note? note, Put? put, String quote, Offset? tapped, Sheet sheet, GlobalKey key})? _open;
 
@@ -121,6 +122,8 @@ class _PassagesState extends State<Passages> {
   @override
   void dispose() {
     _toForm?.cancel();
+    _back.dispose();
+    _side.dispose();
     _status?.removeListener(_choosing);
     _scroll.dispose();
     super.dispose();
@@ -150,7 +153,53 @@ class _PassagesState extends State<Passages> {
   }
 
   /// [r] is where the words are on the screen; kept as on the whole page.
-  Rect _onPage(Rect r) => (_frame.currentContext!.findRenderObject()! as RenderBox).globalToLocal(r.topLeft).translate(0, _scroll.offset) & r.size;
+  Rect _onPage(Rect r) => (_frame.currentContext!.findRenderObject()! as RenderBox).globalToLocal(r.topLeft).translate(0, _at) & r.size;
+
+  /// How far the text is scrolled: beside longer notes it waits at its end.
+  double get _at => !_scroll.hasClients ? 0 : _scroll.offset - (_field?.held ?? 0);
+  RenderBeside? get _field => switch (_pair.currentContext?.findRenderObject()) { final RenderBeside b when b.attached && b.hasSize => b, _ => null };
+
+  // While a note beside the text is written, the two scroll by themselves
+  // (lib/beside.dart). Coming apart moves nothing. Going back, the note that
+  // was written stays where it is, and the text glides back beside it.
+  final _side = SideController(), _pair = GlobalKey();
+  bool _apart = false, _joining = false, _roomBeside = false;
+  double _from = 0, _toText = 0, _toNotes = 0, _wasText = 0, _wasNotes = 0;
+  late final AnimationController _back = AnimationController(vsync: this, duration: const Duration(milliseconds: 280))
+    ..addListener(() {
+      final t = Curves.easeInOutCubic.transform(_back.value);
+      // Either can be gone: the page was left, or the last note deleted.
+      if (_scroll.hasClients) _scroll.jumpTo(_wasText + (_toText - _wasText) * t);
+      if (_side.hasClients) _side.jumpTo(_wasNotes + (_toNotes - _wasNotes) * t);
+    })
+    ..addStatusListener((s) => s == AnimationStatus.completed ? setState(_together) : null);
+
+  void _part(double more) {
+    final now = _scroll.offset, field = _field;
+    _from = now + more;
+    _side.hasClients ? _side.position.correctPixels(_from) : _side.start = _from;
+    _scroll.position.correctPixels((field == null ? now : min(now, field.textMost)) + more);
+    _apart = true;
+  }
+
+  /// One field again, exactly where the two have come to stand.
+  void _together() {
+    if (!_joining) return;
+    _back.stop();
+    _apart = _joining = false;
+    if (_scroll.hasClients) _scroll.position.correctPixels(_toNotes);
+  }
+
+  void _join() {
+    final f = _field;
+    if (!_joining || f == null || !_side.hasClients || !_scroll.hasClients) return setState(() => _apart = _joining = false);
+    _wasText = _scroll.offset;
+    _wasNotes = _side.offset;
+    _toNotes = _wasNotes.clamp(0.0, f.most);
+    _toText = min(_toNotes, f.textMost);
+    if (still(context) || (_toText - _wasText).abs() + (_toNotes - _wasNotes).abs() < 1) return setState(_together);
+    _back.forward(from: 0);
+  }
 
   void _choose() {
     if (!mounted || _status?.value != SelectableRegionSelectionStatus.finalized) return;
@@ -192,6 +241,7 @@ class _PassagesState extends State<Passages> {
   }
 
   void _down(PointerDownEvent e) {
+    if (_joining) setState(_together);
     _wasUp = _picked;
     _downAt = e.position;
   }
@@ -301,13 +351,25 @@ class _PassagesState extends State<Passages> {
     final key = GlobalKey(), id = n?.id ?? Ark.newId(), slot = _slots[id] ??= GlobalKey(), was = n == null ? null : _topOf(slot);
     // The bar with the buttons takes room at the top; the page gives way by
     // just as much, so what was tapped stays under the finger.
-    if (_open == null && _above && _scroll.hasClients) _scroll.position.correctPixels(_scroll.offset + Tools.height);
+    _together();
+    final row = n == null && _field == null ? _topOf(_text(p)) : null;
+    if (_open == null && _scroll.hasClients) {
+      final more = _above ? Tools.height : 0.0;
+      _roomBeside && widget.ark.notesShown ? _part(more) : _scroll.position.correctPixels(_scroll.offset + more);
+    }
     setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: n == null ? null : _tap, sheet: NoteForm.sheetFor(n), key: key));
     _tap = null;
     // Another note further up may just have closed.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final now = was == null || !mounted ? null : _topOf(slot);
-      if (now != null && (now - was!).abs() > .5) _scroll.jumpTo((_scroll.offset + now - was).clamp(0.0, _scroll.position.maxScrollExtent));
+      if (now != null && (now - was!).abs() > .5) _by(now - was);
+      // The first note makes room for itself beside the text: the line that
+      // was tapped stays.
+      final line = row == null || !mounted ? null : _topOf(_text(p));
+      if (line != null && (line - row!).abs() > .5) {
+        _scroll.jumpTo((_scroll.offset + line - row).clamp(0.0, _scroll.position.maxScrollExtent));
+        if (_apart && _side.hasClients) _side.jumpTo(_side.offset + line - row);
+      }
     });
     // A new one unfolds first; then all of it should be on the screen.
     _toForm?.cancel();
@@ -316,10 +378,15 @@ class _PassagesState extends State<Passages> {
       final c = mounted ? key.currentContext : null, b = c?.findRenderObject() as RenderBox?, area = _frame.currentContext?.findRenderObject() as RenderBox?;
       if (c == null || b == null || area == null || !_scroll.hasClients) return;
       final top = area.globalToLocal(b.localToGlobal(Offset.zero)).dy, over = top + b.size.height + 12 - area.size.height;
-      if (over <= 0) return;
-      final to = (_scroll.offset + (over < top - 64 ? over : top - 64)).clamp(0.0, _scroll.position.maxScrollExtent);
-      still(context) ? _scroll.jumpTo(to) : _scroll.animateTo(to, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic);
+      if (over <= 0 && top >= 0) return;
+      _by(over > 0 && over < top - 64 ? over : top - 64, glide: !still(context));
     });
+  }
+
+  /// Scrolls what the notes are in: their own side, or the page.
+  void _by(double d, {bool glide = false}) {
+    final c = _apart && _side.hasClients ? _side : _scroll, p = c.position, to = (p.pixels + d).clamp(p.minScrollExtent, p.maxScrollExtent);
+    glide ? c.animateTo(to, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic) : c.jumpTo(to);
   }
 
   /// The same note with the window to itself.
@@ -333,7 +400,17 @@ class _PassagesState extends State<Passages> {
 
   void _done() {
     if (_open == null) return;
-    if (_above && _scroll.hasClients) _scroll.position.correctPixels((_scroll.offset - Tools.height).clamp(0.0, double.infinity));
+    final less = _above ? Tools.height : 0.0;
+    if (_apart && _side.hasClients && _scroll.hasClients) {
+      // A long note folds up again: its beginning comes onto the screen.
+      final area = _topOf(_frame), top = _topOf(_slots[_open!.id]), off = area == null || top == null ? 0.0 : min(0.0, top - area - 8);
+      _side.position.correctPixels(max(0, _side.offset - less + off));
+      _joining = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => mounted && _joining && !_back.isAnimating ? _join() : null);
+    } else {
+      _apart = false;
+    }
+    if (_scroll.hasClients) _scroll.position.correctPixels(max(0, _scroll.offset - less));
     setState(() => _open = null);
   }
 
@@ -346,9 +423,10 @@ class _PassagesState extends State<Passages> {
         // Without the notes the text is in the middle, and stays there while one
         // is written.
         final shown = widget.ark.notesShown, any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.pages.isNotEmpty);
-        final beside = box.maxWidth >= 720 && widget.ark.notesBeside && shown && any, open = _open;
+        _roomBeside = box.maxWidth >= 720 && widget.ark.notesBeside;
+        final beside = _roomBeside && shown && any, open = _open;
         _gutter = _room;
-        final page = SingleChildScrollView(
+        Widget page(double view) => SingleChildScrollView(
           controller: _scroll,
           child: Builder(builder: (context) {
             final here = SelectionContainer.maybeOf(context);
@@ -359,12 +437,14 @@ class _PassagesState extends State<Passages> {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: beside ? 1320 : 860),
                   child: Padding(
-                    padding: EdgeInsets.fromLTRB(6, 4, beside ? 24 : 16, open == null ? 40 : box.maxHeight * .6),
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      ...widget.top,
-                      if (widget.live != null) ..._asItLooks(beside) else ...beside ? _beside(here) : [for (final p in widget.all) _row(p, here)],
-                      ...widget.bottom,
-                    ]),
+                    padding: beside ? const EdgeInsets.fromLTRB(6, 0, 24, 0) : const EdgeInsets.fromLTRB(6, 4, 16, 40),
+                    child: beside
+                        ? _beside(here, view)
+                        : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                            ...widget.top,
+                            if (widget.live != null) ..._asItLooks() else for (final p in widget.all) _row(p, here),
+                            ...widget.bottom,
+                          ]),
                   ),
                 ),
               ),
@@ -375,14 +455,15 @@ class _PassagesState extends State<Passages> {
         return Column(children: [
           if (_above) ?tools,
           Expanded(
-            child: Stack(children: [
-              Positioned.fill(child: Listener(onPointerDown: _down, onPointerUp: _up, child: KeyedSubtree(key: _frame, child: widget.preview || widget.live != null ? page : SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page)))),
+            child: LayoutBuilder(builder: (context, room) => Stack(children: [
+              Positioned.fill(child: Listener(onPointerDown: _down, onPointerUp: _up, child: KeyedSubtree(key: _frame, child: widget.preview || widget.live != null ? page(room.maxHeight) : SelectionArea(key: _area, contextMenuBuilder: (_, _) => const SizedBox.shrink(), child: page(room.maxHeight))))),
               if (k != null)
                 Positioned.fill(
                   child: MarkBar(
                     key: ValueKey((k.at, k.mark?.id)),
                     at: k.at,
                     scroll: _scroll,
+                    offset: () => _at,
                     colour: k.mark?.colour,
                     onColour: k.mark == null && (k.words.isEmpty || !widget.canMark) ? null : (c) => _colour(k, c),
                     onNote: () => _noteOn(k),
@@ -403,16 +484,22 @@ class _PassagesState extends State<Passages> {
                     onRemove: k.mark == null ? null : () => _remove(k.mark!),
                   ),
                 ),
-            ]),
+            ])),
           ),
           if (!_above) ?tools,
         ]);
       });
 
-  /// The page as it looks, and all of its notes beside or under it.
-  List<Widget> _asItLooks(bool beside) {
+  /// The page as it looks, and all of its notes under it.
+  List<Widget> _asItLooks() => [
+        Padding(padding: const EdgeInsets.only(left: 10), child: _looks()),
+        const SizedBox(height: 14),
+        Padding(padding: const EdgeInsets.only(left: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _looksNotes())),
+      ];
+
+  Widget _looks() {
     final live = widget.live!, by = {for (final p in widget.all) p.id: p};
-    final page = LivePage(
+    return LivePage(
       key: _live,
       blocks: [for (final p in widget.all) if (p.block?.pid != null) p.block!],
       plan: live.plan,
@@ -428,36 +515,39 @@ class _PassagesState extends State<Passages> {
       onRef: Go.of(context).open,
       onLine: (pid, at) => _line(by[pid]!, at),
     );
-    final notes = [
+  }
+
+  List<Widget> _looksNotes() => [
       for (final p in widget.all) ...[
         if (p.addLabel != null && _open?.at != p.id) Padding(padding: const EdgeInsets.only(bottom: 10), child: Align(alignment: Alignment.centerLeft, child: Pill(p.addLabel!, icon: Icons.add_rounded, onTap: () => _write(p)))),
         ..._written(p),
       ],
     ];
-    return [
-      if (beside)
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const SizedBox(width: 10),
-          Expanded(flex: 6, child: page),
-          const SizedBox(width: 24),
-          Expanded(flex: 4, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: notes)),
-        ])
-      else ...[
-        Padding(padding: const EdgeInsets.only(left: 10), child: page),
-        const SizedBox(height: 14),
-        Padding(padding: const EdgeInsets.only(left: 10), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: notes)),
-      ],
-    ];
-  }
 
   /// The text goes on without a gap, whatever is written beside it.
-  List<Widget> _beside(SelectionRegistrar? here) {
-    final notes = <({int at, String? name, Widget note})>[];
-    for (final (i, p) in widget.all.indexed) {
+  Widget _beside(SelectionRegistrar? here, double view) {
+    final notes = <({int at, String? name, Widget note})>[], first = widget.top.length, looks = widget.live != null;
+    if (looks) notes.add((at: first, name: null, note: Column(key: const ValueKey('notes'), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: _looksNotes())));
+    for (final (i, p) in looks ? const <(int, Passage)>[] : widget.all.indexed) {
       final w = _written(p);
-      if (w.isNotEmpty) notes.add((at: i, name: p.number, note: Column(key: ValueKey(('notes', p.id)), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: w)));
+      if (w.isNotEmpty) notes.add((at: first + i, name: p.number, note: Column(key: ValueKey(('notes', p.id)), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: w)));
     }
-    return [Beside(text: [for (final p in widget.all) _row(p, here, under: false)], notes: notes)];
+    return Beside(
+      pair: _pair,
+      scroll: _scroll,
+      side: _side,
+      view: view,
+      apart: _apart,
+      joining: _joining,
+      from: _from,
+      part: looks ? .6 : .55,
+      text: [
+        ...widget.top,
+        if (looks) Padding(padding: const EdgeInsets.only(left: 10), child: _looks()) else for (final p in widget.all) _row(p, here, under: false),
+        ...widget.bottom,
+      ],
+      notes: notes,
+    );
   }
 
   /// The notes on [p], and the one being written first.
