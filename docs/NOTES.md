@@ -118,6 +118,7 @@ How each area works and why. Read the section before changing it.
 ## Updates (`lib/update.dart`)
 - Looks at the Releases page once a day. Android asks the person; on Windows the
   installer (`tool/windows.iss`) runs silently, waits for Ark to close, and opens the new one.
+  The portable .zip (no `unins000.exe` beside it) only says there's a newer one.
 
 ## Questions (`lib/questions.dart`)
 - Empty gives way to words, and two notes always both stay (`keepBoth`): neither

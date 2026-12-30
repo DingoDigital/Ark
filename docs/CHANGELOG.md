@@ -103,3 +103,5 @@
 25. [~] 2026-12-30. Windows as one .exe (an installer); pushed to `main`; Ark on
    dingodigital.app with download buttons to the latest release; the hub told
    about the brainstorm skill.
+26. [~] 2026-12-30. A portable .zip for Windows next to the installer, with its
+   own smaller link.

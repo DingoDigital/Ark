@@ -128,11 +128,14 @@ jobs:
       - run: flutter build windows --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
         # local_auth_windows still uses what Visual Studio 2026 calls deprecated.
         env: { CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS }
-      - name: One .exe that installs it
+      - name: One .exe that installs it, and a portable .zip
         shell: pwsh
         run: |
           # What Ark is built with, for a PC that has none of it yet.
           foreach ($d in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$env:SystemRoot\System32\$d" build\windows\x64\runner\Release }
+          New-Item -ItemType Directory -Force dist-apps, "$env:RUNNER_TEMP\zip" | Out-Null
+          Copy-Item build\windows\x64\runner\Release "$env:RUNNER_TEMP\zip\Ark" -Recurse
+          Compress-Archive "$env:RUNNER_TEMP\zip\Ark" dist-apps\Ark-Windows-Portable.zip
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           $version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version: *([0-9.]+)').Groups[1].Value
@@ -162,6 +165,13 @@ jobs:
           if (Test-Path "$app\data\left-over.txt") { throw "The files weren't replaced" }
           if ($now.Count -ne 1 -or $now[0].Id -eq $old[0].Id) { throw "The new one didn't open: $($now.Count)" }
           $now | Stop-Process
+          if (-not (Test-Path "$app\unins000.exe")) { throw "Ark couldn't tell it's the installed one" }
+          # The portable one: unpacked elsewhere, it opens and stays open.
+          Start-Sleep 2; Expand-Archive dist-apps\Ark-Windows-Portable.zip "$env:RUNNER_TEMP\portable"
+          $p = Start-Process "$env:RUNNER_TEMP\portable\Ark\ark.exe" -PassThru
+          Start-Sleep 10; $p.Refresh()
+          if ($p.HasExited -or -not $p.MainWindowTitle) { throw "The portable one didn't open" }
+          $p | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: windows-launch, path: "windows.png\nsetup1.log\nsetup2.log", if-no-files-found: ignore }
@@ -228,7 +238,7 @@ jobs:
         with: { name: android, path: dist }
       - uses: actions/download-artifact@v4
         with: { name: windows, path: dist }
-      - run: rm -f dist/*.aab   # no store for now: the .apk and the Windows .exe only, always under the same names (the website links to them)
+      - run: rm -f dist/*.aab   # no store for now: the .apk, the Windows .exe and its portable .zip only, always under the same names (the website links to them)
       - name: What it's called
         run: |
           echo "NAME=Ark $(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml) (build ${{ github.run_number }})" >> "$GITHUB_ENV"

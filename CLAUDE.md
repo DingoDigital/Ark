@@ -16,8 +16,8 @@ This page wins where they differ.
   engines to stay away; `"apps": true` starts the phone builds.
 - **"push"** = what's ready goes to `main` (CI checks and, once `"apps": true`,
   builds). No website. Only when Luca says it.
-- Apps are on (`"apps": true`): every push to `main` puts `Ark-Android.apk`
-  and `Ark-Windows.exe` on the repo's Releases page (the site and Ark's own updates
+- Apps are on (`"apps": true`): every push to `main` puts `Ark-Android.apk`,
+  `Ark-Windows.exe` and `Ark-Windows-Portable.zip` on the repo's Releases page (the site and Ark's own updates
   use these names: never change them). No store (Luca,
   2026-12-29); the Play job does nothing without its secret. iPhone only
   with `[ios]` in the commit message.

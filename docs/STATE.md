@@ -33,7 +33,7 @@ Moved from the session "JW Library backup automation" to the Ark session.
   link in `CLAUDE.md`. Every decision below is on it too.
 - Builds: `"apps": true`. Every push to `main` makes `Ark-Android.apk` (opened
   on an emulator in CI) and `Ark-Windows.exe` (an installer,
-  `tool/windows.iss`; CI installs, opens and updates it) on Releases. No store; the Play job is a
+  `tool/windows.iss`; CI installs, opens and updates it), with `Ark-Windows-Portable.zip` beside it, on Releases. No store; the Play job is a
   no-op without its secret; iPhone only with `[ios]`. Build 3 is the first
   good one. The app itself is still the starter's blank screen.
 

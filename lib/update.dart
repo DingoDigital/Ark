@@ -25,12 +25,12 @@ class Newer {
 
   /// Null when [release], as GitHub tells it, has nothing newer than [than]
   /// for this kind of device, or isn't whole.
-  static Newer? of(Map<String, Object?> release, {required int than, required bool windows}) {
+  static Newer? of(Map<String, Object?> release, {required int than, required bool windows, bool portable = false}) {
     final build = int.tryParse(RegExp(r'^build-(\d+)$').firstMatch('${release['tag_name']}')?[1] ?? '');
     if (build == null || build <= than) return null;
     for (final a in (release['assets'] as List? ?? const []).cast<Map<String, Object?>>()) {
       final digest = RegExp(r'^sha256:([0-9a-f]{64})$').firstMatch('${a['digest']}')?[1], size = a['size'], at = '${a['browser_download_url']}';
-      if (a['name'] != (windows ? 'Ark-Windows.exe' : 'Ark-Android.apk') || digest == null || size is! int || size <= 0 || size > 400000000 || !at.startsWith('$page/download/')) continue;
+      if (a['name'] != (portable ? 'Ark-Windows-Portable.zip' : windows ? 'Ark-Windows.exe' : 'Ark-Android.apk') || digest == null || size is! int || size <= 0 || size > 400000000 || !at.startsWith('$page/download/')) continue;
       return Newer(build, '${release['name'] ?? ''}', '${release['body'] ?? ''}'.trim(), Uri.parse(at), size, digest);
     }
     return null;
@@ -40,10 +40,16 @@ class Newer {
 /// Looks for a newer Ark, fetches it, checks it, and hands it over. Nothing is
 /// replaced before the user says so.
 class Updates extends ChangeNotifier {
-  Updates(this.ark, {this.build = thisBuild, bool? windows, this.ask = _ask, this.fetch = _fetch}) : windows = windows ?? Platform.isWindows;
+  Updates(this.ark, {this.build = thisBuild, bool? windows, bool? portable, this.ask = _ask, this.fetch = _fetch})
+      : windows = windows ?? Platform.isWindows,
+        portable = portable ?? Platform.isWindows && !File('${File(Platform.resolvedExecutable).parent.path}\\unins000.exe').existsSync();
   final Ark ark;
   final int build;
   final bool windows;
+
+  /// On Windows without the installer (it leaves its uninstaller beside Ark):
+  /// a newer one is offered, and he fetches and unpacks it himself.
+  final bool portable;
   final Future<Map<String, Object?>> Function() ask;
   final Stream<List<int>> Function(Uri) fetch;
 
@@ -105,13 +111,13 @@ class Updates extends ChangeNotifier {
     _looked = DateTime.now();
     if (!quiet) _say('');
     try {
-      final found = Newer.of(await ask(), than: build, windows: windows);
+      final found = Newer.of(await ask(), than: build, windows: windows, portable: portable);
       if (found?.build != newer?.build) _ready = null;
       newer = found;
       looking = false;
       _say(found == null ? 'This is the newest one.' : '');
       // Small, and no phone plan pays for it: it can be ready by itself.
-      if (found != null && windows && _ready == null) await get();
+      if (found != null && windows && !portable && _ready == null) await get();
     } catch (_) {
       looking = false;
       _say(quiet ? '' : 'Couldn\'t look for a newer version. Is this device online?');
@@ -121,7 +127,7 @@ class Updates extends ChangeNotifier {
   /// Fetches it. It only counts once every byte is what the build machine made.
   Future<void> get() async {
     final n = newer;
-    if (n == null || going != null || ready) return;
+    if (n == null || portable || going != null || ready) return;
     going = 0;
     _say('');
     final to = File('${_place.path}/${windows ? 'ark.exe' : 'ark.apk'}');
@@ -204,12 +210,13 @@ class UpdateCard extends StatelessWidget {
               Text(n.name.isEmpty ? 'A newer Ark' : '${n.name} is out', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: look.ink)),
               if (n.news.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(n.news, maxLines: 6, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.45, color: look.ink))),
               if (u.said.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(u.said, style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
+              if (u.portable) Padding(padding: const EdgeInsets.only(top: 6), child: Text('This is the portable Ark: close it, and unpack the new one over it or beside it. Your notes stay.', style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
               const SizedBox(height: 14),
               if (u.going case final double g)
                 Row(children: [Expanded(child: LinearProgressIndicator(value: g, minHeight: 8, borderRadius: BorderRadius.circular(4))), const SizedBox(width: 12), Text('${(g * 100).round()}%', style: TextStyle(fontFamily: round, fontWeight: FontWeight.w700, color: look.ink))])
               else
                 Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                  FilledButton.icon(
+                  if (u.portable) FilledButton.icon(icon: const Icon(Icons.download_rounded, size: 20), label: Text('Download (${(n.size / 1000000).round()} MB)'), onPressed: () => launchUrl(n.file, mode: LaunchMode.externalApplication)) else FilledButton.icon(
                     icon: Icon(u.windows ? Icons.restart_alt_rounded : Icons.system_update_rounded, size: 20),
                     label: Text(!u.ready ? 'Update (${(n.size / 1000000).round()} MB)' : u.windows ? 'Restart and update' : 'Update'),
                     onPressed: () async {
@@ -246,7 +253,7 @@ class UpdateLine extends StatelessWidget {
               SwitchListTile(
                 contentPadding: const EdgeInsets.symmetric(horizontal: 18),
                 title: Text('Look every day', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.of(context).ink)),
-                subtitle: Text(u.windows ? 'Ark fetches it, and you say when to restart.' : 'You\'re asked before anything is downloaded.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet)),
+                subtitle: Text(u.portable ? 'Ark tells you, and you download it.' : u.windows ? 'Ark fetches it, and you say when to restart.' : 'You\'re asked before anything is downloaded.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet)),
                 value: u.ark.choice('updates', true),
                 onChanged: (on) async {
                   await u.ark.choose('updates', on);
