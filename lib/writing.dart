@@ -105,14 +105,17 @@ class SaveState extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([saved, ark.steps]),
         builder: (context, _) {
-          final look = Look.of(context), s = saved.value, waits = s == 'Saved' && ark.syncing && ark.offline, c = colour ?? look.quiet;
+          final look = Look.of(context), s = saved.value, waits = s == 'Saved' && ark.syncing && ark.offline, c = colour ?? look.quiet, said = s.isEmpty ? 'Saves by itself' : waits ? 'Saved... waiting for connection' : s;
           return Semantics(
             liveRegion: true,
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
+            label: said,
+            excludeSemantics: true,
+            child: LayoutBuilder(builder: (context, box) => Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(s == 'Not saved' ? Icons.error_outline_rounded : waits ? Icons.cloud_off_rounded : s == 'Saved' ? Icons.check_circle_outline_rounded : s.isEmpty ? Icons.edit_outlined : Icons.sync_rounded, size: 16, color: c),
-              const SizedBox(width: 6),
-              Flexible(child: Text(s.isEmpty ? 'Saves by itself' : waits ? 'Saved... waiting for connection' : s, maxLines: 2, style: TextStyle(fontFamily: round, fontSize: 13, height: 1.2, fontWeight: FontWeight.w600, color: c))),
-            ]),
+              // No room for the word: the sign says it.
+              if (box.maxWidth > 80) const SizedBox(width: 6),
+              if (box.maxWidth > 80) Flexible(child: Text(said, maxLines: 2, style: TextStyle(fontFamily: round, fontSize: 13, height: 1.2, fontWeight: FontWeight.w600, color: c))),
+            ])),
           );
         },
       );
@@ -749,6 +752,15 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   late bool _titled = widget.big || widget.note == null || widget.note!.title.isNotEmpty;
   bool _placing = false, _deleted = false;
 
+  /// The title is only the highlighted words: the quotation stands for it,
+  /// until it gets one of its own.
+  late bool _echo = widget.note != null && Echo.of(widget.note!.title, widget.quote) == Echo.same;
+  void _retitle() {
+    setState(() => _titled = !(_echo = false));
+    _title.selection = TextSelection(baseOffset: 0, extentOffset: _title.text.length);
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _titleFocus.requestFocus() : null);
+  }
+
   Ark get ark => widget.ark;
 
   @override
@@ -873,8 +885,12 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     final tags = TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t));
 
     final sheet = [
-      if (widget.quote.isNotEmpty) Quoted(widget.quote, colour: _colour, size: size, face: ark.face),
-      if (_titled)
+      if (widget.quote.isNotEmpty)
+        ListenableBuilder(
+          listenable: _title,
+          builder: (context, _) => Echo.of(_title.text, widget.quote) == Echo.more ? const SizedBox.shrink() : GestureDetector(onTap: _echo && !reading ? _retitle : null, child: Quoted(widget.quote, colour: _colour, size: size, face: ark.face)),
+        ),
+      if (_titled && !_echo)
         IgnorePointer(
           key: _titleKey,
           ignoring: reading,
@@ -915,10 +931,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
               dots,
               Row(children: [
                 Expanded(child: state),
-                if (!_titled) IconButton(tooltip: 'Add a title', icon: const Icon(Icons.title_rounded), onPressed: () {
-                  setState(() => _titled = true);
-                  WidgetsBinding.instance.addPostFrameCallback((_) => _titleFocus.requestFocus());
-                }),
+                if (!_titled || _echo) IconButton(tooltip: 'Add a title', icon: const Icon(Icons.title_rounded), onPressed: _retitle),
                 IconButton(tooltip: 'Move to another place', icon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = !_placing)),
                 if (widget.onWhole != null) IconButton(tooltip: 'Write on the whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
                 delete,

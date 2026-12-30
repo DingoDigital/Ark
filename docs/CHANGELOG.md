@@ -149,3 +149,5 @@
 46. [~] 2026-12-30. "w91 12/15 pp. 8-13" didn't open. Ark now fetches the
    `.jwpub` itself where there's no EPUB (his decision), only its words. Files
    without any quotations opened as damaged; they open now, his own too.
+47. [~] 2026-12-30. The highlighted words stood in a note twice, as the quotation
+   and as the title. Shown once now; a title of his own stays with the quotation.

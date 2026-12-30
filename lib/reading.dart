@@ -395,6 +395,42 @@ class _CitesState extends State<Cites> {
 TextStyle noteTitle(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size * 1.12, height: 1.3, fontWeight: FontWeight.w700, color: look.ink, letterSpacing: 0);
 TextStyle noteWords(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size, height: 1.42, color: look.ink, letterSpacing: 0);
 
+/// What a note's title is to the highlighted words it's on.
+enum Echo {
+  /// Says something else: both are shown.
+  own,
+
+  /// Only those words, as JW Library fills in by itself: they're shown once.
+  same,
+
+  /// Those words and more: the title says it all.
+  more;
+
+  static final _word = RegExp(r'[\p{L}\p{M}\p{N}]+', unicode: true);
+  static List<String> _words(String s) => [for (final m in _word.allMatches(s.length > 1500 ? s.substring(0, 1500) : s)) m[0]!.toLowerCase()];
+
+  /// Quotation marks, capitals, spaces and full stops make no difference, nor
+  /// does a title that was cut short.
+  static Echo of(String title, String quote) {
+    final t = _words(title), q = _words(quote);
+    if (t.isEmpty || q.isEmpty) return own;
+    // The most words in a row that both have.
+    var most = 0, had = List.filled(q.length + 1, 0);
+    for (var i = 0; i < t.length; i++) {
+      final now = List.filled(q.length + 1, 0);
+      for (var j = 0; j < q.length; j++) {
+        final last = i == t.length - 1 && i > 2 && q[j].startsWith(t[i]);
+        if (t[i] == q[j] || last) most = max(most, now[j + 1] = had[j] + 1);
+      }
+      had = now;
+    }
+    // One word out of many can well be a title of one's own.
+    if (most == t.length && (most > 3 || most * 10 >= q.length * 6)) return same;
+    if (most * 10 >= q.length * 8 && (most > 2 || most * 10 >= t.length * 6)) return more;
+    return own;
+  }
+}
+
 /// The highlighted words a note is about.
 class Quoted extends StatelessWidget {
   const Quoted(this.words, {super.key, required this.colour, required this.size, required this.face});
@@ -424,11 +460,11 @@ class NoteText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), words = noteWords(face, size, look);
+    final look = Look.of(context), words = noteWords(face, size, look), heading = quote.isEmpty ? Echo.own : Echo.of(note.title, quote);
     final foot = [for (final t in note.tags) '#$t', if (from) 'from ${note.device}'].join('  ');
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      if (quote.isNotEmpty) Quoted(quote, colour: note.colour, size: size, face: face),
-      if (note.title.isNotEmpty) Text(note.title, style: noteTitle(face, size, look)),
+      if (quote.isNotEmpty && heading != Echo.more) Quoted(quote, colour: note.colour, size: size, face: face),
+      if (note.title.isNotEmpty && heading != Echo.same) Text(note.title, style: noteTitle(face, size, look)),
       if (note.text.isNotEmpty) lines == null ? RichView(note.rich.rich, style: words) : Text(note.text.replaceAll(RegExp('[☐☑] '), ''), maxLines: lines, overflow: TextOverflow.ellipsis, style: words),
       if (lines == null) Cites('${note.title}\n${note.text}'),
       if (foot.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(foot, style: TextStyle(fontSize: 13, color: look.dark || note.colour > 0 ? look.ink.withValues(alpha: .78) : look.quiet))),

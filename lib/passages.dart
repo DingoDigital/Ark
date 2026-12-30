@@ -326,8 +326,23 @@ class _PassagesState extends State<Passages> with SingleTickerProviderStateMixin
   /// The words of [p] that a highlight is on.
   String _quote(Passage p, String? mark) {
     final b = p.block, m = mark == null || b == null ? null : p.marks.where((m) => m.id == mark).firstOrNull;
-    final s = m == null ? null : widget.ark.counting.count.span(b!.text, m.start, m.end, skip: b.skip);
-    return s == null ? '' : b!.text.substring(s.$1, s.$2);
+    if (m == null) return '';
+    String? words(int i) {
+      if (i < 0 || i >= widget.all.length) return null;
+      final b = widget.all[i].block, m = widget.all[i].marks.where((m) => m.id == mark).firstOrNull;
+      final s = b == null || m == null ? null : widget.ark.counting.count.span(b.text, m.start, m.end, skip: b.skip);
+      return s == null ? null : b!.text.substring(s.$1, s.$2);
+    }
+
+    // It can go on over the next verses or paragraphs.
+    final at = widget.all.indexWhere((x) => x.id == p.id), out = [?words(at)];
+    for (var i = at - 1; words(i) != null; i--) {
+      out.insert(0, words(i)!);
+    }
+    for (var i = at + 1; words(i) != null; i++) {
+      out.add(words(i)!);
+    }
+    return out.join('\n');
   }
 
   /// What was drawn and hasn't changed is used again, so that a tap only costs

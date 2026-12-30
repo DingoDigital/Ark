@@ -167,6 +167,18 @@ void main() {
         await shot(t, '$name-66-tap');
         await back();
         await back();
+        await t.runAsync(() => ark.save([
+              for (final (i, title) in const ['“Made-up words stand here.”', 'A title of my own', 'Made-up words stand here, and what they mean to me'].indexed) ...[
+                (kind: 'mark', id: 'q$i', fields: {'colour': i + 1, 'place': const Place.verse(8, 1).key, 'words': [[2, i * 2 + 1, 0, 6]], 'style': 0, 'version': 1}),
+                (kind: 'note', id: 'q$i', fields: {'mark': 'q$i', 'place': const Place.verse(8, 1).key, 'block': [2, i * 2 + 1], 'title': title, 'text': 'What I think about it.', 'created': '2026-12-30T00:00:00Z', 'modified': '2026-12-30T00:00:00Z'}),
+              ],
+            ]));
+        where.verse(8, 1);
+        await settle(t);
+        await shot(t, '$name-70-titles');
+        await t.tap(find.textContaining('What I think', findRichText: true).hitTestable().first);
+        await shot(t, '$name-71-title-open');
+        await back();
         final many = [for (var i = 1; i <= 26; i++) 'Gen 1:$i'].join(', ');
         await t.runAsync(() => ark.saveNote('many', title: 'Many scriptures', text: 'See Rom 12:2 and w26.01 2 ¶1 and $many.', put: const Put(Place.verse(6, 1))));
         ark.updates.newer = Newer(99, 'Ark 0.99', '', Uri.parse(Newer.page), 1, '0' * 64);

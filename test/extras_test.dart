@@ -2,6 +2,7 @@ import 'package:ark/ark.dart';
 import 'package:ark/go.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reader/quote.dart';
+import 'package:ark/reading.dart' show Echo, Quoted;
 import 'package:ark/scripture.dart';
 import 'package:ark/under.dart';
 import 'package:ark/update.dart';
@@ -186,6 +187,71 @@ void main() {
     await t.runAsync(() => ark.saveNote('c', colour: 4, mark: 'bare'));
     await settle(t);
     expect(colour(), 4, reason: 'a form that was open all along');
+  });
+
+  test('a title that only repeats the highlighted words is told from one of its own', () {
+    const q = 'be transformed by making your mind over, so that you may prove to yourselves';
+    for (final (title, how) in [
+      (q, Echo.same), ('“Be transformed by making your mind over, so that you may prove to yourselves.”', Echo.same), //
+      ('be transformed by making your mi…', Echo.same), ('making your mind over', Echo.same), //
+      ('Mind', Echo.own), ('Your mind', Echo.own), ('How to change', Echo.own), ('', Echo.own), ('Be transformed how?', Echo.own), //
+      ('Ro 12:2: $q!', Echo.more), ('$q – but how?', Echo.more),
+    ]) {
+      expect(Echo.of(title, q), how, reason: title);
+    }
+    expect([Echo.of('Joy', 'joy'), Echo.of('Joy that lasts for ever', 'joy'), Echo.of('x', '')], [Echo.same, Echo.own, Echo.own]);
+    expect(Echo.of('愛は決して絶えません', '愛は決して絶えません。'), Echo.same);
+  });
+
+  testWidgets('highlighted words are shown once, and the note can still get its own title', (t) async {
+    final ark = await note(t, 'x');
+    await t.runAsync(() => ark.save([
+          (kind: 'mark', id: 'm', fields: {'colour': 2, 'place': const Place.verse(5, 6).key, 'words': [[2, 3, 0, 5], [2, 4, 0, 3]], 'style': 0, 'version': 1}),
+          (kind: 'note', id: 'n', fields: {'mark': 'm', 'block': [2, 3], 'title': 'Made-up words stand here for verse 3 Made-up words', 'text': 'My thought'}),
+        ]));
+    await settle(t);
+    final quoted = find.byType(Quoted);
+    expect(quoted, findsOneWidget);
+    expect(t.widget<Quoted>(quoted).words, contains('\n'), reason: 'both verses');
+    // As JW Library fills it in.
+    final title = t.widget<Quoted>(quoted).words.replaceAll('\n', ' ');
+    await t.runAsync(() => ark.saveNote('n', title: title));
+    await settle(t);
+    expect(find.text(title), findsOneWidget, reason: 'once, as the quotation');
+    final at = t.getRect(quoted);
+    await t.tap(words('My thought').hitTestable().first);
+    await settle(t);
+    expect(quoted, findsOneWidget);
+    expect(t.getRect(quoted).top, closeTo(at.top, 1), reason: 'nothing moves');
+    expect(find.widgetWithText(TextField, title), findsNothing);
+    // Its own title: the old one is selected, and typing replaces it.
+    await t.ensureVisible(find.byTooltip('Add a title'));
+    await settle(t);
+    await t.tap(find.byTooltip('Add a title'));
+    await settle(t);
+    final field = find.widgetWithText(TextField, title);
+    expect(t.widget<TextField>(field).controller!.selection.textInside(title), title);
+    await t.enterText(field, 'About joy');
+    await settle(t);
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(quoted, findsOneWidget);
+    expect(ark.study.notes.single.title, 'About joy');
+    await t.ensureVisible(find.byTooltip('Done'));
+    await settle(t);
+    await t.tap(find.byTooltip('Done'));
+    await settle(t);
+    expect((quoted.evaluate().length, find.text('About joy').evaluate().length), (1, 1));
+    // Untouched, a title stays exactly as it was.
+    await t.runAsync(() => ark.saveNote('n', title: title));
+    await settle(t);
+    await t.tap(words('My thought').hitTestable().first);
+    await settle(t);
+    await t.ensureVisible(find.byTooltip('Done'));
+    await settle(t);
+    await t.tap(find.byTooltip('Done'));
+    await settle(t);
+    expect(ark.study.notes.single.title, title);
   });
 
   testWidgets('a newer Ark shows on the way to Settings', (t) async {
