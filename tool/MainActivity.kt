@@ -6,13 +6,18 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.Settings
 import android.view.Display
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -20,9 +25,12 @@ import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 import kotlin.concurrent.thread
 
 /** Takes in a shared backup and saves files where Luca says (lib/native.dart). */
@@ -34,17 +42,13 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        ContextCompat.registerReceiver(this, installed, IntentFilter(INSTALLED), ContextCompat.RECEIVER_NOT_EXPORTED)
         askForRate()
     }
 
     // Some phones forget what was asked while the app is away.
     override fun onResume() {
         super.onResume()
-        askForRate()
-    }
-
-    override fun onFlutterUiDisplayed() {
-        super.onFlutterUiDisplayed()
         askForRate()
     }
 
@@ -84,6 +88,11 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
+        // Only once something is drawn is there a surface to ask for.
+        engine.renderer.addIsDisplayingFlutterUiListener(object : FlutterUiDisplayListener {
+            override fun onFlutterUiDisplayed() = askForRate()
+            override fun onFlutterUiNoLongerDisplayed() {}
+        })
         // Opened again from the recent apps: that share was dealt with then.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) incoming = fileIn(intent)
         line = MethodChannel(engine.dartExecutor.binaryMessenger, "ark").also {
@@ -102,6 +111,7 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(null)
                     }
                     "rate" -> result.success(mapOf("now" to (shown()?.refreshRate?.toDouble() ?: 0.0), "best" to (shown()?.supportedModes?.maxOfOrNull { it.refreshRate }?.toDouble() ?: 0.0), "saver" to getSystemService(PowerManager::class.java).isPowerSaveMode))
+                    "install" -> install(File(call.arguments as String), result)
                     "recording" -> {
                         val service = Intent(this, RecordingService::class.java)
                         if (call.arguments != true) stopService(service) else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service)
@@ -176,7 +186,57 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private companion object { const val SAVE = 7301 }
+    /** Hands a newer Ark to Android, which asks before it changes anything. Answers "allow" when Ark first has to be
+     * let install apps: the setting for it is then open. */
+    private fun install(file: File, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                return result.success("allow")
+            } catch (e: RuntimeException) {
+                return result.error("install", "This phone doesn't let Ark install its own update.", null)
+            }
+        }
+        thread {
+            try {
+                val installer = packageManager.packageInstaller
+                val about = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(packageName); setSize(file.length()) }
+                val id = installer.createSession(about)
+                installer.openSession(id).use { s ->
+                    s.openWrite("ark", 0, file.length()).use { to -> file.inputStream().use { it.copyTo(to) }; s.fsync(to) }
+                    val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                    s.commit(PendingIntent.getBroadcast(this, id, Intent(INSTALLED).setPackage(packageName), flags).intentSender)
+                }
+                runOnUiThread { result.success("asked") }
+            } catch (e: Exception) {
+                runOnUiThread { result.error("install", "Android couldn't take in the update.", null) }
+            }
+        }
+    }
+
+    private val installed = object : BroadcastReceiver() {
+        @Suppress("DEPRECATION")
+        override fun onReceive(context: Context, news: Intent) {
+            when (news.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
+                PackageInstaller.STATUS_PENDING_USER_ACTION -> news.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)?.let { startActivity(it) }
+                PackageInstaller.STATUS_SUCCESS -> {}
+                PackageInstaller.STATUS_FAILURE_ABORTED -> line?.invokeMethod("install", "stopped")
+                PackageInstaller.STATUS_FAILURE_CONFLICT, PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> line?.invokeMethod("install", "key")
+                PackageInstaller.STATUS_FAILURE_STORAGE -> line?.invokeMethod("install", "room")
+                else -> line?.invokeMethod("install", "failed")
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(installed)
+        super.onDestroy()
+    }
+
+    private companion object {
+        const val INSTALLED = "com.dingo.ark.INSTALLED"
+        const val SAVE = 7301
+    }
 }
 
 /** Only there while a recording is made: without it Android mutes the microphone once the screen is off. */
