@@ -146,35 +146,35 @@
 44. [x] -> 0.10.0, 2026-12-30. A note without highlighted words keeps its colour, also in the
    file for JW Library.
 45. [x] -> 0.10.0, 2026-12-30. "Push it when you're done with everything and tested."
-46. [~] 2026-12-30. "w91 12/15 pp. 8-13" didn't open. Ark now fetches the
+46. [x] 2026-12-30. "w91 12/15 pp. 8-13" didn't open. Ark now fetches the
    `.jwpub` itself where there's no EPUB (his decision), only its words. Files
    without any quotations opened as damaged; they open now, his own too.
-47. [~] 2026-12-30. The highlighted words stood in a note twice, as the quotation
+47. [x] 2026-12-30. The highlighted words stood in a note twice, as the quotation
    and as the title. Shown once now; a title of his own stays with the quotation.
-48. [~] 2026-12-30. A finer look with Apple's Notes in mind and a flavour of its own: rows
+48. [x] 2026-12-30. A finer look with Apple's Notes in mind and a flavour of its own: rows
    in groups, signs in the sunset's colours, soft corners, buttons together on a
    slip, things that glide instead of jump, the boat where a page is empty.
    Small buttons on a coloured note take its colour. Nothing is drawn at rest
    (`test/rest_test.dart`).
-49. [~] 2026-12-30. The format bar stands over the note only, in its colour. In it, and with
+49. [x] 2026-12-30. The format bar stands over the note only, in its colour. In it, and with
    Ctrl+K: a finder that links scriptures (with their words or without) and
    publications, by title, date, issue, page and paragraph, books and Insight.
-50. [~] 2026-12-30. Ctrl+Right at the end of a text with several paragraphs went to the
+50. [x] 2026-12-30. Ctrl+Right at the end of a text with several paragraphs went to the
    top of the page. It stays at the end.
-51. [~] 2026-12-30. A note on a whole chapter wasn't at the chapter in JW Library. In
+51. [x] 2026-12-30. A note on a whole chapter wasn't at the chapter in JW Library. In
    Ark's file it's on the first verse now, also those restored before.
-52. [~] 2026-12-30. Sticky notes: bullet points, and their references open, in the note and
+52. [x] 2026-12-30. Sticky notes: bullet points, and their references open, in the note and
    in the list. The phone's back button closes a floating box first.
-53. [~] 2026-12-30. Sticky notes pinned to a place in a study, new or there already. A tap
+53. [x] 2026-12-30. Sticky notes pinned to a place in a study, new or there already. A tap
    on the pin brings the note up, and the note says where it's pinned.
-54. [~] 2026-12-30. A note written in is the same as the note read: letters, place, size,
+54. [x] 2026-12-30. A note written in is the same as the note read: letters, place, size,
    references. The cursor lands where it was tapped (`test/still_test.dart`).
-55. [~] 2026-12-30. Phone: the keyboard moves the page with it, picture by picture; the top
+55. [x] 2026-12-30. Phone: the keyboard moves the page with it, picture by picture; the top
    bar folds away, buttons stand above the keys; the page goes up while lines are added.
-56. [~] 2026-12-30. Notes: Saved at the foot, rare things under three dots, X closes, whole
+56. [x] 2026-12-30. Notes: Saved at the foot, rare things under three dots, X closes, whole
    screen from the Notes page too. The small Bible sign is gone; tap an underlined
    reference for "Open".
-57. [~] 2026-12-30. References under notes stay folded or open everywhere, as last left.
-58. [~] 2026-12-30. Settings regrouped: letters and size of notes, size of the boxes
+57. [x] 2026-12-30. References under notes stay folded or open everywhere, as last left.
+58. [x] 2026-12-30. Settings regrouped: letters and size of notes, size of the boxes
    (75 to 200 %), buttons above or below. The box of a quote shows its article, with the
    quoted words marked.
