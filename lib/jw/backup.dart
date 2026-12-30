@@ -68,6 +68,53 @@ class Backup {
   /// What it holds, in the form the vault takes in.
   Holding read() => _with(database, (db) => _read(db)).$1;
 
+  /// What a database alone holds.
+  static Holding holdingOf(Uint8List database) => _with(database, _read).$1;
+
+  /// A database as JW Library has it open, with what's still in its log
+  /// worked in. [log] is the file ending in -wal; a half-written end of it
+  /// doesn't count, just as SQLite itself would see it.
+  static Uint8List settled(Uint8List database, Uint8List log) {
+    if (database.length < 100 || String.fromCharCodes(database.take(15)) != 'SQLite format 3') throw const BackupError('JW Library\'s notes can\'t be opened from outside on this PC.');
+    final disk = InMemoryFileSystem(name: 'ark-${_disks++}');
+    disk.fileData['/user.db'] = Uint8Buffer()..addAll(database);
+    if (log.isNotEmpty) disk.fileData['/user.db-wal'] = Uint8Buffer()..addAll(log);
+    sqlite3.registerVirtualFileSystem(disk);
+    try {
+      final db = sqlite3.open('/user.db', vfs: disk.name);
+      try {
+        // Alone with it, SQLite needs no shared memory for the log.
+        db.execute('pragma locking_mode = exclusive; pragma temp_store = memory');
+        final schema = db.userVersion;
+        if (schema != knownSchema) throw BackupError('This JW Library is a version Ark doesn\'t know yet (format $schema). Nothing was changed. Ark needs an update first.');
+        if (db.select('pragma integrity_check').first.values.first != 'ok') throw const BackupError('JW Library\'s notes didn\'t pass the check. Nothing was changed.');
+        db.execute('pragma journal_mode = delete');
+      } finally {
+        db.close();
+      }
+      final out = Uint8List.fromList(disk.fileData['/user.db']!);
+      out[18] = database[18];
+      out[19] = database[19];
+      return out;
+    } finally {
+      sqlite3.unregisterVirtualFileSystem(disk);
+    }
+  }
+
+  /// This backup with a newer [db] of the same JW Library in it: as if one had
+  /// been made now. Null if that one has a picture this one doesn't.
+  Uint8List? fresher(Uint8List db, DateTime now) {
+    final wants = _with(db, (d) => [for (final r in d.select('select FilePath from IndependentMedia')) r['FilePath'] as String]).$1;
+    if (!wants.every(_files.containsKey)) return null;
+    final info = {..._info, 'hash': _hash(db), 'lastModifiedDate': _lastModified(db) ?? _info['lastModifiedDate']}, zip = Archive();
+    void add(String name, List<int> b) => zip.addFile(ArchiveFile.bytes(name, b));
+    add('manifest.json', utf8.encode(jsonEncode({...manifest, 'creationDate': _zoned(now), 'userDataBackup': info})));
+    add(info['databaseName']! as String, db);
+    _files.forEach(add);
+    final out = ZipEncoder().encodeBytes(zip);
+    return canonical(Backup.open(out).read()) == canonical(holdingOf(db)) ? out : null;
+  }
+
   static (T, Uint8List) _with<T>(Uint8List database, T Function(CommonDatabase db) work) {
     final disk = InMemoryFileSystem(name: 'ark-${_disks++}');
     // The header says "write-ahead log", which needs a real disk. The backup

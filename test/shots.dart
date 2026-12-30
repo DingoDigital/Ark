@@ -10,7 +10,13 @@ import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
 import 'package:ark/parts.dart' show Line;
 import 'package:ark/boat.dart';
+import 'package:ark/backups.dart';
 import 'package:ark/bubble.dart';
+import 'package:ark/desktop.dart';
+import 'package:ark/history.dart';
+import 'package:ark/jw/folder.dart';
+import 'package:ark/notes.dart';
+import 'package:ark/vault/change.dart' show Change;
 import 'package:ark/joining.dart';
 import 'package:ark/player.dart';
 import 'package:ark/vault/join.dart';
@@ -28,6 +34,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'jw/made_up.dart';
 import 'inside_test.dart' show madeUpPicture;
 import 'made_up_pubs.dart' as pubs;
+import 'jw/folder_test.dart' show does, note, running;
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -337,16 +344,68 @@ void main() {
         await t.runAsync(() => ark.save([(kind: 'note', id: 'zz', fields: {'title': 'For the study', 'text': 'Compare w26.01 2 ¶1 with Romans 12:2, and see cl chap. 5.', 'modified': DateTime.now().toUtc().toIso8601String()})]));
         await settle(t);
         await go('Notes');
+        for (var i = 0; i < 12 && find.text('For the study').hitTestable().evaluate().isEmpty; i++) {
+          await t.drag(find.byType(CustomScrollView).hitTestable().first, const Offset(0, -60), warnIfMissed: false);
+          await settle(t);
+        }
+        await settle(t);
         await t.tap(find.text('For the study').hitTestable().first);
         await settle(t);
-        await t.ensureVisible(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).last);
+        final pill = find.descendant(of: find.byType(NotePage), matching: find.widgetWithIcon(InkWell, Icons.auto_stories_rounded));
+        for (var i = 0; i < 8 && pill.hitTestable().evaluate().isEmpty; i++) {
+          await t.drag(find.byType(CustomScrollView).hitTestable().first, const Offset(0, -70), warnIfMissed: false);
+          await settle(t);
+        }
         await settle(t);
-        await t.tap(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).hitTestable().first);
+        await t.tap(pill.hitTestable().first);
         await settle(t, until: () => find.textContaining('stand here', findRichText: true).evaluate().isNotEmpty);
         await shot(t, '$name-39-quote');
         await t.tap(find.byTooltip('Close').hitTestable().last);
         await settle(t);
         await back();
+      });
+      await part('history', () async {
+        final nav = t.state<NavigatorState>(find.byType(Navigator).last), now = DateTime.now().millisecondsSinceEpoch, day = 86400000;
+        await t.runAsync(() async {
+          Change c(int seq, int ago, String kind, String id, Map<String, Object?> f) => Change(device: 'zz', seq: seq, at: now - ago, kind: kind, id: id, fields: f, seen: const {});
+          await ark.vault.receive([
+            c(1, 9 * day, 'setting', 'from:zz', {'name': 'Tablet'}), c(2, 9 * day, 'page', 'talk', {'title': 'Talk on hope', 'text': 'Hope is a sure expectation.', 'section': ''}), //
+            c(3, 9 * day, 'note', 'old', {'title': 'Ask about the congress', 'text': 'Dates and rooms'}), c(4, 2 * day, 'page', 'talk', {'text': 'Hope is a sure expectation. Compare it with an anchor, firm and secure.'}),
+            c(5, 2 * day - 9000000, 'page', 'talk', {'text': 'Compare it with an anchor.'}), c(6, day, 'note', 'old', {'gone': true}), c(7, 3 * 3600000, 'note', 'fresh', {'title': 'Good point from the meeting', 'text': 'x'}),
+          ]);
+          await ark.copies.make();
+        });
+        Future<void> page(Widget w, String n) async {
+          nav.push(MaterialPageRoute<void>(builder: (_) => w)).ignore();
+          await settle(t);
+          await shot(t, '$name-$n');
+        }
+
+        await page(Scaffold(appBar: AppBar(title: const Text('Backups and history')), body: Safekeeping(ark: ark)), '51-safe');
+        await page(Lately(ark: ark), '52-lately');
+        await page(Versions(ark: ark, of: ark.records['page/talk']!), '53-versions');
+        await t.tap(find.textContaining('5 words').hitTestable().first);
+        await settle(t);
+        await shot(t, '$name-54-one');
+        await page(GoBack(ark: ark), '55-back');
+        await t.tap(find.text('A week ago').hitTestable().first);
+        await settle(t);
+        await shot(t, '$name-56-picked');
+        nav.popUntil((r) => r.isFirst);
+        await settle(t);
+        // A made-up JW Library beside it.
+        final jw = running();
+        note(jw.db, 'NEW');
+        ark.folderOfJw = JwFolder(ark, packages: jw.packages, possible: true, host: 'Surface', wait: const Duration(milliseconds: 20));
+        await does(t, ark.folderOfJw.look);
+        await page(Scaffold(appBar: AppBar(title: const Text('JW Library')), body: Backups(ark: ark)), '57-folder');
+        nav.pop();
+        await settle(t);
+        showKeys(nav.context).ignore();
+        await settle(t);
+        await shot(t, '$name-58-keys');
+        await t.tap(find.text('Close'));
+        await settle(t);
       });
       await part('questions', () async {
         await go('Home');

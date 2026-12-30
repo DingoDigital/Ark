@@ -107,5 +107,31 @@ Edit _edit(String key, Map<String, Object?> fields) {
   return (kind: key.substring(0, i), id: key.substring(i + 1), fields: fields);
 }
 
+/// What taking [holding] in would change, without doing it.
+typedef Difference = ({int notes, int marks, int added, int changed, int gone});
+
+extension NoDifference on Difference {
+  bool get none => added + changed + gone == 0;
+}
+
+Future<Difference> difference(Vault vault, {required String source, required Holding holding}) async {
+  final last = vault.local('source $source') as Map<String, Object?>?, before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
+  var notes = 0, marks = 0, added = 0, changed = 0, gone = 0;
+  for (final MapEntry(:key, value: now) in holding.entries) {
+    final was = before[key];
+    if (key.startsWith('place/') || canonical(was) == canonical(now)) continue;
+    // Ark may have it already, from another device or because it made it.
+    final here = vault.records[key];
+    if (here != null && !here.gone && now.entries.every((f) => canonical(here[f.key]) == canonical(f.value))) continue;
+    if (here != null && here.gone && was == null) continue;
+    was == null && here == null ? added++ : changed++;
+    if (was == null && here == null) key.startsWith('note/') ? notes++ : key.startsWith('mark/') ? marks++ : null;
+  }
+  for (final k in before.keys) {
+    if (!holding.containsKey(k) && !k.startsWith('place/') && !(vault.records[k]?.gone ?? true)) gone++;
+  }
+  return (notes: notes, marks: marks, added: added, changed: changed, gone: gone);
+}
+
 List<int> _write(Holding h) => gzip.encode(utf8.encode(canonical(h)));
 Holding _read(List<int> bytes) => (jsonDecode(utf8.decode(gzip.decode(bytes))) as Map<String, Object?>).map((k, v) => MapEntry(k, v! as Map<String, Object?>));

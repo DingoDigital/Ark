@@ -211,7 +211,20 @@ Future<void> unpack(File from, Directory to) async {
 /// The new Ark's first job, run from where it was unpacked: wait until the old
 /// one is gone from [to], take its place, and leave the old one beside it in
 /// `.old`. If anything goes wrong everything is put back. True if it worked.
-Future<bool> replace(Directory from, Directory to, String exe, {Duration patience = const Duration(seconds: 60)}) async {
+Future<bool> replace(Directory from, Directory to, String exe, {Duration patience = const Duration(seconds: 60), void Function(String)? tell}) async {
+  // A virus scanner may hold a new file for a moment: then once more.
+  Future<void> again(Future<Object?> Function() work) async {
+    for (var i = 0;; i++) {
+      try {
+        await work();
+        return;
+      } on FileSystemException {
+        if (i == 20) rethrow;
+        await Future<void>.delayed(Duration(milliseconds: 25 * (i + 1)));
+      }
+    }
+  }
+
   final end = DateTime.now().add(patience);
   while (true) {
     try {
@@ -219,29 +232,35 @@ Future<bool> replace(Directory from, Directory to, String exe, {Duration patienc
       final f = await File('${to.path}/$exe').open(mode: FileMode.append);
       await f.close();
       break;
-    } on FileSystemException {
-      if (DateTime.now().isAfter(end)) return false;
+    } on FileSystemException catch (e) {
+      if (DateTime.now().isAfter(end)) {
+        tell?.call('Still running: $e');
+        return false;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
   }
+  tell?.call('The old one is gone');
   final old = Directory('${to.path}/.old'), moved = <String>[], put = <String>[];
   try {
-    if (await old.exists()) await old.delete(recursive: true);
+    if (await old.exists()) await again(() => old.delete(recursive: true));
     await for (final f in from.list(recursive: true)) {
       if (f is! File) continue;
       final name = f.path.substring(from.path.length + 1), here = File('${to.path}/$name');
       if (await here.exists()) {
         final aside = File('${old.path}/$name');
         await aside.parent.create(recursive: true);
-        await here.rename(aside.path);
+        await again(() => here.rename(aside.path));
         moved.add(name);
       }
       await here.parent.create(recursive: true);
       put.add(name);
-      await f.copy(here.path);
+      await again(() => f.copy(here.path));
     }
+    tell?.call('Replaced ${moved.length}, put ${put.length}');
     return true;
-  } on FileSystemException {
+  } on FileSystemException catch (e) {
+    tell?.call('Put back: $e');
     for (final name in put) {
       await File('${to.path}/$name').delete().then((_) {}, onError: (_) {});
     }
@@ -255,8 +274,26 @@ Future<bool> replace(Directory from, Directory to, String exe, {Duration patienc
 /// Runs as the new Ark, before anything is drawn.
 Future<Never> takePlace(String where) async {
   final me = File(Platform.resolvedExecutable), to = Directory(where), exe = me.uri.pathSegments.last;
-  await replace(me.parent, to, exe);
-  await Process.start('$where${Platform.pathSeparator}$exe', const [], mode: ProcessStartMode.detached, workingDirectory: where);
+  // What happened, beside the new one: only for finding out what went wrong.
+  final log = File('${me.parent.path}.log');
+  void tell(String s) {
+    try {
+      log.writeAsStringSync('${DateTime.now().toIso8601String()} $s\n', mode: FileMode.append, flush: true);
+    } catch (_) {}
+  }
+
+  tell('From ${me.path} to $where');
+  try {
+    await replace(me.parent, to, exe, tell: tell);
+  } catch (e) {
+    tell('Stopped: $e');
+  }
+  try {
+    await Process.start('$where${Platform.pathSeparator}$exe', const [], mode: ProcessStartMode.detached, workingDirectory: where);
+    tell('Started');
+  } catch (e) {
+    tell('Not started: $e');
+  }
   exit(0);
 }
 

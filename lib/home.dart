@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/material.dart' hide Tab;
+import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'bookmarks.dart';
@@ -10,6 +13,7 @@ import 'backups.dart';
 import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
+import 'desktop.dart';
 import 'go.dart';
 import 'library.dart';
 import 'look.dart';
@@ -47,8 +51,80 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     ark.updates.daily().ignore();
   });
 
+  late final _minutely = Timer.periodic(const Duration(minutes: 1), (_) => ark.folderOfJw.due().ignore());
+  late final _front = AppLifecycleListener(onResume: () => ark.folderOfJw.due(front: true).ignore());
+
+  bool _key(KeyEvent e) {
+    final p = pressed(e);
+    // A question over everything has the keys to itself.
+    if (p == null || ark.locked || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+    switch (p.$1) {
+      case Press.search:
+        _go(Tab.notes, search: true);
+      case Press.note:
+        _push(NotePage(ark: ark, id: Ark.newId()));
+      case Press.scroll:
+        _page(null);
+      case Press.back:
+        // Out of what's being typed first, then off the page.
+        final f = FocusManager.instance.primaryFocus;
+        if (e.logicalKey == LogicalKeyboardKey.escape && f?.context?.findAncestorStateOfType<EditableTextState>() != null) {
+          f!.unfocus();
+        } else {
+          _back();
+        }
+      case Press.tab:
+        _go(Tab.values[p.$2]);
+      case Press.settings:
+        _go(Tab.settings);
+      case Press.larger || Press.smaller || Press.plain:
+        final to = p.$1 == Press.plain ? 1.0 : (ark.appSize + (p.$1 == Press.larger ? .1 : -.1)).clamp(.8, 1.5);
+        ark.choose('app size', (to * 10).round() / 10);
+      case Press.sync:
+        ark.syncNow();
+      case Press.help:
+        showKeys(context);
+    }
+    return true;
+  }
+
+  KeyEventResult _late(KeyEvent e) => _key(e) ? KeyEventResult.handled : KeyEventResult.ignored;
+
+  /// Alt with a number or an arrow means Ark even while writing: the line
+  /// being written would take it for itself.
+  KeyEventResult _early(KeyEvent e) => HardwareKeyboard.instance.isAltPressed ? _late(e) : KeyEventResult.ignored;
+
+  void _back() {
+    if (_cite != null) return _close();
+    if (_tab != Tab.home || (_deep[_tab] ?? false)) Navigator.of(context).maybePop();
+  }
+
+  /// Files dropped anywhere on the window, one after the other.
+  Future<void> _dropped(DropDoneDetails d) async {
+    if (ark.locked || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    for (final f in d.files) {
+      if (!mounted) return;
+      final name = f.name.toLowerCase();
+      if (name.endsWith('.jwlibrary')) {
+        final bytes = await f.readAsBytes();
+        if (mounted) await takeBackup(context, ark, bytes);
+      } else if (ownKinds.hasMatch(name)) {
+        await openOwn(_body.currentContext!, ark, () async => (f.name, await f.readAsBytes()));
+      } else if (name.endsWith('.arkcopy')) {
+        say(context, 'That\'s a backup of Ark. It\'s opened on a new or empty device, when Ark starts.');
+      } else if (!RegExp(r'\.(png|jpe?g|webp|gif|bmp|heic)$').hasMatch(name)) {
+        say(context, 'Ark can\'t open "${f.name}".');
+      }
+    }
+  }
+
   @override
   void dispose() {
+    FocusManager.instance
+      ..removeEarlyKeyEventHandler(_early)
+      ..removeLateKeyEventHandler(_late);
+    _minutely.cancel();
+    _front.dispose();
     _hourly.cancel();
     _come.dispose();
     super.dispose();
@@ -66,6 +142,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _hourly;
+    _minutely;
+    _front;
+    FocusManager.instance
+      ..addEarlyKeyEventHandler(_early)
+      ..addLateKeyEventHandler(_late);
+    ark.folderOfJw.due().ignore();
     ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _incoming();
@@ -172,7 +254,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       );
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+  Widget build(BuildContext context) {
+    final page = Listener(onPointerDown: (e) => e.buttons == kBackMouseButton ? _back() : null, child: _whole());
+    return Platform.isWindows ? DropTarget(onDragDone: _dropped, child: page) : page;
+  }
+
+  Widget _whole() => LayoutBuilder(builder: (context, box) {
         final look = Look.of(context), wide = box.maxWidth >= 720, low = box.maxHeight < 700, tight = box.maxHeight < 480;
         const tabs = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.menu_book_outlined, Icons.menu_book_rounded, 'Bible'), (Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library'), (Icons.sticky_note_2_outlined, Icons.sticky_note_2_rounded, 'Notes'), (Icons.mic_none_rounded, Icons.mic_rounded, 'Audio'), (Icons.dataset_outlined, Icons.dataset_rounded, 'Browse'), (Icons.tune_rounded, Icons.tune_rounded, 'Settings')];
         Widget icon(IconData i, Color c) => Icon(i, size: wide ? 29 : 25, color: c);
@@ -411,6 +498,7 @@ class Dashboard extends StatelessWidget {
                   ],
                   gap,
                   ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
+                  FolderCard(ark: ark),
                   if (questions > 0) ...[
                     Panel(
                       padding: const EdgeInsets.symmetric(vertical: 6),

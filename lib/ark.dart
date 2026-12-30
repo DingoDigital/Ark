@@ -13,6 +13,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import 'jw/backup.dart';
+import 'jw/folder.dart';
 import 'jw/place.dart';
 import 'marking.dart';
 import 'look.dart' show serif;
@@ -57,8 +58,10 @@ class Opened {
   final Holding holding;
 
   /// Which JW Library it is, by its device's name.
-  String get source => 'jw${[for (final b in const DartSha256().hashSync(utf8.encode(name)).bytes.take(5)) b.toRadixString(16).padLeft(2, '0')].join()}';
+  String get source => sourceOf(name);
 }
+
+String sourceOf(String name) => 'jw${[for (final b in const DartSha256().hashSync(utf8.encode(name)).bytes.take(5)) b.toRadixString(16).padLeft(2, '0')].join()}';
 
 /// A JW Library whose backups came in here.
 class Source {
@@ -127,6 +130,7 @@ class Ark extends ChangeNotifier {
   late final Rooms rooms = _rooms ?? RelayRooms(host: host ?? Relay.home);
   final Rooms? _rooms;
   late final copies = Copies(this);
+  late JwFolder folderOfJw = JwFolder(this);
 
   final KeyPlace keys;
   final Native native;
@@ -662,6 +666,29 @@ class Ark extends ChangeNotifier {
     return done;
   }
 
+  /// Takes in what JW Library has on this PC right now. If its last backup is
+  /// here, that one is brought up to date as well, where that can be done
+  /// whole.
+  Future<Intake> takeFolder(Taken t, {required String id, required String name, bool sure = false}) async {
+    final now = DateTime.now(), done = await takeIn(vault, source: id, made: now, holding: t.holding, sure: sure);
+    if (done.result != IntakeResult.done) return done;
+    final all = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>, s = sources.where((s) => s.id == id).firstOrNull;
+    Uint8List? whole;
+    if (s != null) {
+      final raw = await vault.file(s.raw), db = t.database;
+      whole = await Isolate.run(() => Backup.open(raw).fresher(db, now)).onError((_, _) => null);
+    }
+    await vault.write([
+      (kind: 'setting', id: 'from:${vault.device}.$id', fields: {'name': name}),
+    ], local: {
+      if (s != null && whole != null) 'sources': {...all, id: {'name': s.name, 'made': now.millisecondsSinceEpoch, 'taken': now.millisecondsSinceEpoch, 'raw': await vault.keepFile(whole), 'ours': true}},
+    });
+    await keepBoth();
+    _changed();
+    _syncSoon();
+    return done;
+  }
+
   /// A file for [s] with everything merged in. Checked before it's returned.
   Future<({String name, Uint8List bytes, Future<void> Function() given})> make(Source s) async {
     final raw = await vault.file(s.raw), now = DateTime.now(), knowing = records.seen;
@@ -1063,6 +1090,7 @@ class Ark extends ChangeNotifier {
     _soon?.cancel();
     updates.dispose();
     copies.dispose();
+    folderOfJw.dispose();
     await _hangUp();
     await _vault?.close();
   }

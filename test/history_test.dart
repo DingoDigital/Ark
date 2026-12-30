@@ -149,6 +149,24 @@ void main() {
     expect(ark.study.notes.single.title, 'Travelled');
   });
 
+  testWidgets('going back keeps what was made since, unless it is ticked', (t) async {
+    final ark = await open(t, phone, samples: false), now = DateTime.now().millisecondsSinceEpoch, day = 86400000;
+    await t.runAsync(() => ark.vault.receive([
+          for (final (i, (ago, id, f)) in [(9, 'n', {'title': 'Old one', 'text': 'then'}), (9, 'lost', {'title': 'Lost one'}), (1, 'n', {'text': 'now'}), (1, 'lost', {'gone': true}), (1, 'new', {'title': 'New one'})].indexed)
+            Change(device: 'zz', seq: i + 1, at: now - ago * day, kind: 'note', id: id, fields: f, seen: const {}),
+        ]));
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => GoBack(ark: ark))).ignore();
+    await settle(t);
+    await t.tap(find.text('A week ago'));
+    await settle(t);
+    await t.tap(find.text('Take back 2 of 3'));
+    await settle(t, until: () => ark.records['note/n']!['text'] == 'then');
+    expect((ark.records['note/lost']!.gone, ark.records['note/new']!.gone), (false, false));
+    await t.tap(find.text('Undo'));
+    await settle(t, until: () => ark.records['note/n']!['text'] == 'now');
+    expect((ark.records['note/n']!['text'], ark.records['note/lost']!.gone), ('now', true));
+  });
+
   for (final size in [phone, surface, const Size(844, 390)]) {
     testWidgets('undo, earlier versions and going back, on the screen (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false);

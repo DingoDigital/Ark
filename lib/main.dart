@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -5,10 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations;
 
+import 'package:path_provider/path_provider.dart';
+
 import 'ark.dart';
 import 'home.dart';
 import 'look.dart';
 import 'update.dart';
+import 'window.dart';
 import 'welcome.dart';
 
 void main(List<String> args) {
@@ -24,11 +28,21 @@ void main(List<String> args) {
     yield LicenseEntryWithLineBreaks(['Noto Sans'], await rootBundle.loadString('fonts/OFL-noto-sans.txt'));
   });
   final ark = Ark()..start();
+  if (Platform.isWindows) unawaited(_place());
   // Windows: a backup opened with Ark comes as its path.
   final opened = args.where((a) => a.toLowerCase().endsWith('.jwlibrary')).map(File.new).where((f) => f.existsSync()).firstOrNull;
   runApp(App(ark: ark, opened: opened));
   // The build's launch check waits for this line. Keep it.
   WidgetsBinding.instance.addPostFrameCallback((_) => debugPrint('App: first frame'));
+}
+
+/// Opens where it was last closed, and remembers where that is.
+Future<void> _place() async {
+  final w = Window((await getApplicationSupportDirectory()).path)..restore();
+  await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+  await Future<void>.delayed(const Duration(milliseconds: 60));
+  w.shown();
+  Timer.periodic(const Duration(seconds: 4), (_) => w.keep());
 }
 
 class App extends StatefulWidget {

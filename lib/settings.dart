@@ -7,6 +7,7 @@ import 'backups.dart';
 import 'chapter.dart' show BibleOffer, pickBible;
 import 'audio.dart' show megabytes;
 import 'library.dart' show addFile, dropFile;
+import 'desktop.dart';
 import 'history.dart';
 import 'joining.dart';
 import 'look.dart';
@@ -282,6 +283,7 @@ class _SettingsPageState extends State<SettingsPage> {
           Line(title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
           UpdateLine(updates: ark.updates),
           SpeedLine(ark: ark),
+          if (Platform.isWindows) Line(title: 'What the keyboard does', under: 'Also with F1', end: const Icon(Icons.chevron_right_rounded), onTap: () => showKeys(context)),
           Line(title: 'Not made by or connected with Jehovah\'s Witnesses', under: 'Bible and publication text comes straight from jw.org to this device, for you to read. Ark never passes it on.'),
           Line(title: 'Licences', end: const Icon(Icons.chevron_right_rounded), onTap: () => showLicensePage(context: context, applicationName: 'Ark', applicationVersion: appVersion)),
         ]),

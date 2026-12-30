@@ -222,18 +222,24 @@ class _GoBackState extends State<GoBack> {
 
   static const _others = {'mark': 'highlights', 'tag': 'tags', 'tagged': 'tags on things', 'bookmark': 'bookmarks', 'folder': 'folders', 'audio': 'recordings'};
 
+  /// The line it's ticked on: its own, or that of its kind.
+  String _id(Edit e) => const {'note', 'page'}.contains(e.kind) ? '${e.kind}/${e.id}' : e.fields['gone'] == true ? '${e.kind} since' : e.kind;
+
   void _pick(DateTime d) => setState(() {
         _day = d;
-        _off.clear();
         _all = backTo(ark.records, ark.records.asOf(DateTime(d.year, d.month, d.day, 23, 59, 59, 999)));
+        // What was made since stays, unless it's ticked too.
+        _off
+          ..clear()
+          ..addAll([for (final e in _all) if (e.fields['gone'] == true) _id(e)]);
       });
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), now = DateTime.now(), first = ark.records.since(const {}).fold<int>(now.millisecondsSinceEpoch, (a, c) => c.at < a ? c.at : a), from = DateTime.fromMillisecondsSinceEpoch(first);
     DateTime ago(int days) => DateTime(now.year, now.month, now.day - days);
-    final own = [for (final e in _all) if (const {'note', 'page'}.contains(e.kind)) e], chosen = [for (final e in _all) if (!_off.contains(own.contains(e) ? '${e.kind}/${e.id}' : e.kind)) e];
-    String what(Edit e) => e.fields['gone'] == true ? 'Wasn\'t there yet: it goes to Deleted' : e.fields['gone'] == false ? 'Deleted since: it comes back' : 'Had other words or another place';
+    final own = [for (final e in _all) if (const {'note', 'page'}.contains(e.kind)) e], chosen = [for (final e in _all) if (!_off.contains(_id(e))) e];
+    String what(Edit e) => e.fields['gone'] == true ? 'Made since. Tick it to delete it' : e.fields['gone'] == false ? 'Deleted since: it comes back' : 'Had other words or another place';
     Widget tick(String id, String title, String under) => CheckboxListTile(
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: const EdgeInsets.symmetric(horizontal: 10),
@@ -267,9 +273,10 @@ class _GoBackState extends State<GoBack> {
             child: Panel(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(children: [
-                for (final e in own) tick('${e.kind}/${e.id}', _name(ark.records['${e.kind}/${e.id}']), what(e)),
+                for (final e in [...own.where((e) => e.fields['gone'] != true), ...own.where((e) => e.fields['gone'] == true)]) tick('${e.kind}/${e.id}', _name(ark.records['${e.kind}/${e.id}']), what(e)),
                 for (final MapEntry(:key, :value) in _others.entries)
-                  if (_all.where((e) => e.kind == key).length case final n when n > 0) tick(key, '${value[0].toUpperCase()}${value.substring(1)}', n == 1 ? '1 was different' : '$n were different'),
+                  for (final (id, one, more) in [(key, 'was different or is gone', 'were different or are gone'), ('$key since', 'made since. Tick it to delete it', 'made since. Tick to delete them')])
+                    if (_all.where((e) => _id(e) == id).length case final n when n > 0) tick(id, '${value[0].toUpperCase()}${value.substring(1)}', n == 1 ? '1 $one' : '$n $more'),
               ]),
             ),
           ),

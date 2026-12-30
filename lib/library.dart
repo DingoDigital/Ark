@@ -343,10 +343,16 @@ Widget addFileButton(BuildContext context, Ark ark) => MediaQuery.sizeOf(context
 
 /// Adds a file of one's own, and opens it.
 Future<void> addFile(BuildContext context, Ark ark) async {
-  if (!await ask(context, 'Add a file of your own', 'For what jw.org doesn\'t offer. Ark opens PDF, .jwpub, EPUB, Word (.docx), text and .html files.\n\nThe file is encrypted and stays on this device: it\'s never sent anywhere, and never cleared to make room. Add it on each device you want to read it on. Your highlights and notes go to your other devices as always.', yes: 'Choose a file')) return;
+  if (!await ask(context, 'Add a file of your own', 'For what jw.org doesn\'t offer. Ark opens PDF, .jwpub, EPUB, Word (.docx), text and .html files.\n\nThe file is encrypted and stays on this device: it\'s never sent anywhere, and never cleared to make room. Add it on each device you want to read it on. Your highlights and notes go to your other devices as always.', yes: 'Choose a file') || !context.mounted) return;
+  await openOwn(context, ark, ark.native.pickBook);
+}
+
+final ownKinds = RegExp(r'\.(pdf|jwpub|epub|docx|txt|html?)$', caseSensitive: false);
+
+Future<void> openOwn(BuildContext context, Ark ark, Future<(String, Uint8List)?> Function() get) async {
   String? key, wrong;
   try {
-    final got = await ark.native.pickBook();
+    final got = await get();
     if (got == null) return;
     key = await ark.addOwn(got.$1, got.$2);
     Cover.forget(key);
