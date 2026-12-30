@@ -40,7 +40,7 @@ class _ArriveState extends State<Arrive> with SingleTickerProviderStateMixin {
       );
 }
 
-/// A scroll view whose mouse wheel glides instead of jumping, line by line.
+/// A study view whose mouse wheel glides instead of jumping, line by line.
 /// Fingers, touchpads and the scroll bar already move smoothly.
 class Glide extends StatefulWidget {
   const Glide({super.key, required this.builder});

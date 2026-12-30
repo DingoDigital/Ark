@@ -565,7 +565,7 @@ class Ark extends ChangeNotifier {
 
   // Tags
 
-  /// Every tag, and how many notes and scrolls it's on.
+  /// Every tag, and how many notes and studies it's on.
   Map<String, int> get tagUse {
     final all = {for (final r in records.of('tag')) r.id: 0};
     for (final t in [for (final n in study.notes) ...n.tags, for (final p in study.pages) ...p.tags]) {
@@ -576,7 +576,7 @@ class Ark extends ChangeNotifier {
 
   Future<void> newTag(String t) => save([(kind: 'tag', id: t, fields: const {'on': true, 'gone': false})]);
 
-  /// The notes and scrolls a tag is on, by the start of their records' names.
+  /// The notes and studies a tag is on, by the start of their records' names.
   List<String> _on(String t) => [for (final r in records.of('tagged')) if (r.id.substring(r.id.indexOf('|') + 1) == t) r.id.substring(0, r.id.indexOf('|'))];
 
   /// Everything on [t] gets [to] instead. Hands back what undoes it.

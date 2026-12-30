@@ -53,7 +53,7 @@ class BubbleView extends StatelessWidget {
   }
 }
 
-/// Something in a scroll that's being dragged: where it stands now.
+/// Something in a study that's being dragged: where it stands now.
 typedef Moving = ({QuillController from, int Function() at});
 
 /// Lets a bubble or any other part be picked up: with the mouse at once, with
@@ -204,7 +204,7 @@ class _AskState extends State<_Ask> {
   }
 }
 
-/// Which scroll something goes in: one of them, or '' for a new one.
+/// Which study something goes in: one of them, or '' for a new one.
 Future<String?> pickScroll(BuildContext context, Ark ark) => showDialog<String>(context: context, builder: (_) => _Scrolls(ark));
 
 class _Scrolls extends StatefulWidget {
@@ -220,19 +220,19 @@ class _ScrollsState extends State<_Scrolls> {
   Widget build(BuildContext context) {
     final look = Look.of(context), all = widget.ark.study.pages.where((p) => !p.sticky && p.name.toLowerCase().contains(_q)).take(40).toList();
     return AlertDialog(
-      title: const Text('Put it in a scroll'),
+      title: const Text('Put it in a study'),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
       content: SizedBox(
         width: 400,
         height: 360,
         child: Column(children: [
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: SearchPill(hint: 'Find a scroll', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: SearchPill(hint: 'Find a study', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
           const SizedBox(height: 8),
           Expanded(
             child: ListView(children: [
-              Line(icon: Icons.add_rounded, title: 'A new scroll', onTap: () => Navigator.pop(context, '')),
+              Line(icon: Icons.add_rounded, title: 'A new study', onTap: () => Navigator.pop(context, '')),
               for (final p in all) Line(icon: Icons.history_edu_rounded, title: p.name, onTap: () => Navigator.pop(context, p.id)),
-              if (all.isEmpty && _q.isNotEmpty) Padding(padding: const EdgeInsets.all(18), child: Text('No scroll is called that.', style: TextStyle(color: look.quiet))),
+              if (all.isEmpty && _q.isNotEmpty) Padding(padding: const EdgeInsets.all(18), child: Text('No study is called that.', style: TextStyle(color: look.quiet))),
             ]),
           ),
         ]),
@@ -245,7 +245,7 @@ class _ScrollsState extends State<_Scrolls> {
 /// Scrolls that are open to write in, and how to add to one.
 final openScrolls = <String, void Function(Part)>{};
 
-/// Asks for a scroll and puts [part] at its end.
+/// Asks for a study and puts [part] at its end.
 Future<void> putInScroll(BuildContext context, Ark ark, Part part) async {
   final go = Go.of(context), to = await pickScroll(context, ark);
   if (to == null) return;
@@ -263,6 +263,6 @@ Future<void> putInScroll(BuildContext context, Ark ark, Part part) async {
   }
   final name = ark.study.page(id)?.name ?? '';
   HapticFeedback.selectionClick().ignore();
-  if (context.mounted) say(context, to.isEmpty ? 'It\'s in a new scroll.' : 'It\'s in $name.', action: 'Open', onAction: () async => go.page(ark.study.page(id), id: id));
+  if (context.mounted) say(context, to.isEmpty ? 'It\'s in a new study.' : 'It\'s in $name.', action: 'Open', onAction: () async => go.page(ark.study.page(id), id: id));
 }
 

@@ -150,7 +150,7 @@ void main() {
     await settle(t);
     await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, 3000));
     await settle(t);
-    await press(t, find.text('Search notes and scrolls'));
+    await press(t, find.text('Search notes and studies'));
     await t.enterText(find.byType(TextField).hitTestable(), 'lamp psalms');
     await settle(t);
     expect(find.text('Three parts').hitTestable(), findsNothing);
@@ -678,7 +678,7 @@ void main() {
 
   testWidgets('a page saves itself, formatted, when Ark goes to the background', (t) async {
     final ark = await open(t, phone, samples: false);
-    await press(t, find.text('New scroll'));
+    await press(t, find.text('New study'));
     final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
     c.replaceText(0, 0, 'See Rom. 12:2', const TextSelection(baseOffset: 0, extentOffset: 3));
     await t.pump();
@@ -696,7 +696,7 @@ void main() {
 
   testWidgets('nothing typed, nothing saved', (t) async {
     final ark = await open(t, phone, samples: false);
-    await press(t, find.text('New scroll'));
+    await press(t, find.text('New study'));
     await t.binding.handlePopRoute();
     await settle(t);
     expect(ark.study.pages, isEmpty);

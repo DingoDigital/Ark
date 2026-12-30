@@ -15,7 +15,7 @@ import 'writing.dart';
 
 enum Kind { all, pages, notes, bible }
 
-/// Scrolls, sticky notes and JW Library's notes, newest first. Scrolls live in
+/// Studies, sticky notes and JW Library's notes, newest first. Studies live in
 /// folders. On a wide window what's chosen opens beside the list, and on a
 /// wider one the folders stand at the side too.
 class NotesPage extends StatefulWidget {
@@ -101,7 +101,7 @@ class NotesPageState extends State<NotesPage> {
               SizedBox(width: (box.maxWidth * (_side ? .3 : .38)).clamp(320, 420), child: _list(context)),
               Expanded(
                 child: o == null
-                    ? const Scaffold(body: Empty('Pick a note or scroll, or start a new one.', icon: Icons.edit_note_rounded))
+                    ? const Scaffold(body: Empty('Pick a note or study, or start a new one.', icon: Icons.edit_note_rounded))
                     : o.kind == 'note'
                         ? NotePage(key: ValueKey(o.id), ark: ark, id: o.id, note: o.note, onDone: () => setState(() => _open = null))
                         : PageEditor(key: ValueKey(o.id), ark: ark, page: o.page, folder: _folder ?? '', onDone: () => setState(() => _open = null)),
@@ -169,11 +169,11 @@ class NotesPageState extends State<NotesPage> {
         child: ListView(padding: const EdgeInsets.fromLTRB(10, 14, 4, 20), children: [
           row(Icons.all_inbox_rounded, 'All', study.notes.length + study.pages.length, plain && _kind == Kind.all, () => _show(Kind.all)),
           row(Icons.sticky_note_2_outlined, 'JW notes', study.notes.length, plain && _kind == Kind.notes, () => _show(Kind.notes)),
-          row(Icons.history_edu_rounded, 'Scrolls', study.pages.length, plain && _kind == Kind.pages, () => _show(Kind.pages)),
+          row(Icons.history_edu_rounded, 'Studies', study.pages.length, plain && _kind == Kind.pages, () => _show(Kind.pages)),
           if (ark.bible != null) row(Icons.menu_book_rounded, 'Bible verses', null, plain && _kind == Kind.bible, () => _show(Kind.bible)),
           Padding(padding: const EdgeInsets.fromLTRB(10, 18, 0, 4), child: Row(children: [Expanded(child: Text('Folders', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet))), IconButton(tooltip: 'New folder', visualDensity: VisualDensity.compact, icon: const Icon(Icons.create_new_folder_outlined, size: 20), onPressed: _newFolder)])),
           for (final f in folders) row(f == _folder ? Icons.folder_open_rounded : Icons.folder_outlined, f.split('/').last, _in(f), f == _folder, () => _show(Kind.pages, folder: f), left: f.contains('/') ? 18 : 0),
-          if (folders.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('Keep scrolls together, such as Talks.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet))),
+          if (folders.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('Keep studies together, such as Talks.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet))),
           const SizedBox(height: 16),
           row(Icons.delete_outline_rounded, 'Recently deleted', ark.bin.length, _bin, () => _show(Kind.all, bin: true)),
         ]),
@@ -228,7 +228,7 @@ class NotesPageState extends State<NotesPage> {
     final pages = [
       if ((_kind == Kind.all || _kind == Kind.pages) && _colour == null)
         for (final p in study.pages)
-          // What's in another scroll shows there, and here only when it's looked for.
+          // What's in another study shows there, and here only when it's looked for.
           if ((words.isNotEmpty || _tags.isNotEmpty || study.above(p) == null) && _tags.every(p.tags.contains) && (folder == null || p.section == folder || (words.isNotEmpty && p.section.startsWith('$folder/'))) && want.every('${p.title} ${p.plain} ${p.section} ${p.tags.join(' ')}'.toLowerCase().contains)) p,
     ];
     final notes = folder == null && (_kind == Kind.all || _kind == Kind.notes) ? study.find(words, colour: _colour).where((n) => _tags.every(n.tags.contains)).toList() : const <Note>[];
@@ -264,19 +264,19 @@ class NotesPageState extends State<NotesPage> {
           Padding(
             padding: const EdgeInsets.only(left: 4, right: 14),
             child: large || folder != null || MediaQuery.sizeOf(context).width < 360
-                ? IconButton.filled(tooltip: 'New scroll', icon: const Icon(Icons.history_edu_rounded), color: Theme.of(context).colorScheme.onPrimary, onPressed: () => open(isNote: false))
-                : FilledButton.icon(onPressed: () => open(isNote: false), icon: const Icon(Icons.history_edu_rounded, size: 19), label: const Text('New scroll')),
+                ? IconButton.filled(tooltip: 'New study', icon: const Icon(Icons.history_edu_rounded), color: Theme.of(context).colorScheme.onPrimary, onPressed: () => open(isNote: false))
+                : FilledButton.icon(onPressed: () => open(isNote: false), icon: const Icon(Icons.history_edu_rounded, size: 19), label: const Text('New study')),
           ),
         ],
       ),
       body: CustomScrollView(slivers: [
         SliverList.list(children: [
-          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: folder != null ? 'Search in this folder' : bible ? 'Search the Bible\'s own text' : ark.bible == null ? 'Search notes and scrolls' : 'Search notes, scrolls and the Bible', controller: _words, focus: _focus, onChanged: (_) => setState(() {}))),
+          Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: folder != null ? 'Search in this folder' : bible ? 'Search the Bible\'s own text' : ark.bible == null ? 'Search notes and studies' : 'Search notes, studies and the Bible', controller: _words, focus: _focus, onChanged: (_) => setState(() {}))),
           if (folder == null && !_side)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Segments<Kind>(
-                all: [(Kind.all, 'All', Icons.all_inbox_rounded), (Kind.pages, 'Scrolls', Icons.history_edu_rounded), (Kind.notes, 'JW notes', Icons.sticky_note_2_outlined), if (ark.bible != null) (Kind.bible, 'Verses', Icons.menu_book_rounded)],
+                all: [(Kind.all, 'All', Icons.all_inbox_rounded), (Kind.pages, 'Studies', Icons.history_edu_rounded), (Kind.notes, 'JW notes', Icons.sticky_note_2_outlined), if (ark.bible != null) (Kind.bible, 'Verses', Icons.menu_book_rounded)],
                 chosen: _kind,
                 onPick: _show,
               ),
@@ -311,8 +311,8 @@ class NotesPageState extends State<NotesPage> {
                     : typed.isNotEmpty || _tags.isNotEmpty || _colour != null
                         ? 'Nothing matches.'
                         : folder != null
-                            ? 'Nothing in this folder yet. New scrolls and sticky notes made here go in it.'
-                            : 'Nothing here yet. Scrolls are for longer writing: talks, projects, studies, with pictures and tables. They stay in Ark.',
+                            ? 'Nothing in this folder yet. New studies and sticky notes made here go in it.'
+                            : 'Nothing here yet. Studies are for longer writing: talks, projects, research, with pictures and tables. They stay in Ark.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet),
               ),
@@ -331,7 +331,7 @@ class NotesPageState extends State<NotesPage> {
               switch (item) {
                 final Note n => _card(look, n.place, n.colour, () => open(note: n), NoteText(note: n, lines: 2, size: 16, from: false), on: _wide && _open?.id == n.id),
                 final Leaf p when p.sticky => _card(look, p.section.isEmpty || folder != null ? 'Sticky note' : folderName(p.section), 0, () => open(page: p, isNote: false), StickyText(ark: ark, page: p), icon: Icons.push_pin_outlined, back: Color.alphaBlend(look.paper(p.colour), look.card)),
-                final Leaf p => _card(look, study.above(p) != null ? 'In ${study.above(p)!.name}' : p.section.isEmpty || folder != null ? 'Scroll' : folderName(p.section), null, () => open(page: p, isNote: false), PageText(p, holds: study.within(p.id).length), icon: Icons.history_edu_rounded, on: _wide && _open?.id == p.id),
+                final Leaf p => _card(look, study.above(p) != null ? 'In ${study.above(p)!.name}' : p.section.isEmpty || folder != null ? 'Study' : folderName(p.section), null, () => open(page: p, isNote: false), PageText(p, holds: study.within(p.id).length), icon: Icons.history_edu_rounded, on: _wide && _open?.id == p.id),
                 _ => const SizedBox.shrink(),
               },
             ]);
@@ -490,7 +490,7 @@ class PageText extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       Text(page.title.isEmpty ? 'No title' : page.title, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.3, fontWeight: FontWeight.w700, color: look.ink)),
       if (page.plain.isNotEmpty) Text(glance(page.plain), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 16, height: 1.4, color: look.quiet)),
-      if (holds > 0) Padding(padding: const EdgeInsets.only(top: 4), child: Text(holds == 1 ? '1 scroll in it' : '$holds scrolls in it', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent))),
+      if (holds > 0) Padding(padding: const EdgeInsets.only(top: 4), child: Text(holds == 1 ? '1 study in it' : '$holds studies in it', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent))),
       if (page.tags.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(page.tags.map((t) => '#$t').join('  '), style: TextStyle(fontSize: 13, color: look.quiet))),
     ]);
   }

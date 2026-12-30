@@ -12,8 +12,8 @@ import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
 
-/// What a scroll holds besides words, to look at and to change: pictures,
-/// tables, and scrolls inside it.
+/// What a study holds besides words, to look at and to change: pictures,
+/// tables, and studies inside it.
 class PartView extends StatelessWidget {
   const PartView(this.part, {super.key, required this.style, this.onChange, this.onDrop, this.home = ''});
   final Part part;
@@ -23,7 +23,7 @@ class PartView extends StatelessWidget {
   final ValueChanged<Part>? onChange;
   final VoidCallback? onDrop;
 
-  /// The scroll it's in.
+  /// The study it's in.
   final String home;
 
   @override
@@ -82,7 +82,7 @@ class _Carried extends StatelessWidget {
           Picture() => const Pill('Picture', icon: Icons.image_outlined),
           TablePart() => const Pill('Table', icon: Icons.table_chart_outlined),
           ClipPart() => const Pill('Recording', icon: Icons.graphic_eq_rounded),
-          _ => const Pill('Scroll', icon: Icons.history_edu_rounded),
+          _ => const Pill('Study', icon: Icons.history_edu_rounded),
         },
       );
 }
@@ -374,7 +374,7 @@ class _TableSheetState extends State<_TableSheet> {
   }
 }
 
-/// A scroll inside another one: tap it and you're in it.
+/// A study inside another one: tap it and you're in it.
 class ScrollLink extends StatelessWidget {
   const ScrollLink({super.key, required this.id, this.home = '', this.onDrop});
   final String id, home;
@@ -400,8 +400,8 @@ class ScrollLink extends StatelessWidget {
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(gone ? 'A deleted scroll' : p?.name ?? 'An empty scroll', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
-                    Text(gone ? 'Tap to bring it back' : p == null ? 'Tap to write in it' : [if (p.title.isNotEmpty && p.plain.trim().isNotEmpty) glance(p.plain), if (n > 0) n == 1 ? '1 scroll in it' : '$n scrolls in it'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet)),
+                    Text(gone ? 'A deleted study' : p?.name ?? 'An empty study', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
+                    Text(gone ? 'Tap to bring it back' : p == null ? 'Tap to write in it' : [if (p.title.isNotEmpty && p.plain.trim().isNotEmpty) glance(p.plain), if (n > 0) n == 1 ? '1 study in it' : '$n studies in it'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet)),
                   ]),
                 ),
                 if (onDrop != null && (gone || p == null)) IconButton(tooltip: 'Take this line out', icon: const Icon(Icons.close_rounded, size: 18), onPressed: onDrop) else Icon(Icons.chevron_right_rounded, color: look.quiet),

@@ -25,7 +25,7 @@ Uint8List madeUpPicture([int w = 320, int h = 200]) {
 }
 
 void main() {
-  test('pictures, tables and scrolls keep a line of their own, there and back', () {
+  test('pictures, tables and studies keep a line of their own, there and back', () {
     const table = TablePart([['Who', 'Where'], ['Paul', 'Rom 1:7']]);
     final r = Rich.ops([
       {'insert': 'Before'}, {'insert': const Picture('abc', 40, 20, caption: 'A made-up map').op}, {'insert': '\nAfter\n'}, //
@@ -40,10 +40,10 @@ void main() {
   });
 
   for (final size in [phone, surface]) {
-    testWidgets('a scroll with a picture, a table and a scroll in it (${size.width.toInt()})', (t) async {
+    testWidgets('a study with a picture, a table and a study in it (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, native: TestNative()..picture = madeUpPicture());
       Future<void> add(String what) async {
-        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or scroll'));
+        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or study'));
         await settle(t);
         await t.ensureVisible(find.text(what).last);
         await settle(t);
@@ -51,7 +51,7 @@ void main() {
         await settle(t);
       }
 
-      await press(t, find.text('New scroll'));
+      await press(t, find.text('New study'));
       await t.enterText(find.widgetWithText(TextField, 'Title'), 'Journeys');
       await write(t, 'First words');
       final c = t.widget<QuillEditor>(find.byType(QuillEditor).last).controller;
@@ -64,7 +64,7 @@ void main() {
       await settle(t);
       await t.tap(find.text('Done'));
       await settle(t);
-      await add('Scroll');
+      await add('Study');
       // It's open at once, inside the other.
       await t.enterText(find.widgetWithText(TextField, 'Title').last, 'The second journey');
       await write(t, 'More words');
@@ -83,7 +83,7 @@ void main() {
 
       // In the list it's in its scroll, and found when looked for.
       await to(t, 'Notes');
-      expect(find.text('1 scroll in it'), findsOneWidget);
+      expect(find.text('1 study in it'), findsOneWidget);
       expect(find.text('The second journey'), findsNothing);
       await t.enterText(find.byType(TextField).first, 'second');
       await settle(t);

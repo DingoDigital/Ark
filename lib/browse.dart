@@ -77,7 +77,7 @@ class _BrowsePageState extends State<BrowsePage> {
     final all = <(int, String, String, VoidCallback)>[
       (study.notes.length, 'note', 'notes', () => tab(Tab.notes)),
       (marks.length, 'highlight', 'highlights', () => part(_Part.highlights)),
-      (pages, 'scroll', 'scrolls', () => tab(Tab.notes)),
+      (pages, 'study', 'studies', () => tab(Tab.notes)),
       (sticky, 'sticky note', 'sticky notes', () => tab(Tab.notes)),
       (study.tags.length, 'tag', 'tags', () => Go.of(context).tags()),
       (study.bookmarks.length, 'bookmark', 'bookmarks', () => part(_Part.bookmarks)),

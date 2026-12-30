@@ -213,7 +213,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Widget _editor(BuildContext context) => Narrow(children: [
         _panel([
-          Pick(title: 'Width of a scroll', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
+          Pick(title: 'Width of a study', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
           Pick(title: 'Scriptures you cite', under: 'Such as Gen 1:1-5. The same on every device.', chosen: ark.bubbles, all: const [(true, 'Links and bubbles'), (false, 'Links only')], onPick: ark.setBubbles),
           Pick(title: 'Formatting buttons', chosen: ark.toolsBelow, all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
         ]),

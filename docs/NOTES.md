@@ -87,10 +87,12 @@ How each area works and why. Read the section before changing it.
 - A sticky note is a page with `sticky`: colour, short, ticked off in the list.
 - Kinds (All, Pages, JW notes, Bible) are a switch; tags are outlined with #.
 
-## Parts of a scroll (`lib/inside.dart`, `lib/bubble.dart`, `lib/player.dart`)
-- Pictures, tables, scrolls in scrolls, recordings and bubbles (a verse or a
+## Parts of a study (`lib/inside.dart`, `lib/bubble.dart`, `lib/player.dart`)
+- Pictures, tables, studies in studies, recordings and bubbles (a verse or a
   publication) are each one piece in `rich`. Drag one about; it drops between words
   or on a line of its own.
+- "Study" is the name on screen since 0.7.0 (his pick; before: page, then scroll). In
+  the data it's still `page`, a part of one still `scroll`: never rename those.
 - A recording's wave is kept with it; drag along it to seek.
 
 ## Backups and history (`lib/copies.dart`, `lib/history.dart`)

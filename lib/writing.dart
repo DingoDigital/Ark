@@ -135,7 +135,7 @@ class Sheet {
   }
   late final QuillController control;
 
-  /// The scroll this is, and what to do with a picture that's pasted.
+  /// The study this is, and what to do with a picture that's pasted.
   final String home;
   final Future<void> Function(Uint8List bytes)? onPicture;
   final focus = FocusNode(), scroll = ScrollController(), editor = GlobalKey<EditorState>();
@@ -384,7 +384,7 @@ class _ToolsState extends State<Tools> {
             button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
             button(Icons.redo_rounded, 'Redo', c.hasRedo ? c.redo : null),
             gap,
-            if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, audio, picture, table or scroll', 'add'),
+            if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, audio, picture, table or study', 'add'),
             if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
             set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
             set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
@@ -947,7 +947,7 @@ Future<String?> pickFolder(BuildContext context, Ark ark, String now, {String ti
       ),
     );
 
-/// A scroll, with everything the note form has and more.
+/// A study, with everything the note form has and more.
 class PageEditor extends StatefulWidget {
   const PageEditor({super.key, required this.ark, this.page, this.id, this.under = '', this.folder = '', this.sticky = false, this.onDone});
   final Ark ark;
@@ -956,7 +956,7 @@ class PageEditor extends StatefulWidget {
   /// What a new one will be known by, if that's decided already.
   final String? id;
 
-  /// Where a new one goes: the scroll it's in, and the folder.
+  /// Where a new one goes: the study it's in, and the folder.
   final String under, folder;
 
   /// A small one: a title, a few points to tick off, and a colour.
@@ -1080,7 +1080,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (t is TablePart && mounted) _add(t);
   }
 
-  /// A new scroll in this one, open at once. This one is saved first.
+  /// A new study in this one, open at once. This one is saved first.
   void _scroll() {
     final id = Ark.newId();
     _add(ScrollPart(id));
@@ -1129,7 +1129,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
 
   void _delete() {
     _deleted = true;
-    final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = ark, id = _id, what = widget.sticky ? 'Sticky note' : 'Scroll';
+    final had = !_fresh, messenger = ScaffoldMessenger.of(context), a = ark, id = _id, what = widget.sticky ? 'Sticky note' : 'Study';
     widget.onDone == null ? Navigator.of(context).pop() : widget.onDone!();
     if (!had) return;
     _last.then((_) => a.delete('page', id));
@@ -1187,14 +1187,14 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow, inside: true, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Scroll', _scroll)]);
+    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow, inside: true, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
         title: SaveState(saved: saved, ark: ark),
-        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: _history), IconButton(tooltip: 'Delete scroll', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
+        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: _history), IconButton(tooltip: 'Delete study', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
       ),
       body: SafeArea(
         top: false,
@@ -1215,7 +1215,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                           padding: EdgeInsets.fromLTRB(side, 18, side, 28),
                           sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                              if (up != null) Tooltip(message: 'The scroll it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
+                              if (up != null) Tooltip(message: 'The study it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
                               Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder),
                               TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
                             ]),
@@ -1264,7 +1264,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final led = {for (final l in _sheet.rich.lines) if (l.part case ScrollPart(:final id)) id}, all = ark.study.within(_id).where((p) => !led.contains(p.id));
     if (all.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      const Padding(padding: EdgeInsets.only(top: 18), child: Heading('Also in this scroll', flush: true)),
+      const Padding(padding: EdgeInsets.only(top: 18), child: Heading('Also in this study', flush: true)),
       for (final p in all) Padding(padding: const EdgeInsets.only(bottom: 8), child: ScrollLink(id: p.id, home: _id)),
     ]);
   }

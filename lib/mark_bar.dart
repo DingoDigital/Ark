@@ -43,7 +43,7 @@ class MarkBar extends StatelessWidget {
                 ],
                 TextButton.icon(onPressed: onNote, icon: const Icon(Icons.add_rounded, size: 21), label: const Text('Note')),
                 button(Icons.copy_rounded, 'Copy', onCopy),
-                if (onScroll != null) button(Icons.bubble_chart_outlined, 'Put it in a scroll as a bubble', onScroll!),
+                if (onScroll != null) button(Icons.bubble_chart_outlined, 'Put it in a study as a bubble', onScroll!),
                 if (onOpen != null) button(Icons.open_in_new_rounded, 'Open in JW Library', onOpen!),
                 if (onRemove != null) button(Icons.format_color_reset_rounded, 'Take the highlight off', onRemove!),
               ]),

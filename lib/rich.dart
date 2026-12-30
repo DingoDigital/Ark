@@ -304,7 +304,7 @@ class Piece {
   final Map<String, Object?> style;
 }
 
-/// What a scroll holds besides words: a picture, a table, a recording, or
+/// What a study holds besides words: a picture, a table, a recording, or
 /// another scroll; and, between the words, a bubble.
 sealed class Part {
   const Part();

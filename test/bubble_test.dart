@@ -84,7 +84,7 @@ void main() {
       final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
       c.updateSelection(const TextSelection.collapsed(offset: 12), ChangeSource.local);
       await t.pump();
-      await t.tap(find.byTooltip('Add a bubble, audio, picture, table or scroll').hitTestable());
+      await t.tap(find.byTooltip('Add a bubble, audio, picture, table or study').hitTestable());
       await settle(t);
       await t.tap(find.text('Bubble').hitTestable());
       await settle(t);
@@ -121,7 +121,7 @@ void main() {
     });
   }
 
-  testWidgets('a recording goes from the Audio tab into a scroll, and its line is dragged', (t) async {
+  testWidgets('a recording goes from the Audio tab into a study, and its line is dragged', (t) async {
     final ark = await open(t, phone, samples: false);
     await t.runAsync(() async {
       await ark.savePage('s', title: 'Talk', text: 'Listen:', section: '');
@@ -130,7 +130,7 @@ void main() {
     await to(t, 'Audio');
     await t.tap(find.byTooltip('More for Practice'));
     await settle(t);
-    await t.tap(find.text('Put it in a scroll'));
+    await t.tap(find.text('Put it in a study'));
     await settle(t);
     await t.tap(find.text('Talk').hitTestable().last);
     await settle(t);
@@ -153,7 +153,7 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('a verse goes into a new scroll as a bubble', (t) async {
+  testWidgets('a verse goes into a new study as a bubble', (t) async {
     final ark = await open(t, phone, samples: false, bible: true);
     late BuildContext here;
     await to(t, 'Bible');
@@ -162,7 +162,7 @@ void main() {
     here = t.element(find.text('Romans 1').hitTestable().first);
     final f = putInScroll(here, ark, verse('Romans 1:16'));
     await settle(t);
-    await t.tap(find.text('A new scroll'));
+    await t.tap(find.text('A new study'));
     await settle(t);
     await t.runAsync(() => f.timeout(const Duration(seconds: 2)));
     expect(ark.study.pages.single.rich.lines.single.pieces.first.part?.name, 'Romans 1:16');

@@ -19,7 +19,7 @@ String _name(Record? r) {
   return r == null ? 'Something' : of(r['title']).isNotEmpty ? of(r['title']) : of(r['text']).isNotEmpty ? of(r['text']) : 'No title';
 }
 
-String _kind(Record r) => switch (r.kind) { 'page' => r['sticky'] == true ? 'Sticky note' : 'Scroll', 'audio' => 'Recording', 'mark' => 'Highlight', _ => 'Note' };
+String _kind(Record r) => switch (r.kind) { 'page' => r['sticky'] == true ? 'Sticky note' : 'Study', 'audio' => 'Recording', 'mark' => 'Highlight', _ => 'Note' };
 IconData _icon(Record r) => switch (r.kind) { 'page' => Icons.history_edu_rounded, 'audio' => Icons.graphic_eq_rounded, 'mark' => Icons.border_color_rounded, _ => Icons.sticky_note_2_outlined };
 
 /// Settings, Backups and history.
@@ -132,7 +132,7 @@ class Lately extends StatelessWidget {
   }
 }
 
-/// How a note or a scroll has been before.
+/// How a note or a study has been before.
 class Versions extends StatelessWidget {
   const Versions({super.key, required this.ark, required this.of});
   final Ark ark;

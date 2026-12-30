@@ -62,7 +62,7 @@ class _TagsPageState extends State<TagsPage> {
               child: Narrow(children: [
                 Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Find a tag', controller: _words, onChanged: (_) => setState(() {}))),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 10), child: Segments(chosen: _byUse, all: const [(false, 'A to Z', null), (true, 'Most used', null)], onPick: (v) => setState(() => _byUse = v))),
-                if (all.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(use.isEmpty ? 'No tags yet. They go on notes and scrolls, and to JW Library with its notes.' : 'No tag has that in it.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))),
+                if (all.isEmpty) Padding(padding: const EdgeInsets.all(24), child: Text(use.isEmpty ? 'No tags yet. They go on notes and studies, and to JW Library with its notes.' : 'No tag has that in it.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))),
                 if (all.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12),

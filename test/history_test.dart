@@ -184,7 +184,7 @@ void main() {
       expect(ark.records['note/n']!.gone, isFalse);
       nav.pop();
       await settle(t);
-      // Written by someone else in between, then brought back in the open scroll.
+      // Written by someone else in between, then brought back in the open study.
       await t.runAsync(() => ark.vault.receive([Change(device: 'zz', seq: 1, at: DateTime.now().millisecondsSinceEpoch + 1, kind: 'page', id: 's', fields: const {'text': 'Other words', 'rich': null}, seen: ark.records.seen)]));
       nav.push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('s'))));
       await settle(t);

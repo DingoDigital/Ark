@@ -95,8 +95,8 @@
    only searched with it on. Now it's "Verses", and All finds them too. (0.7.0.)
 20. [~] 2026-12-30. The button bar comes along when the page scrolls; 120 pictures a
    second on Android (needs his phone's number). (0.7.0.)
-21. [~] 2026-12-30. Another name for "scrolls" (his pick is open); recordings in
+21. [~] 2026-12-30. "Scrolls" are called Studies, his pick; recordings in
    them; scriptures and references tappable everywhere; bubbles to drag. (0.7.0.)
 22. [x] 2026-12-30. Everything checked in landscape and dark.
-23. [~] 2026-12-30. His own signing key made; two of three secrets work.
+23. [~] 2026-12-30. His own signing key made; all three secrets are in.
 24. [x] 2026-12-30. The QR code both ways, as the desktop has no camera. (0.7.0.)

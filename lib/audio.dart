@@ -163,7 +163,7 @@ class _AudioPageState extends State<AudioPage> {
             onSelected: (f) => f(),
             itemBuilder: (_) => [
               PopupMenuItem(value: () => _rename(c), child: const Text('Rename')),
-              PopupMenuItem(value: () => putInScroll(context, ark, ClipPart(c.id)), child: const Text('Put it in a scroll')),
+              PopupMenuItem(value: () => putInScroll(context, ark, ClipPart(c.id)), child: const Text('Put it in a study')),
               if (here) PopupMenuItem(value: () => _copy(c), child: const Text('Save a copy')),
               PopupMenuItem(value: () => _delete(c), child: const Text('Delete')),
             ],

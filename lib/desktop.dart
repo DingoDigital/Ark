@@ -10,7 +10,7 @@ import 'look.dart';
 enum Press {
   search('Search', 'Ctrl+F'),
   note('New note', 'Ctrl+N'),
-  scroll('New scroll', 'Ctrl+Shift+N'),
+  scroll('New study', 'Ctrl+Shift+N'),
   back('Back', 'Esc, or Alt+Left, or the mouse\'s back button'),
   tab('Home, Bible, Library, Notes, Audio, Browse, Settings', 'Alt+1 to Alt+7'),
   settings('Settings', 'Ctrl+,'),

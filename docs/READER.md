@@ -64,7 +64,7 @@ Reading says how many fit.
 
 ## References (`lib/reader/quote.dart`)
 - Scriptures and references to other publications can be tapped in everything,
-  linked or plain, also in notes and scrolls. They open in the floating box.
+  linked or plain, also in notes and studies. They open in the floating box.
 - What jw.org doesn't offer as readable text needs its `.jwpub`; the box says so.
 
 ## Making highlights (`lib/marking.dart`, `lib/mark_bar.dart`)

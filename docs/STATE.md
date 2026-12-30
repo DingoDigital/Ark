@@ -4,13 +4,10 @@
 0.6.0 (build 11) is what's on `main`. New: his list (CHANGELOG 17 to 24).
 
 Waits for him:
-1. The secret `JWPUB_KEY` on GitHub (the two for signing are there and work).
-2. A name instead of "scrolls": Studies, Journals, Canvases, Folios, Workbooks.
-   Then change it everywhere.
-3. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
-4. Settings, About on the phone: how many pictures a second. Tell the hub.
-5. A new highlight made in Ark, restored in JW Library: on the same words?
-6. After 2027-01-01: a fresh backup from each device (`tool/inspect_backup.py`).
+1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
+2. Settings, About on the phone: how many pictures a second. Tell the hub.
+3. A new highlight made in Ark, restored in JW Library: on the same words?
+4. After 2027-01-01: a fresh backup from each device (`tool/inspect_backup.py`).
 
 Still open from the outset: a note on a whole book; audio on every device;
 changing the recovery key; iPhone. More on the planner.

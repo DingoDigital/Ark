@@ -154,7 +154,7 @@ Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = 
     addTearDown(() async {
       // A save still waiting for the test's own clock never ends; don't wait.
       await ark.close().timeout(const Duration(seconds: 1), onTimeout: () {});
-      dir.deleteSync(recursive: true);
+      clear(dir);
     });
     await ark.start();
     if (!fresh) await ark.create();
@@ -188,4 +188,14 @@ Future<void> settle(WidgetTester t, {bool Function()? until}) async {
     if (until != null && i >= 60 && !saving()) break;
   }
   await t.pumpAndSettle();
+}
+
+/// Windows doesn't let go of a file that's still open: then the system clears
+/// its own temporary folder later.
+void clear(Directory dir) {
+  try {
+    dir.deleteSync(recursive: true);
+  } on FileSystemException {
+    if (!Platform.isWindows) rethrow;
+  }
 }

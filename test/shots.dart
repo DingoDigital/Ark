@@ -234,11 +234,11 @@ void main() {
         t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page(id))));
         await settle(t);
         await settle(t);
-        await shot(t, '$name-32-scroll');
+        await shot(t, '$name-32-study');
         await t.tap(find.byTooltip('Write').hitTestable());
         await settle(t);
-        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or scroll').hitTestable());
-        await shot(t, '$name-33-scroll-write');
+        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or study').hitTestable());
+        await shot(t, '$name-33-study-write');
         await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -220));
         await settle(t);
         await shot(t, '$name-35-ribbon');

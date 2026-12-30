@@ -135,7 +135,7 @@ List<Edit> undoing(Records now, List<Edit> edits) => [
         }),
     ];
 
-/// One way a note or a scroll has been.
+/// One way a note or a study has been.
 class Version {
   const Version(this.when, this.device, this.values);
   final DateTime when;

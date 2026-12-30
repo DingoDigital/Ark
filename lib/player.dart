@@ -130,12 +130,12 @@ class SpeedPill extends StatelessWidget {
   Widget build(BuildContext context) => Tooltip(message: 'Speed', child: Pill('${p.speed == p.speed.roundToDouble() ? p.speed.round() : p.speed}×', on: p.speed != 1, onTap: () => p.atSpeed(p.speed == 1 ? 1.25 : p.speed == 1.25 ? 1.5 : p.speed == 1.5 ? 2 : 1)));
 }
 
-/// A recording in a scroll, played right there.
+/// A recording in a study, played right there.
 class ClipCard extends StatelessWidget {
   const ClipCard({super.key, required this.id, this.onDrop});
   final String id;
 
-  /// While writing: takes it out of the scroll. The recording stays.
+  /// While writing: takes it out of the study. The recording stays.
   final VoidCallback? onDrop;
 
   Future<void> _play(BuildContext context, Ark ark, Recorded c, [Duration? from]) async {
@@ -209,7 +209,7 @@ class ClipCard extends StatelessWidget {
   }
 }
 
-/// Which recording to put in a scroll.
+/// Which recording to put in a study.
 Future<String?> pickClip(BuildContext context, Ark ark) => showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,

@@ -250,7 +250,7 @@ class RichView extends StatefulWidget {
   const RichView(this.rich, {super.key, required this.style, this.home = ''});
   final Rich rich;
 
-  /// The scroll it is, if it's one.
+  /// The study it is, if it's one.
   final String home;
   final TextStyle style;
   @override

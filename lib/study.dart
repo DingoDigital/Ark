@@ -69,13 +69,13 @@ class Note {
   }
 }
 
-/// A scroll: Ark's own, not tied to a note, and never sent to JW Library. In
+/// A study: Ark's own, not tied to a note, and never sent to JW Library. In
 /// the vault it's a `page`, as it was first called.
 class Leaf {
   Leaf({this.under, required this.id, required this.title, required this.text, required this.section, required this.changed, this.kept, this.tags = const [], this.sticky = false, this.colour = 0});
   final String id, title, text;
 
-  /// The scroll it's in.
+  /// The study it's in.
   final String? under;
 
   /// Its folder, "Talks" or "Talks/Public talks"; empty for none.
@@ -190,7 +190,7 @@ class Study {
   late final Map<String, Leaf> _pages = {for (final p in pages) p.id: p};
   Leaf? page(String? id) => _pages[id];
 
-  /// The scroll [p] is in. A deleted one holds nothing, and two that were put
+  /// The study [p] is in. A deleted one holds nothing, and two that were put
   /// into each other on two devices both stay in sight.
   Leaf? above(Leaf p) {
     final up = _pages[p.under], seen = {p.id};
@@ -208,7 +208,7 @@ class Study {
     return out;
   }();
 
-  /// The scrolls in one, newest first.
+  /// The studies in one, newest first.
   List<Leaf> within(String id) => _within[id] ?? const [];
 
   static Place? _place(Object? key) {

@@ -476,12 +476,12 @@ class Dashboard extends StatelessWidget {
                 final wide = box.maxWidth >= 760, big = MediaQuery.textScalerOf(context).scale(10) > 14, side = wide ? 28.0 : 16.0;
                 const gap = SizedBox(width: 14, height: 14);
                 final title = Text(hello, style: TextStyle(fontSize: wide ? 30 : 26, fontWeight: FontWeight.w800, color: look.ink));
-                final search = SearchPill(hint: ark.bible == null ? 'Search notes and scrolls' : 'Search notes, scrolls and the Bible', onTap: () => go.tab(Tab.notes, search: true));
+                final search = SearchPill(hint: ark.bible == null ? 'Search notes and studies' : 'Search notes, studies and the Bible', onTap: () => go.tab(Tab.notes, search: true));
                 final tiles = [
                   _tile(look, Icons.menu_book_rounded, 'Bible', () => go.tab(Tab.bible), main: true),
                   _tile(look, Icons.auto_stories_rounded, 'Publications', () => go.tab(Tab.library)),
                   _tile(look, Icons.add_rounded, 'New note', go.newNote),
-                  _tile(look, Icons.history_edu_rounded, 'New scroll', () => go.page(null)),
+                  _tile(look, Icons.history_edu_rounded, 'New study', () => go.page(null)),
                 ];
                 Widget pair(Widget a, Widget b, {int left = 1, int right = 1}) => wide ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [Expanded(flex: left, child: a), gap, Expanded(flex: right, child: b)]) : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [a, gap, b]);
                 return ListView(padding: EdgeInsets.fromLTRB(side, wide ? 26 : 16, side, 28), children: [
@@ -620,7 +620,7 @@ class Dashboard extends StatelessWidget {
     return Panel(
       padding: const EdgeInsets.fromLTRB(6, 16, 6, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Heading('Scrolls', flush: true)),
+        const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Heading('Studies', flush: true)),
         if (pages.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: Text('For longer writing: talks, projects, studies. With pictures and tables, and only in Ark.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet))),
         for (final p in pages)
           InkWell(
