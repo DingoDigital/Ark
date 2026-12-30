@@ -11,6 +11,7 @@ import 'package:ark/parts.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/settings.dart' show appVersion;
+import 'package:ark/speed.dart';
 import 'package:ark/study.dart';
 import 'package:ark/verse_box.dart';
 import 'package:ark/writing.dart';
@@ -710,5 +711,11 @@ void main() {
 
   test('the version shown is the version built', () {
     expect(File('pubspec.yaml').readAsStringSync(), contains('version: $appVersion+'));
+  });
+
+  test('pictures a second, by the usual gap and not by one that was late', () {
+    expect(perSecond([for (var i = 0; i < 100; i++) i * 8333]), 120);
+    expect(perSecond([0, 16667, 33333, 90000, 106667]), 60);
+    expect(perSecond([]), 0);
   });
 }

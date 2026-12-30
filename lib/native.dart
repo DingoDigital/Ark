@@ -59,6 +59,15 @@ class Native {
     return true;
   }
 
+  /// The screen's fastest rate, or 60 a second to spare the battery.
+  Future<void> fast(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('fast', on) : null;
+
+  /// What Android says about the screen's rate, and whether it saves battery.
+  Future<({double now, double best, bool saver})?> rate() async {
+    final r = Platform.isAndroid ? await _line.invokeMapMethod<String, Object?>('rate') : null;
+    return r == null ? null : (now: r['now']! as double, best: r['best']! as double, saver: r['saver'] == true);
+  }
+
   /// Whether Ark's screen is kept out of the recent apps and screenshots.
   Future<void> private(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('private', on) : null;
 

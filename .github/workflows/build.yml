@@ -8,10 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       apps: { description: Build the apps even if project.json says no, type: boolean, default: true }
+      ios: { description: The iPhone app too, type: boolean, default: false }
 permissions: { contents: read }
 concurrency: { group: 'build-${{ github.ref }}', cancel-in-progress: true }
 env:
   BUILD: ${{ github.run_number }}
+  # What .jwpub files are scrambled with. Without it Ark opens everything else.
+  JWPUB: ${{ secrets.JWPUB_KEY }}
 
 jobs:
   check:
@@ -61,8 +64,8 @@ jobs:
         env: { KEYSTORE_PASSWORD: '${{ secrets.ANDROID_KEYSTORE_PASSWORD }}' }
         run: |
           mkdir dist-apps
-          flutter build apk --release --build-number="$BUILD"
-          flutter build appbundle --release --build-number="$BUILD"
+          flutter build apk --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
+          flutter build appbundle --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
           cp build/app/outputs/flutter-apk/app-release.apk "dist-apps/ark-$BUILD.apk"
           cp build/app/outputs/bundle/release/app-release.aab "dist-apps/ark-$BUILD.aab"
       - uses: actions/upload-artifact@v4
@@ -120,7 +123,7 @@ jobs:
           sed -i 's/^  FlutterWindow window(project);/  project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);\n&/' windows/runner/main.cpp
           grep -q HighPerformancePreference windows/runner/main.cpp || { echo "::error::The place for the graphics choice is gone from main.cpp: the generator changed"; exit 1; }
           grep -q 'L"Ark"' windows/runner/main.cpp || { echo "::error::Window title not found in main.cpp: the generator changed"; exit 1; }
-      - run: flutter build windows --release --build-number="$BUILD"
+      - run: flutter build windows --release --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
         # local_auth_windows still uses what Visual Studio 2026 calls deprecated.
         env: { CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS }
       - name: Zip it
@@ -134,7 +137,7 @@ jobs:
   # iPhone comes later (Luca, 2026-12-29): only with [ios] in the commit message or by hand.
   ios:
     needs: check
-    if: needs.check.outputs.apps == 'true' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[ios]'))
+    if: needs.check.outputs.apps == 'true' && (inputs.ios || contains(github.event.head_commit.message, '[ios]'))
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -153,7 +156,7 @@ jobs:
           git checkout -- .
           flutter pub get
       - run: node tool/native.mjs ios
-      - run: flutter build ios --release --no-codesign --build-number="$BUILD"
+      - run: flutter build ios --release --no-codesign --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
       - name: Archive, unsigned
         run: |
           set -o pipefail

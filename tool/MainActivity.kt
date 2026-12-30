@@ -12,6 +12,13 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
+import android.os.PowerManager
+import android.view.Display
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -27,13 +34,53 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        // The screen's fastest picture rate, at the size it has now.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val now = display?.mode
-            val best = display?.supportedModes?.filter { it.physicalWidth == now?.physicalWidth && it.physicalHeight == now.physicalHeight }?.maxByOrNull { it.refreshRate }
-            if (best != null) window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        askForRate()
+    }
+
+    // Some phones forget what was asked while the app is away.
+    override fun onResume() {
+        super.onResume()
+        askForRate()
+    }
+
+    override fun onFlutterUiDisplayed() {
+        super.onFlutterUiDisplayed()
+        askForRate()
+    }
+
+    private var fast = true
+    private var surface: SurfaceView? = null
+
+    /** The screen's fastest picture rate at the size it has now, or 60. The window's wish isn't enough: a screen that
+     * changes its own rate goes by what the surface that's drawn on asks for. */
+    private fun askForRate() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val now = display?.mode ?: return
+        val modes = display?.supportedModes?.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight } ?: return
+        val mode = (if (fast) modes.maxByOrNull { it.refreshRate } else modes.minByOrNull { kotlin.math.abs(it.refreshRate - 60f) }) ?: return
+        val want = window.attributes
+        if (want.preferredDisplayModeId != mode.modeId) window.attributes = want.apply { preferredDisplayModeId = mode.modeId; preferredRefreshRate = mode.refreshRate }
+        if (Build.VERSION.SDK_INT >= 35) window.setFrameRatePowerSavingsBalanced(!fast)
+        if (surface?.isAttachedToWindow != true) surface = drawnOn(window.decorView)?.also {
+            it.holder.addCallback(object : SurfaceHolder.Callback {
+                override fun surfaceCreated(h: SurfaceHolder) = askForRate()
+                override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) = askForRate()
+                override fun surfaceDestroyed(h: SurfaceHolder) {}
+            })
+        }
+        val view = surface ?: return
+        if (Build.VERSION.SDK_INT >= 35) view.requestedFrameRate = if (fast) View.REQUESTED_FRAME_RATE_CATEGORY_HIGH else View.REQUESTED_FRAME_RATE_CATEGORY_NORMAL
+        val on = view.holder.surface
+        if (!on.isValid) return
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) on.setFrameRate(mode.refreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT, Surface.CHANGE_FRAME_RATE_ALWAYS)
+            else on.setFrameRate(mode.refreshRate, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+        } catch (e: RuntimeException) {
+            // The surface went away in between; its next one asks again.
         }
     }
+
+    private fun drawnOn(v: View): SurfaceView? = v as? SurfaceView ?: (v as? ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { drawnOn(g.getChildAt(it)) } }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -49,6 +96,12 @@ class MainActivity : FlutterFragmentActivity() {
                         if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                         result.success(null)
                     }
+                    "fast" -> {
+                        fast = call.arguments == true
+                        askForRate()
+                        result.success(null)
+                    }
+                    "rate" -> result.success(mapOf("now" to (shown()?.refreshRate?.toDouble() ?: 0.0), "best" to (shown()?.supportedModes?.maxOfOrNull { it.refreshRate }?.toDouble() ?: 0.0), "saver" to getSystemService(PowerManager::class.java).isPowerSaveMode))
                     "recording" -> {
                         val service = Intent(this, RecordingService::class.java)
                         if (call.arguments != true) stopService(service) else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(service)
@@ -59,6 +112,8 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
     }
+
+    private fun shown(): Display? = @Suppress("DEPRECATION") windowManager.defaultDisplay
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)

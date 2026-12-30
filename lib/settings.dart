@@ -9,6 +9,7 @@ import 'audio.dart' show megabytes;
 import 'library.dart' show addFile, dropFile;
 import 'look.dart';
 import 'parts.dart';
+import 'speed.dart';
 import 'reader/article.dart';
 import 'reader/words.dart';
 import 'reading.dart';
@@ -84,6 +85,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Pick(title: 'Light or dark', chosen: ark.theme, all: const [(ThemeMode.system, 'Automatic'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')], onPick: ark.setTheme),
         _Sized(title: 'Size of the app', under: 'Menus and buttons. The text you read has its own size, in Reading.', value: ark.appSize, min: .85, max: 1.4, steps: 11, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('app size', v)),
         Pick(title: 'Movement', chosen: ark.moves, all: const [(true, 'On'), (false, 'Off')], onPick: (v) => ark.choose('moves', v)),
+        if (Platform.isAndroid) Pick(title: 'Smoothness', under: '60 spares the battery', chosen: ark.fast, all: const [(true, 'Fastest'), (false, '60 Hz')], onPick: ark.setFast),
       ]),
       _panel([
         Padding(padding: const EdgeInsets.fromLTRB(18, 8, 18, 10), child: Text('Colour', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),
@@ -273,6 +275,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _about(BuildContext context) => Narrow(children: [
         _panel([
           Line(title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
+          SpeedLine(ark: ark),
           Line(title: 'Not made by or connected with Jehovah\'s Witnesses', under: 'Bible and publication text comes straight from jw.org to this device, for you to read. Ark never passes it on.'),
           Line(title: 'Licences', end: const Icon(Icons.chevron_right_rounded), onTap: () => showLicensePage(context: context, applicationName: 'Ark', applicationVersion: appVersion)),
         ]),

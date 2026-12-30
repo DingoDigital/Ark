@@ -220,6 +220,7 @@ class Ark extends ChangeNotifier {
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
     unawaited(native.private(lock).onError((_, _) {}));
+    unawaited(native.fast(fast).onError((_, _) {}));
     try {
       if (vault.local('icon') != 'boat 2' && native.freshIcon()) unawaited(_keep({'icon': 'boat 2'}));
     } catch (_) {} // the icon only
@@ -831,6 +832,13 @@ class Ark extends ChangeNotifier {
   Future<void> setLock(bool on) async {
     await _keep({'lock': on});
     unawaited(native.private(on).onError((_, _) {}));
+  }
+
+  /// As many pictures a second as the screen can show.
+  bool get fast => choice('fast', true);
+  Future<void> setFast(bool on) async {
+    await choose('fast', on);
+    unawaited(native.fast(on).onError((_, _) {}));
   }
 
   /// Seconds away before it locks.
