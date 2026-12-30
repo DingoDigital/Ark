@@ -23,6 +23,7 @@ import 'rainbow.dart';
 import 'scripture.dart';
 import 'study.dart';
 import 'tags.dart';
+import 'update.dart';
 import 'verse_box.dart';
 import 'writing.dart' show PageEditor, folderName, openSticky;
 
@@ -56,7 +57,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    ark.native.listen(_incoming);
+    ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _incoming();
       final f = widget.opened;
@@ -400,6 +401,7 @@ class Dashboard extends StatelessWidget {
                     Row(children: [Expanded(child: tiles[2]), gap, Expanded(child: tiles[3])]),
                   ],
                   gap,
+                  ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
                   if (questions > 0) ...[
                     Panel(
                       padding: const EdgeInsets.symmetric(vertical: 6),

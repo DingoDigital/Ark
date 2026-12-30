@@ -10,8 +10,13 @@ class Native {
   const Native();
   static const _line = MethodChannel('ark');
 
-  /// Calls [ready] whenever something was shared to Ark or opened with it.
-  void listen(void Function() ready) => _line.setMethodCallHandler((c) async => c.method == 'incoming' ? ready() : null);
+  /// Calls [ready] whenever something was shared to Ark or opened with it, and
+  /// [installed] with what became of an update.
+  void listen(void Function() ready, {void Function(String)? installed}) => _line.setMethodCallHandler((c) async => switch (c.method) { 'incoming' => ready(), 'install' => installed?.call('${c.arguments}'), _ => null });
+
+  /// Has Android take in the newer Ark at [path]: 'asked', or 'allow' when Ark
+  /// must be let first.
+  Future<String?> install(String path) => _line.invokeMethod<String>('install', path);
 
   /// The shared file, once.
   Future<Uint8List?> incoming() async => Platform.isAndroid ? _line.invokeMethod<Uint8List>('take') : null;

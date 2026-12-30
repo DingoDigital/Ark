@@ -38,6 +38,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    openWriters.add(_finish);
   }
 
   @override
@@ -49,6 +50,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   /// Call first in dispose, before the words themselves go.
   void lastSave() {
     WidgetsBinding.instance.removeObserver(this);
+    openWriters.remove(_finish);
     saveNow();
     _rest?.cancel();
     _gone = true;
@@ -60,6 +62,12 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
     _tell('Saving…');
     _rest?.cancel();
     _rest = Timer(const Duration(milliseconds: 1500), saveNow);
+  }
+
+  Future<void> _finish() async {
+    saveNow();
+    await _last;
+    if (saved.value == 'Not saved') throw StateError('Not saved');
   }
 
   void _tell(String s) => _gone ? null : saved.value = s;

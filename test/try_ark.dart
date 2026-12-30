@@ -37,7 +37,13 @@ class TestNative extends Native {
   final opened = <String>[];
   void Function()? ready;
   @override
-  void listen(void Function() ready) => this.ready = ready;
+  void listen(void Function() ready, {void Function(String)? installed}) => this.ready = ready;
+  final installs = <String>[];
+  @override
+  Future<String?> install(String path) async {
+    installs.add(path);
+    return installs.length == 1 ? 'allow' : 'asked';
+  }
   @override
   Future<Uint8List?> incoming() async {
     final b = shared;

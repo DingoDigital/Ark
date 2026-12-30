@@ -27,6 +27,7 @@ import 'rich.dart' show Picture;
 import 'scripture.dart';
 import 'sound.dart';
 import 'study.dart';
+import 'update.dart';
 import 'vault/change.dart';
 import 'vault/intake.dart';
 import 'vault/keys.dart';
@@ -111,11 +112,16 @@ class Read {
   final String title;
 }
 
+/// Whatever is being written now: saves it, and throws if that didn't work.
+final openWriters = <Future<void> Function()>{};
+Future<void> saveAll() => Future.wait([for (final w in openWriters.toList()) w()]);
+
 /// Everything the screens need, on top of the vault.
 class Ark extends ChangeNotifier {
   Ark({this.keys = const KeyPlace(), this.native = const Native(), this.folder, this.host, this._shelf, Sound? sound}) : sound = sound ?? Sound();
 
   final Sound sound;
+  late final updates = Updates(this);
 
   final KeyPlace keys;
   final Native native;
@@ -238,6 +244,7 @@ class Ark extends ChangeNotifier {
     try {
       if (vault.local('icon') != 'boat 2' && native.freshIcon()) unawaited(_keep({'icon': 'boat 2'}));
     } catch (_) {} // the icon only
+    unawaited(updates.begin());
     if (syncing) syncNow();
   }
 
@@ -995,6 +1002,7 @@ class Ark extends ChangeNotifier {
   Future<void> close() async {
     _closed = true;
     _soon?.cancel();
+    updates.dispose();
     await _hangUp();
     await _vault?.close();
   }

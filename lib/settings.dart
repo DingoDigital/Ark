@@ -10,6 +10,7 @@ import 'library.dart' show addFile, dropFile;
 import 'look.dart';
 import 'parts.dart';
 import 'speed.dart';
+import 'update.dart';
 import 'reader/article.dart';
 import 'reader/words.dart';
 import 'reading.dart';
@@ -273,8 +274,10 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Widget _about(BuildContext context) => Narrow(children: [
+        ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: UpdateCard(updates: ark.updates))),
         _panel([
           Line(title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
+          UpdateLine(updates: ark.updates),
           SpeedLine(ark: ark),
           Line(title: 'Not made by or connected with Jehovah\'s Witnesses', under: 'Bible and publication text comes straight from jw.org to this device, for you to read. Ark never passes it on.'),
           Line(title: 'Licences', end: const Icon(Icons.chevron_right_rounded), onTap: () => showLicensePage(context: context, applicationName: 'Ark', applicationVersion: appVersion)),
