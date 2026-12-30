@@ -31,6 +31,9 @@ class Block {
   final String about;
   final bool boxed;
 
+  /// The number people see: older issues have it as the first of the words.
+  int? get printed => int.tryParse(number ?? (runs.isNotEmpty && runs.first.raised ? runs.first.text.trim() : ''));
+
   String get text => runs.map((r) => r.text).join();
 
   /// Tells which letters of [text] are not counted as words.

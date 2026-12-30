@@ -192,10 +192,10 @@ class Shelf {
         return quote(d, a, a.blocks.sublist(at(c.first), max(z, at(c.first)) + 1).where(shown).toList());
       }
       if (c.from == null) break;
-      final i = a.blocks.indexWhere((b) => b.number == '${c.from}');
-      var z = a.blocks.lastIndexWhere((b) => (int.tryParse(b.number ?? '') ?? 999) <= (c.to ?? c.from!));
+      final i = a.blocks.indexWhere((b) => b.printed == c.from);
+      var z = a.blocks.lastIndexWhere((b) => (b.printed ?? 999) <= (c.to ?? c.from!));
       // The points that belong to it have no number.
-      while (z >= 0 && z + 1 < a.blocks.length && a.blocks[z + 1].number == null && !a.blocks[z + 1].boxed && const {BlockKind.item, BlockKind.text}.contains(a.blocks[z + 1].kind)) {
+      while (z >= 0 && z + 1 < a.blocks.length && a.blocks[z + 1].printed == null && !a.blocks[z + 1].boxed && const {BlockKind.item, BlockKind.text}.contains(a.blocks[z + 1].kind)) {
         z++;
       }
       if (i >= 0) return quote(d, a, a.blocks.sublist(i, max(i, z) + 1).where(shown).toList());
@@ -203,6 +203,11 @@ class Shelf {
     // The whole article, or from where the page starts to where it ends.
     final a = start!, i = a.blocks.indexWhere((b) => b.pid != null && b.pid == a.pages[c.page]);
     if (c.page == null || i < 0) return quote(docs.first, a, a.blocks);
+    if (c.from != null && a.blocks.every((b) => b.printed == null)) {
+      // Without numbers they're counted from the top of the page.
+      final on = a.blocks.sublist(i).where((b) => b.kind == BlockKind.text || b.kind == BlockKind.item).skip(c.from! - 1).take(c.to! - c.from! + 1).toList();
+      if (on.isNotEmpty) return quote(docs.first, a, on);
+    }
     final next = a.pages[c.page! + 1], z = next == null ? a.blocks.length : a.blocks.indexWhere((b) => b.pid == next);
     return quote(docs.first, a, a.blocks.sublist(i, z <= i ? min(i + 3, a.blocks.length) : z).where(shown).toList());
   }
