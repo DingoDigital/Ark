@@ -1,9 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:local_auth/local_auth.dart';
 
 import 'ark.dart';
 import 'boat.dart';
+import 'copies.dart';
 import 'joining.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -22,6 +25,27 @@ class _WelcomeState extends State<Welcome> {
   late bool _typing = widget.ark.stage == Stage.needsKey;
   bool _busy = false;
   String? _wrong;
+  List<Copy> _spare = const [];
+  (String, Uint8List)? _copy;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.ark.stage == Stage.failed && widget.ark.folder != null) {
+      widget.ark.spare.then((all) => mounted ? setState(() => _spare = all) : null, onError: (_) {});
+    }
+  }
+
+  Future<void> _pickCopy() => _do(() async {
+        final got = await widget.ark.native.pickCopy();
+        if (got != null && mounted) {
+          setState(() {
+            _copy = got;
+            _typing = true;
+          });
+        }
+        return null;
+      });
 
   @override
   void dispose() {
@@ -81,6 +105,8 @@ class _WelcomeState extends State<Welcome> {
                       ? ark.problem
                       : needs
                           ? 'Your notes are here, but this device no longer has the key. Type your recovery key to open them.'
+                          : _copy != null
+                              ? 'Type the recovery key of the Ark this backup was made with.'
                           : _typing
                               ? 'On your other device, open Ark, then Settings, Devices, Add a device and Show the key. Type it here.'
                               : 'A private home for your study notes. Everything is encrypted on this device.',
@@ -91,8 +117,16 @@ class _WelcomeState extends State<Welcome> {
                   FilledButton(onPressed: _busy ? null : () => _do(() async {
                     await ark.start();
                     return null;
-                  }), child: const Text('Try again'))
-                else if (_typing) ...[
+                  }), child: const Text('Try again')),
+                if (failed && _spare.isNotEmpty) ...[
+                  const SizedBox(height: 22),
+                  Text('Or open a backup Ark made here. What can\'t be opened now is kept beside it, not deleted. Whatever your other devices have since then comes back by itself.', style: words),
+                  const SizedBox(height: 12),
+                  for (final c in _spare.take(4))
+                    Padding(padding: const EdgeInsets.only(bottom: 8), child: OutlinedButton(onPressed: _busy ? null : () => _do(() async => ark.openCopy(await c.file.readAsBytes())), child: Text('Open the backup of ${dayName(c.day, DateTime.now()).toLowerCase()}'))),
+                  if (_wrong != null) Text(_wrong!, style: words),
+                ],
+                if (failed) const SizedBox.shrink() else if (_typing) ...[
                   TextField(
                     controller: _key,
                     autofocus: true,
@@ -106,9 +140,10 @@ class _WelcomeState extends State<Welcome> {
                     decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)), labelText: 'Key', errorText: _wrong, errorMaxLines: 4),
                   ),
                   const SizedBox(height: 16),
-                  FilledButton(onPressed: _busy ? null : () => _do(() => ark.useKey(_key.text)), child: Text(needs ? 'Open' : 'Join')),
+                  FilledButton(onPressed: _busy ? null : () => _do(() => _copy == null ? ark.useKey(_key.text) : ark.openCopy(_copy!.$2, key: _key.text, files: Platform.isWindows ? Directory('${File(_copy!.$1).parent.path}/files') : null)), child: Text(needs || _copy != null ? 'Open' : 'Join')),
                   if (!needs) TextButton(onPressed: _busy ? null : () => setState(() {
                     _typing = false;
+                    _copy = null;
                     _wrong = null;
                   }), child: const Text('Back')),
                 ] else ...[
@@ -118,6 +153,8 @@ class _WelcomeState extends State<Welcome> {
                   }), child: const Text('Start here')),
                   const SizedBox(height: 8),
                   OutlinedButton(onPressed: _busy ? null : () => setState(() => _joining = true), child: const Text('I have Ark on another device')),
+                  const SizedBox(height: 4),
+                  TextButton(onPressed: _busy ? null : _pickCopy, child: const Text('Open a backup file')),
                   if (_wrong != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_wrong!, style: words)),
                 ],
               ]),

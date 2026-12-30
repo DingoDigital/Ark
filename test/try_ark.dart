@@ -30,6 +30,12 @@ class TestNative extends Native {
   TestNative();
   Uint8List? shared, picked, saved, picture;
   (String, Uint8List)? sound, book;
+  (String, Uint8List)? copy;
+  String? chosen;
+  @override
+  Future<(String, Uint8List)?> pickCopy() async => copy;
+  @override
+  Future<String?> pickFolder() async => chosen;
   @override
   Future<Uint8List?> pickPicture() async => picture;
   @override
@@ -160,6 +166,15 @@ Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = 
   await t.pumpWidget(App(ark: ark));
   await t.pumpAndSettle();
   return ark;
+}
+
+/// Draws an [ark] that was opened elsewhere.
+Future<void> show(WidgetTester t, Ark ark, Size size) async {
+  t.view.devicePixelRatio = shotScale;
+  t.view.physicalSize = size * shotScale;
+  addTearDown(t.view.reset);
+  await t.pumpWidget(App(ark: ark));
+  await t.pumpAndSettle();
 }
 
 /// Lets real saving happen, however slow the disk, then draws again.

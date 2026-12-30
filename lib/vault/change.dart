@@ -108,7 +108,7 @@ class Record {
   Rule get rule => ruleFor(kind);
   Iterable<String> get names => _fields.keys.where((f) => f != 'gone');
 
-  void _apply(Change c) {
+  void take(Change c) {
     writers.putIfAbsent(c.device, () => c.at);
     if (rule == Rule.primary) {
       if (!c.primary) return suggestions.add(c);
@@ -175,6 +175,18 @@ class Record {
     ];
   }
 
+  /// What brings each field of this back to how [then] had it; empty if it's the
+  /// same. Null for [then]: it wasn't there yet.
+  Map<String, Object?> back(Record? then) {
+    final had = then == null || then.gone ? null : then;
+    if (had == null) return gone ? const {} : {'gone': true};
+    return {
+      if (gone) 'gone': false,
+      for (final f in {...names, ...had.names})
+        if (!const {'modified', 'created', 'before'}.contains(f) && canonical(this[f]) != canonical(had[f])) f: had[f],
+    };
+  }
+
   Map<String, Object?> get values => {
         for (final f in names)
           if (this[f] != null) f: this[f],
@@ -232,6 +244,9 @@ class Records {
     return out;
   }
 
+  /// Everything as it was at [when], going by the clocks of the devices.
+  Records asOf(DateTime when) => Records()..add(since(const {}).where((c) => c.at <= when.millisecondsSinceEpoch));
+
   bool _ready(Change c) => c.seq == count(c.device) + 1 && c.seen.entries.every((s) => count(s.key) >= s.value);
 
   /// Takes changes in any order, any number of times. Returns the ones that
@@ -251,7 +266,7 @@ class Records {
       for (final c in _waiting.values.toList()..sort((a, b) => a.seq.compareTo(b.seq))) {
         if (!_ready(c)) continue;
         (_history[c.device] ??= []).add(c);
-        (_records[c.key] ??= Record(c.kind, c.id))._apply(c);
+        (_records[c.key] ??= Record(c.kind, c.id)).take(c);
         _waiting.remove((c.device, c.seq));
         done.add(c);
       }

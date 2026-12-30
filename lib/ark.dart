@@ -26,6 +26,7 @@ import 'reader/words.dart';
 import 'rich.dart' show Picture;
 import 'scripture.dart';
 import 'sound.dart';
+import 'copies.dart';
 import 'study.dart';
 import 'update.dart';
 import 'vault/change.dart';
@@ -125,6 +126,7 @@ class Ark extends ChangeNotifier {
   late final updates = Updates(this);
   late final Rooms rooms = _rooms ?? RelayRooms(host: host ?? Relay.home);
   final Rooms? _rooms;
+  late final copies = Copies(this);
 
   final KeyPlace keys;
   final Native native;
@@ -248,6 +250,7 @@ class Ark extends ChangeNotifier {
       if (vault.local('icon') != 'boat 2' && native.freshIcon()) unawaited(_keep({'icon': 'boat 2'}));
     } catch (_) {} // the icon only
     unawaited(updates.begin());
+    unawaited(copies.begin().onError((_, _) {}));
     if (syncing) syncNow();
   }
 
@@ -422,6 +425,58 @@ class Ark extends ChangeNotifier {
         for (final r in records.all)
           if (r.gone && const {'note', 'page', 'audio'}.contains(r.kind) && r['erased'] != true) (record: r, when: DateTime.fromMillisecondsSinceEpoch(r.goneAt ?? 0)),
       ]..sort((a, b) => b.when.compareTo(a.when));
+
+  /// Does [edits] as one thing. Gives back what undoes them.
+  Future<Future<void> Function()> apply(List<Edit> edits) async {
+    final undo = undoing(records, edits), now = Backup.stamp(DateTime.now());
+    Future<void> put(List<Edit> all) async {
+      await vault.write([
+        for (final e in all) const {'note', 'page'}.contains(e.kind) && e.fields.keys.any(const {'title', 'text'}.contains) ? (kind: e.kind, id: e.id, fields: {...e.fields, 'modified': now}) : e,
+      ], decided: true);
+      _changed();
+      _syncSoon();
+    }
+
+    await put(edits);
+    return () => put(undo);
+  }
+
+  /// Backups of this very device, for when its own file no longer opens.
+  Future<List<Copy>> get spare => Copy.all(Directory('$folder/copies'));
+
+  /// Opens a backup in place of what's here, which is only moved aside. [key]
+  /// is the recovery key it was made with; null for this device's own. [files]:
+  /// the folder with its pictures and recordings. Says what's wrong, or null.
+  Future<String?> openCopy(Uint8List bytes, {String? key, Directory? files}) async {
+    try {
+      final saved = await keys.read(), had = saved == null ? null : jsonDecode(saved) as Map<String, Object?>;
+      final secret = key != null ? Secret.parse(key) : had == null ? null : Secret(base64Decode(had['secret']! as String));
+      if (secret == null) return 'That key has a typing mistake in it.';
+      final held = await Vault.readCopy(bytes, secret), was = key == null ? had!['device']! as String : null;
+      final part = File('${_file.path}.part');
+      await part.writeAsBytes(bytes, flush: true);
+      if (await _file.exists()) await _file.rename('${_file.path}.aside-${DateTime.now().millisecondsSinceEpoch}');
+      await part.rename(_file.path);
+      if (files != null && await files.exists()) {
+        final to = await Directory('${_file.path}.files').create(recursive: true);
+        await for (final f in files.list()) {
+          final name = f.uri.pathSegments.last;
+          if (f is File && RegExp(r'^[\w-]{43}$').hasMatch(name) && !await File('${to.path}/$name').exists()) await f.copy('${to.path}/$name');
+        }
+      }
+      // It writes under a new name: what this device wrote after the backup
+      // may still come back from the others.
+      await _open(secret, null);
+      final name = held['setting/from:$was']?['name'];
+      if (name != null) await save([(kind: 'setting', id: 'from:${vault.device}', fields: {'name': name})]);
+      if (held['setting/primary']?['device'] == was || !syncing) await becomePrimary();
+      return null;
+    } on VaultError catch (e) {
+      return e.message;
+    } on FileSystemException {
+      return 'The backup couldn\'t be put in place. Is there room left on this device?';
+    }
+  }
 
   Future<void> settle(Conflict c, Object? value) async {
     await vault.settle(c, value);
@@ -1007,6 +1062,7 @@ class Ark extends ChangeNotifier {
     _closed = true;
     _soon?.cancel();
     updates.dispose();
+    copies.dispose();
     await _hangUp();
     await _vault?.close();
   }

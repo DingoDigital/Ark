@@ -181,6 +181,52 @@ class Vault {
   /// For `gone`: true deletes for good, false keeps it.
   Future<void> settle(Conflict c, Object? value) => write([(kind: c.record.kind, id: c.record.id, fields: {c.field: value})]);
 
+  // Copies: everything written anew into one sealed file of the same kind.
+
+  /// What a copy that leaves this device still says about this device: how
+  /// Ark looks, and whether it syncs. Never the names of files of one's own.
+  static bool _travels(String name) => name.startsWith('choice ') || const {'theme', 'sync on'}.contains(name);
+
+  /// All of it as one sealed file, read back before it's handed out. [away]:
+  /// it goes somewhere else than this device's own folder.
+  Future<Uint8List> copy({required bool away}) => _turn(() async {
+        final salt = randomBytes(_saltSize), bytes = _secret.bytes, digest = records.digest;
+        final all = [for (final c in records.since(const {})) c.toJson()], local = {for (final e in _local.entries) if (!away || _travels(e.key)) e.key: e.value};
+        return _besides(bytes, salt, all, local, digest);
+      });
+
+  // On its own, so that nothing of the open file goes along.
+  static Future<Uint8List> _besides(Uint8List secret, Uint8List salt, List<Map<String, Object?>> all, Map<String, Object?> local, String digest) => Isolate.run(() => _sealCopy(secret, salt, all, local, digest));
+
+  static Future<Uint8List> _sealCopy(Uint8List secret, Uint8List salt, List<Map<String, Object?>> all, Map<String, Object?> local, String digest) async {
+    final out = BytesBuilder(copy: false)..add([..._magic, ...salt]), s = Secret(secret), key = await s.key('file', salt);
+    for (final (i, piece) in [{'l': local}, if (all.isNotEmpty) {'c': all}].indexed) {
+      final sealed = await seal(gzip.encode(utf8.encode(jsonEncode(piece))), key, _number(i));
+      out
+        ..add(Uint8List(4)..buffer.asByteData().setUint32(0, sealed.length))
+        ..add(sealed);
+    }
+    final done = out.takeBytes();
+    if ((await readCopy(done, s)).digest != digest) throw const VaultError('The copy wasn\'t the same, so it wasn\'t kept.');
+    return done;
+  }
+
+  /// What a vault or a copy holds, without opening it for writing. Every piece
+  /// must be whole.
+  static Future<Records> readCopy(Uint8List all, Secret secret) async {
+    if (all.length < _headSize || !_same(Uint8List.sublistView(all, 0, 10), _magic)) throw const VaultError('This is not a backup made by Ark.');
+    final key = await secret.key('file', Uint8List.sublistView(all, 10, _headSize)), out = Records();
+    for (var at = _headSize, n = 0; at < all.length; n++) {
+      final size = all.length - at < 4 ? 0 : ByteData.sublistView(all, at).getUint32(0);
+      final clear = size < sealRoom || all.length - at < 4 + size ? null : await unseal(Uint8List.sublistView(all, at + 4, at + 4 + size), key, _number(n));
+      if (clear == null) throw VaultError(n == 0 ? 'That key doesn\'t open this backup.' : 'This backup is damaged.');
+      final piece = jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>;
+      if (piece['c'] case final List<Object?> c) out.add(c.map((j) => Change.fromJson(j! as Map<String, Object?>)));
+      at += 4 + size;
+    }
+    return out;
+  }
+
   // Files: pictures, recordings and each backup as it came. Named by their
   // contents, so the same file is kept once, under a name that says nothing.
 

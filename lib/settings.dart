@@ -7,6 +7,7 @@ import 'backups.dart';
 import 'chapter.dart' show BibleOffer, pickBible;
 import 'audio.dart' show megabytes;
 import 'library.dart' show addFile, dropFile;
+import 'history.dart';
 import 'joining.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -35,6 +36,7 @@ class _SettingsPageState extends State<SettingsPage> {
   late final _groups = <(IconData, String, String, Widget Function(BuildContext))>[
     (Icons.sync_rounded, 'JW Library', 'Bring in backups, make a file to restore', (_) => Backups(ark: ark)),
     (Icons.devices_rounded, 'Devices', 'Keep them in step, add another', _devices),
+    (Icons.history_rounded, 'Backups and history', 'Undo, go back, a backup every day', (_) => Safekeeping(ark: ark)),
     (Icons.palette_outlined, 'Appearance', 'Colours, light and dark, app size', _look),
     (Icons.menu_book_rounded, 'Reading', 'Letters, spacing, language', _reading),
     (Icons.edit_note_rounded, 'Writing', 'Scriptures you cite, buttons, width', _editor),

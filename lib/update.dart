@@ -56,7 +56,7 @@ class Updates extends ChangeNotifier {
 
   /// How the last look ended.
   String said = '';
-  Timer? _next;
+  DateTime? _looked;
 
   bool get possible => build > 0 && (windows || Platform.isAndroid);
   Directory get _place => Directory('${ark.folder}/update');
@@ -82,9 +82,8 @@ class Updates extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// At the start, and once a day while Ark is open.
+  /// At the start.
   Future<void> begin() async {
-    _next?.cancel();
     if (!possible) return;
     // What an update left behind is of no more use once this one runs.
     unawaited(Future(() async {
@@ -93,13 +92,18 @@ class Updates extends ChangeNotifier {
       if (windows && await old.exists()) await old.delete(recursive: true);
     }).onError((_, _) {}));
     if (!ark.choice('updates', true)) return;
-    _next = Timer.periodic(const Duration(hours: 24), (_) => look(quiet: true));
     await look(quiet: true);
+  }
+
+  /// Asked every hour while Ark is open.
+  Future<void> daily() async {
+    if (possible && ark.choice('updates', true) && (_looked == null || DateTime.now().difference(_looked!) > const Duration(hours: 23))) await look(quiet: true);
   }
 
   Future<void> look({bool quiet = false}) async {
     if (looking || going != null) return;
     looking = true;
+    _looked = DateTime.now();
     if (!quiet) _say('');
     try {
       final found = Newer.of(await ask(), than: build, windows: windows);
@@ -186,12 +190,6 @@ class Updates extends ChangeNotifier {
         'room' => 'There isn\'t enough room on this phone for the update.',
         _ => 'Android didn\'t take the update.',
       };
-
-  @override
-  void dispose() {
-    _next?.cancel();
-    super.dispose();
-  }
 }
 
 /// Takes the .zip at [from] apart into [to]. A name that would lead out of the

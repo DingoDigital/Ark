@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart' hide Tab;
@@ -40,8 +41,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   /// The tab that opens fades in.
   late final _come = AnimationController(vsync: this, duration: const Duration(milliseconds: 210), value: 1);
 
+  /// What's done once a day, for an Ark that stays open.
+  late final _hourly = Timer.periodic(const Duration(hours: 1), (_) {
+    ark.copies.daily().ignore();
+    ark.updates.daily().ignore();
+  });
+
   @override
   void dispose() {
+    _hourly.cancel();
     _come.dispose();
     super.dispose();
   }
@@ -57,6 +65,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _hourly;
     ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _incoming();

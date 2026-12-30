@@ -27,6 +27,14 @@ class Native {
     return f?.readAsBytes();
   }
 
+  /// A backup made by Ark, and where it lies if that can be known.
+  Future<(String, Uint8List)?> pickCopy() async {
+    final f = await openFile(acceptedTypeGroups: [if (!Platform.isAndroid) const XTypeGroup(label: 'Ark backup', extensions: ['arkcopy'])]);
+    return f == null ? null : (f.path, await f.readAsBytes());
+  }
+
+  Future<String?> pickFolder() => getDirectoryPath();
+
   Future<Uint8List?> pickPicture() async {
     final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'heic'], mimeTypes: ['image/*'])]);
     if (f == null) return null;
@@ -58,7 +66,7 @@ class Native {
   /// Asks where to put it. False if that was cancelled.
   Future<bool> save(String name, Uint8List bytes) async {
     if (Platform.isAndroid) return await _line.invokeMethod<bool>('save', {'name': name, 'bytes': bytes}) ?? false;
-    final to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: [name.endsWith('.jwlibrary') ? const XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary']) : XTypeGroup(label: 'Audio', extensions: [name.split('.').last])]);
+    final to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: [name.endsWith('.jwlibrary') ? const XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary']) : name.endsWith('.arkcopy') ? const XTypeGroup(label: 'Ark backup', extensions: ['arkcopy']) : XTypeGroup(label: 'Audio', extensions: [name.split('.').last])]);
     if (to == null) return false;
     await File(to.path).writeAsBytes(bytes, flush: true);
     return true;

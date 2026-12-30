@@ -10,6 +10,7 @@ import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 import 'ark.dart';
 import 'bubble.dart';
 import 'go.dart';
+import 'history.dart';
 import 'inside.dart';
 import 'jw/place.dart' as jw;
 import 'look.dart';
@@ -20,6 +21,7 @@ import 'reading.dart';
 import 'rich.dart';
 import 'scripture.dart';
 import 'study.dart';
+import 'vault/change.dart' show canonical;
 
 export 'ark.dart' show publicationNameOf, putName;
 
@@ -824,7 +826,14 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
         MenuItemButton(leadingIcon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = true), child: const Text('Move the note elsewhere')),
       ],
     );
-    final buttons = Row(mainAxisSize: MainAxisSize.min, children: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), delete, done]);
+    final buttons = Row(mainAxisSize: MainAxisSize.min, children: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), if (widget.note != null) IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: () async {
+      // It closes first: what's brought back is there when it's opened again.
+      final nav = Navigator.of(context), r = ark.records['note/${widget.id}'];
+      saveNow();
+      await _last;
+      widget.onDone();
+      if (r != null) nav.push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: r))).ignore();
+    }), delete, done]);
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -980,7 +989,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = _section;
   late Set<String> _tags = {...?widget.page?.tags}, _hadTags = _tags;
   late int _colour = widget.page?.colour ?? (widget.sticky ? 1 : 0), _hadColour = _colour;
-  late final Map<String, int> _knowing = widget.ark.records.seen;
+  late Map<String, int> _knowing = widget.ark.records.seen;
   bool _deleted = false;
 
   Ark get ark => widget.ark;
@@ -1022,6 +1031,25 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> _clip() async {
     final id = await pickClip(context, ark);
     if (id != null && mounted) _add(ClipPart(id));
+  }
+
+  /// Its earlier versions. If one is brought back, that's what stands here.
+  Future<void> _history() async {
+    saveNow();
+    await _last;
+    final r = ark.records['page/$_id'], seen = ark.records.seen;
+    if (!mounted) return;
+    if (r == null) return say(context, 'Nothing is written here yet.');
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: r)));
+    final p = ark.study.page(_id);
+    if (!mounted || p == null || (p.title.trim() == _hadTitle && p.rich.kept == _sheet.rich.kept)) return;
+    if (canonical(seen) == canonical(ark.records.seen)) return;
+    _sheet.put(p.rich);
+    _sheet.settled();
+    _hadTitle = p.title.trim();
+    _title.text = p.title;
+    _knowing = ark.records.seen;
+    setState(() {});
   }
 
   void _add(Part p) {
@@ -1166,7 +1194,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
         title: SaveState(saved: saved, ark: ark),
-        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Delete scroll', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
+        actions: [ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()), IconButton(tooltip: 'Earlier versions', icon: const Icon(Icons.history_rounded), onPressed: _history), IconButton(tooltip: 'Delete scroll', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete), const SizedBox(width: 12)],
       ),
       body: SafeArea(
         top: false,
