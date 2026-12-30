@@ -119,6 +119,22 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('Ctrl+K opens the finder, and Esc closes it', (t) async {
+    final (_, _) = await note(t, const Size(1280, 800));
+    t.widget<SheetField>(find.byType(SheetField)).sheet.focus.requestFocus();
+    await settle(t);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(t);
+    expect(find.byType(LinkFinder), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(find.byType(LinkFinder), findsNothing);
+    expect(find.byType(SheetField), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('word by word, the cursor stops at the end of the text', (t) async {
     final (_, sheet) = await note(t, const Size(1280, 800));
     Future<void> right({bool shift = false}) async {
@@ -130,25 +146,26 @@ void main() {
       await t.pump();
     }
 
+    // It only went to the top where there was more than one paragraph.
     sheet.focus.requestFocus();
-    final c = sheet.control..updateSelection(const TextSelection.collapsed(offset: 0), .local);
+    final c = sheet.control..replaceText(0, 13, 'One.\nThink of this', const TextSelection.collapsed(offset: 0));
     await t.pump();
     final at = <int>[];
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 7; i++) {
       await right();
       at.add(c.selection.extentOffset);
     }
-    expect(at, [5, 8, 13, 13, 13]);
-    c.updateSelection(const TextSelection.collapsed(offset: 9), .local);
+    expect(at, [3, 4, 10, 13, 18, 18, 18]);
+    c.updateSelection(const TextSelection.collapsed(offset: 14), .local);
     await right(shift: true);
     await right(shift: true);
-    expect((c.selection.baseOffset, c.selection.extentOffset), (9, 13));
+    expect((c.selection.baseOffset, c.selection.extentOffset), (14, 18));
     // And taking away to the right at the end takes nothing.
-    c.updateSelection(const TextSelection.collapsed(offset: 13), .local);
+    c.updateSelection(const TextSelection.collapsed(offset: 18), .local);
     await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await t.sendKeyEvent(LogicalKeyboardKey.delete);
     await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await t.pump();
-    expect((c.document.toPlainText(), c.selection.extentOffset), ('Think of this\n', 13));
+    expect((c.document.toPlainText(), c.selection.extentOffset), ('One.\nThink of this\n', 18));
   });
 }

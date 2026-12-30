@@ -121,7 +121,23 @@ How each area works and why. Read the section before changing it.
 - `Cites` (`lib/reading.dart`): the list under a note, folded when over 12. The small
   Bible while writing is drawn by `lib/under.dart`.
 
+## The look (`lib/parts.dart`, `lib/look.dart`)
+- After Apple's Notes, with its own flavour: `Group` (rows in one card, a hair
+  between), `Sign` (an icon on a tile in a sunset colour), `Tops` (a page's
+  buttons on one slip), `Big` (a main page's name), `Porthole` (the boat, where
+  nothing is yet). Corners are `Look.bend`. Dialogs by `pop`, sheets by `lift`.
+- `On`: the coloured paper things lie on. Pills and tags on it take its colour.
+
+## Linking (`lib/finder.dart`, `lib/reader/seek.dart`)
+- `Asked` reads what's typed (kind, date, page, paragraph, words). `Written`
+  finds the shortest way to write the place that Ark can read back, so a link
+  is only words, also in JW Library. Titles: what's on the device, then the
+  lists at the end of each year; two files at a time, jw.org slows down.
+
 ## Movement (`lib/motion.dart`)
+- No blur, nothing see-through that stays, no clipping of cards. At rest no
+  frame is drawn: `test/rest_test.dart` looks at every page. `Give`, `Swap` and
+  `Segments` only make something when touched.
 - Only where it answers something: a highlight is drawn, a note unfolds, the
   next chapter comes from its side, a tab fades in, the verse box grows. Once
   at the start: the rainbow, and the boat on the first screen (`boat.dart`).

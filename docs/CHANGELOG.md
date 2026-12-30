@@ -151,3 +151,13 @@
    without any quotations opened as damaged; they open now, his own too.
 47. [~] 2026-12-30. The highlighted words stood in a note twice, as the quotation
    and as the title. Shown once now; a title of his own stays with the quotation.
+48. [~] 2026-12-30. A finer look with Apple's Notes in mind and a flavour of its own: rows
+   in groups, signs in the sunset's colours, soft corners, buttons together on a
+   slip, things that glide instead of jump, the boat where a page is empty.
+   Small buttons on a coloured note take its colour. Nothing is drawn at rest
+   (`test/rest_test.dart`).
+49. [~] 2026-12-30. The format bar stands over the note only, in its colour. In it, and with
+   Ctrl+K: a finder that links scriptures (with their words or without) and
+   publications, by title, date, issue, page and paragraph, books and Insight.
+50. [~] 2026-12-30. Ctrl+Right at the end of a text with several paragraphs went to the
+   top of the page. It stays at the end.

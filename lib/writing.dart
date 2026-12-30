@@ -310,6 +310,8 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
       focusNode: sheet.focus,
       scrollController: sheet.scroll,
       config: QuillEditorConfig(
+        customShortcuts: const {SingleActivator(LogicalKeyboardKey.keyK, control: true): _Link()},
+        customActions: {_Link: CallbackAction<_Link>(onInvoke: (_) => putLink(context, sheet))},
         editorKey: sheet.editor,
         scrollable: false,
         autoFocus: autofocus,
@@ -386,6 +388,11 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     final s = Scrollable.maybeOf(context);
     if (s != null) (_edge ??= EdgeDraggingAutoScroller(s, velocityScalar: 24)).startAutoScrollIfNecessary(Rect.fromCenter(center: at, width: 40, height: 90));
   }
+}
+
+/// Ctrl+K: the finder, in place of the editor's own box for a web address.
+class _Link extends Intent {
+  const _Link();
 }
 
 /// The editor itself looks for the next word past the last one, finds none and

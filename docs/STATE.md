@@ -4,7 +4,7 @@
 
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
-On the working branch, not pushed: **0.10.1**, CHANGELOG 46 and 47.
+On the working branch, not pushed: **0.11.0** (with 0.10.1), CHANGELOG 46 to 50.
 
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?

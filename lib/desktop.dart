@@ -73,7 +73,7 @@ Future<void> showKeys(BuildContext context) => pop<void>(
             child: Column(children: [
               for (final p in Press.values) line(p.does, p.keys),
               const Divider(height: 22),
-              for (final (does, keys) in const [('Bold, italic, underlined', 'Ctrl+B, I, U'), ('Headings', 'Ctrl+1 to Ctrl+6'), ('Undo, redo', 'Ctrl+Z, Ctrl+Y'), ('Find in what you write', 'Ctrl+F'), ('A link', 'Ctrl+K')]) line(does, keys),
+              for (final (does, keys) in const [('Bold, italic, underlined', 'Ctrl+B, I, U'), ('Headings', 'Ctrl+1 to Ctrl+6'), ('Undo, redo', 'Ctrl+Z, Ctrl+Y'), ('Find in what you write', 'Ctrl+F'), ('Link a scripture or publication', 'Ctrl+K')]) line(does, keys),
             ]),
           ),
           actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Close'))],
