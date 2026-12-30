@@ -58,7 +58,7 @@ const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 
 const _s = '[\\s\u200b]*', _gap = '[\\s\u200b]+', _pages = '(?:pp?\\.$_s)?(\\d{1,4})(?:$_s[-–,]$_s(\\d{1,4}))?', _pars = '(?:,?$_s(?:¶|pars?\\.)$_s(\\d{1,3})(?:$_s[-–,]$_s(\\d{1,3}))?)?';
 final _magazine = RegExp('(?<![\\p{L}\\p{N}])(wp|w|g)(\\d\\d)(?:\\.(\\d{1,2})|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
 final _book = RegExp(
-    '(?<![\\p{L}\\p{N}-])(lff|lfb|lmd|lvs|lv|th|bhs|bh|bt|jy|jr|cf|ia|cl|rr|wcg|kr|od|fg|it-[12]|ip-[12]|be|fy|jd|cj|re|dp|ypq|yp1|yp2|mrt|rs|sjj)$_gap(?:(?:lessons?|study|studies|chapters?|chaps?\\.?|ch\\.|songs?)$_gap(\\d{1,3})(?:[-–]\\d{1,3})?|(pp?\\.$_s)?(\\d{1,4})(?:$_s[-–]$_s(\\d{1,4}))?)$_pars(?!\\d|:)',
+    '(?<![\\p{L}\\p{N}-])(lff|lfb|lmd|lvs|lv|th|bhs|bh|bt|jy|jr|cf|ia|cl|rr|wcg|kr|od|fg|it-[12]|ip-[12]|be|fy|jd|cj|re|dp|ypq|yp1|yp2|mrt|rs|si|jv|gt|kl|sjj)$_gap(?:(?:lessons?|study|studies|chapters?|chaps?\\.?|ch\\.|songs?)$_gap(\\d{1,3})(?:[-–]\\d{1,3})?|(pp?\\.$_s)?(\\d{1,4})(?:$_s[-–]$_s(\\d{1,4}))?)$_pars(?!\\d|:)',
     unicode: true);
 final _song = RegExp('(?<![\\p{L}\\p{N}])(?:Song|SONG)$_gap(\\d{1,3})(?!\\d|$_s:)', unicode: true);
 

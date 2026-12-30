@@ -10,8 +10,9 @@ What was found on 2026-12-29, and what was built.
   text or put it on a server; free, non-commercial apps that download EPUB,
   PDF, MP3 or MP4 files from the public pages are allowed.
 - So: each device downloads for itself. Never in the repo, the app or the
-  mailbox. What Ark downloads is plain EPUB, never the scrambled `.jwpub`
-  (one he adds himself as his own file is another matter: below).
+  mailbox. What Ark downloads is the plain EPUB, and since 2026-12-30
+  the `.jwpub` where there's no EPUB. Luca decided that, knowing that the terms
+  name EPUB, PDF, MP3 and MP4 and say nothing about `.jwpub`.
 - JW Library's own downloads can't be read on Android (private to it).
 
 ## The Bible (built: `lib/reader/bible.dart`)
@@ -65,12 +66,17 @@ Reading says how many fit.
 ## References (`lib/reader/quote.dart`)
 - Scriptures and references to other publications can be tapped in everything,
   linked or plain, also in notes and studies. They open in the floating box.
-- Issues before October 2011 have no EPUB, and those of 2012 to 2015 no page
-  numbers: then the page is read from the issue's PDF (`_printed`), with two pages
-  around it. That has no document number, so it can't open the article.
+- Issues before October 2011 and many older books have no EPUB, and those of 2012
+  to 2015 no page numbers: then it's the `.jwpub` (`_packed`). That's a zip in a
+  zip, the outer one not packed, so only the database is fetched and kept
+  (`pub.db`, `pack.json`), mostly 0.25 MB; Insight is 23 MB instead of 350. A
+  picture comes when it's shown. A cover alone never fetches it.
+- `it-1` and `it-2` are one file, `it`; the second volume counts its pages again.
+- Without either, or in a build without the `JWPUB` value, the page is read from
+  the issue's PDF (`_printed`), with two pages around it.
 - `wp` and `g` change their numbering: `wp16.3` is May 2016, `g17.4` August 2017;
   before 2016 the Watchtower of the 1st is `wp` from 2008.
-- What jw.org doesn't offer that way needs its `.jwpub`, or opens on the website.
+- What jw.org doesn't offer in any of these opens on the website.
 
 ## Making highlights (`lib/marking.dart`, `lib/mark_bar.dart`)
 Luca compared Ark's highlights with JW Library's and found them right

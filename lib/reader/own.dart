@@ -154,6 +154,10 @@ class OwnPages {
       throw const ShelfError('This file couldn\'t be read. It may be damaged.');
     }
   }
+  /// A publication whose words are kept, and its pictures elsewhere.
+  OwnPages.pack(JwPub this._pub)
+      : type = 'jwpub',
+        _bytes = Uint8List(0);
   final String type;
   final Uint8List _bytes;
   final _in = <String, ArchiveFile>{};

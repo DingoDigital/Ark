@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:ui' show BoxHeightStyle;
 
@@ -323,6 +324,10 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
   Quote? _got;
   String? _wrong;
 
+  /// It takes long enough to say why.
+  bool _slow = false;
+  Timer? _soon;
+
   @override
   void initState() {
     super.initState();
@@ -331,6 +336,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
+    _soon?.cancel();
     _light.dispose();
     _scroll?.dispose();
     super.dispose();
@@ -346,11 +352,13 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
 
   Future<void> _get() async {
     setState(() => _wrong = null);
+    _soon?.cancel();
+    _soon = Timer(const Duration(seconds: 3), () => _got == null && _wrong == null ? setState(() => _slow = true) : null);
     try {
       final q = await widget.ark.shelf.find(widget.cite);
       if (mounted) setState(() => _got = q);
     } on ShelfError catch (e) {
-      if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org doesn\'t offer ${publicationName(widget.cite.publication)} as text that Ark can read. The website has it. Or add its .jwpub file in the Library, and it opens here too.' : e.message);
+      if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org has no file of ${publicationName(widget.cite.publication)} that Ark can read. Its website may have it.' : e.message);
     } catch (_) {
       if (mounted) setState(() => _wrong = 'That couldn\'t be opened.');
     }
@@ -457,7 +465,13 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
             child: ConstrainedBox(
               constraints: BoxConstraints(maxHeight: widget.most),
               child: q == null && c.words.isEmpty
-                  ? const Padding(padding: EdgeInsets.fromLTRB(BoxFrame.side, 8, BoxFrame.side, 24), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3))))
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(BoxFrame.side, 8, BoxFrame.side, 24),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3)),
+                        if (_slow) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Fetching it from jw.org. Once it\'s here, it opens at once.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet))),
+                      ]),
+                    )
                   : SelectionArea(
                       child: Builder(
                         builder: (context) => q == null

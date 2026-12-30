@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:ark/library.dart' show ArticlePage;
 import 'package:ark/reader/article.dart';
+import 'package:ark/reader/jwpub.dart';
 import 'package:ark/reader/quote.dart';
 import 'package:ark/reader/shelf.dart';
 import 'package:flutter/material.dart';
@@ -71,6 +74,46 @@ void main() {
     expect(asked.where((a) => a == 'file').length, 1, reason: 'kept');
     await expectLater(shelf.find(pubsIn('w11 4/15 p. 30').single), throwsA(isA<ShelfError>()));
     await expectLater(shelf.find(pubsIn('w06 12/1 11').single), throwsA(isA<NotOffered>()));
+  });
+
+  test('an issue only offered as .jwpub: its words are fetched and kept, a picture when it is shown', () async {
+    JwPub.mix = mix;
+    final dir = Directory.systemTemp.createTempSync('ark'), file = await jwpub(quotes: false), asked = <String>[];
+    addTearDown(() {
+      JwPub.mix = '';
+      dir.deleteSync(recursive: true);
+    });
+    var online = true;
+    Shelf shelf() => Shelf('${dir.path}/publications', get: (u, {from, to}) async {
+          if (!online) throw const ShelfError('No connection');
+          if (u.host == 'b.jw-cdn.org') {
+            final form = u.queryParameters['fileformat']!;
+            asked.add(form);
+            return utf8.encode(jsonEncode({'pubName': 'x', 'files': {'E': {if (form == 'JWPUB') 'JWPUB': [{'filesize': file.length, 'file': {'url': 'https://cfp2.jw-cdn.org/w.jwpub'}}]}}}));
+          }
+          return Uint8List.sublistView(file, from!, min(to! + 1, file.length));
+        });
+    // A cover in the Library doesn't fetch it.
+    await expectLater(shelf().front('w|19911215'), throwsA(isA<NotOffered>()));
+    expect(asked, ['EPUB']);
+    final first = shelf(), q = await first.find(pubsIn('w91 12/15 p. 7 ¶1').single);
+    expect((q.document, q.title, q.loose), (1011, 'Made-up Article', false));
+    expect(q.blocks.first.text, startsWith('SOME words'));
+    final v = await first.open('w|19911215');
+    expect((v.own, v.contents.length), (false, 2));
+    expect((await first.picture(v, 'a.png')).length, greaterThan(20));
+    // From then on without a connection, also the picture and the cover.
+    online = false;
+    final later = shelf();
+    expect((await later.find(pubsIn('w91 12/15 p. 7 ¶1').single)).document, 1011);
+    expect((await later.picture(await later.open('w|19911215'), 'a.png')).length, greaterThan(20));
+    // Tidied away while open, it's fetched again.
+    online = true;
+    later.room = 0;
+    await later.tidy();
+    later.forget('nothing');
+    expect((await later.open('w|19911215')).place(1011).document, 1011);
+    expect(File('${dir.path}/publications/w-19911215/pub.db').existsSync(), isTrue);
   });
 
   testWidgets('a reference in a note opens in the floating box, and from there the article', (t) async {

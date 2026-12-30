@@ -4,10 +4,11 @@ import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:archive/archive.dart';
+import 'package:archive/archive.dart' hide ZLibDecoder;
 
 import '../jw/place.dart';
 import 'article.dart';
+import 'jwpub.dart';
 import 'own.dart';
 import 'pdf.dart';
 import 'quote.dart';
@@ -30,6 +31,7 @@ class Shelf {
   /// Opens what was opened before afresh, after a file came or went.
   void forget(String publication) {
     _let(publication);
+    _let('${_home(publication)} packed');
     _pages.removeWhere((k, _) => k.startsWith('$publication '));
   }
 
@@ -84,9 +86,75 @@ class Shelf {
     return '$folder/$symbol-${int.parse(issue)}';
   }
 
-  /// [publication] as [Place.publication] writes it: `w|20251200`.
-  Future<Volume> open(String publication) => _once(_open, publication, () async {
-        if (own[publication] case final OwnFile f) {
+  /// [publication] as [Place.publication] writes it: `w|20251200`. As an EPUB
+  /// if there is one; many older ones are only offered as JW Library's own file.
+  Future<Volume> open(String publication) async {
+    try {
+      return await _light(publication);
+    } on NotOffered {
+      return _packed(publication);
+    }
+  }
+
+  /// Both volumes of Insight are one file.
+  static String _home(String publication) => publication.replaceFirst(RegExp(r'^it-[12]\|'), 'it|');
+  File _pack(String publication) => File('${_dir(_home(publication))}/pack.json');
+
+  /// JW Library's own file of it. That's a zip in a zip, neither packed twice,
+  /// so its words are fetched and kept without the pictures; one of those comes
+  /// when it's shown.
+  Future<Volume> _packed(String publication) async {
+    if (!JwPub.can) throw const NotOffered();
+    final home = _home(publication), key = '$home packed', about = _pack(publication), words = File('${about.parent.path}/pub.db');
+    // The words may have been tidied away since.
+    if (_open.containsKey(key) && !await words.exists()) _let(key);
+    final v = await _once(_open, key, () async {
+      final Map<String, Object?> p;
+      if (await about.exists() && await words.exists()) {
+        p = jsonDecode(await about.readAsString()) as Map<String, Object?>;
+      } else {
+        final (_, url, size) = await _offer(publication, 'JWPUB');
+        final [at, length, method, _] = (await _index(url, size))['contents'] ?? (throw const NotOffered());
+        if (method != 0) throw const NotOffered();
+        final head = await _get(url, from: at, to: at + 29), base = at + 30 + (head[26] | head[27] << 8) + (head[28] | head[29] << 8);
+        final parts = await _index(url, length, base), db = parts.entries.where((e) => e.key.endsWith('.db')).firstOrNull?.value ?? (throw const NotOffered());
+        if (db[1] > 80000000) throw const ShelfError('This one is too big to open here. The website has it.');
+        final packed = await _packedPart(url, length, db, base), plain = db[2] == 0;
+        await _keep(words, await _unpack(packed, plain));
+        p = {'url': '$url', 'size': length, 'base': base, 'parts': parts};
+        await _keep(about, utf8.encode(jsonEncode(p)));
+      }
+      try {
+        final pub = JwPub.at(words.path, (p['parts']! as Map).keys.cast<String>().toSet());
+        return Volume._inPack(home, p, pub.about(), OwnPages.pack(pub));
+      } catch (_) {
+        await about.delete(); // damaged: fetched again
+        rethrow;
+      }
+    });
+    words.setLastModified(DateTime.now()).ignore();
+    return v;
+  }
+
+  /// On another thread: Insight is 40 MB of words. SQLite is told that nothing
+  /// else writes in it.
+  static Future<Uint8List> _unpack(Uint8List b, bool plain) => Isolate.run(() => (plain ? Uint8List.fromList(b) : Uint8List.fromList(ZLibDecoder(raw: true).convert(b)))..setAll(18, const [1, 1]));
+
+  /// What jw.org's public list has of it in this form.
+  Future<(String, Uri, int)> _offer(String publication, String form) async {
+    final [symbol, issue] = publication.split('|');
+    if (!_safe.hasMatch(symbol)) throw const NotOffered();
+    final n = int.parse(issue), dated = n == 0 ? '' : '&issue=${n % 100 == 0 ? n ~/ 100 : n}';
+    final about = jsonDecode(utf8.decode(await _get(Uri.parse('https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&langwritten=E&alllangs=0&fileformat=$form&pub=$symbol$dated'))));
+    final all = switch (about) { {'files': {'E': final Map m}} when m[form] is List => m[form] as List, _ => const [] };
+    if (all.isEmpty) throw const NotOffered();
+    final f = all.first as Map;
+    return ('${(about as Map)['pubName']}', Uri.parse((f['file'] as Map)['url'] as String), f['filesize'] as int);
+  }
+
+  /// One's own file or the EPUB, of which only what's read is fetched.
+  Future<Volume> _light(String publication) => _once(_open, publication, () async {
+        if (own[publication] ?? own[_home(publication)] case final OwnFile f) {
           final v = await _own(f);
           _hold(publication);
           return v;
@@ -98,14 +166,11 @@ class Shelf {
             return Volume._(publication, jsonDecode(await kept.readAsString()) as Map<String, Object?>);
           } catch (_) {} // damaged: fetched again
         }
-        final [symbol, issue] = publication.split('|');
-        final n = int.parse(issue), dated = n == 0 ? '' : '&issue=${n % 100 == 0 ? n ~/ 100 : n}';
-        final about = jsonDecode(utf8.decode(await _get(Uri.parse('https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&langwritten=E&alllangs=0&fileformat=EPUB&pub=$symbol$dated'))));
-        final epubs = switch (about) { {'files': {'E': {'EPUB': final List l}}} => l, _ => null };
-        if (epubs == null || epubs.isEmpty) throw const NotOffered();
-        final f = epubs.first as Map, size = f['filesize'] as int, url = Uri.parse((f['file'] as Map)['url'] as String);
+        // Known to have no EPUB: opens without a connection too.
+        if (await _pack(publication).exists()) throw const NotOffered();
+        final (name, url, size) = await _offer(publication, 'EPUB');
         final parts = await _index(url, size);
-        final v = <String, Object?>{'url': '$url', 'size': size, 'parts': parts, 'name': '${(about as Map)['pubName']}'};
+        final v = <String, Object?>{'url': '$url', 'size': size, 'parts': parts, 'name': name};
         final toc = utf8.decode(await _part(url, size, parts['OEBPS/toc.xhtml'] ?? (throw const NotOffered())));
         final first = toc.contains('</nav>') ? toc.substring(0, toc.indexOf('</nav>')) : toc;
         v['toc'] = [
@@ -122,7 +187,14 @@ class Shelf {
   /// The front of [publication], without keeping a whole file open for it.
   Future<Uint8List> front(String publication) async {
     final f = own[publication];
-    if (f == null || _open.containsKey(publication)) return cover(await open(publication));
+    if (f == null || _open.containsKey(publication)) {
+      try {
+        return await cover(await _light(publication));
+      } on NotOffered {
+        // A cover alone is no reason to fetch the words.
+        return await _pack(publication).exists() ? cover(await _packed(publication)) : throw const NotOffered();
+      }
+    }
     final v = await _own(f);
     try {
       return await cover(v);
@@ -143,7 +215,7 @@ class Shelf {
     return now;
   }
 
-  Future<Article> article(Volume v, int id) => _once(_pages, '${v.key} $id', () async {
+  Future<Article> article(Volume v, int id) => _once(_pages, '${v.key} ${v.own ? '' : v._inside == null ? '' : 'packed '}$id', () async {
         if (v._inside case final OwnPages p) return p.article(id, v._paths[id] ?? (throw const ShelfError('That part isn\'t in the file.')));
         return _read(id, await _file(v, '$id.xhtml', 'OEBPS/$id.xhtml'));
       });
@@ -159,9 +231,23 @@ class Shelf {
     return {if (at > 0) for (final m in RegExp(r'<a [^>]*href="(\d+)\.xhtml#page(\d+)"').allMatches(page, at)) int.parse(m[2]!): int.parse(m[1]!)};
   }
 
+  /// What stands on a printed page, the shortest first. [volume]: Insight counts
+  /// its pages again from the start in the second one.
+  static List<int> _onPage(Volume v, int page, [int volume = 0]) {
+    final insight = v.key == 'it|0', on = <({int document, int long})>[];
+    var now = 0, last = 0;
+    for (final p in v._inside!.places) {
+      if (p.first < 1) continue;
+      if (insight && p.first < last - 300) now++;
+      last = p.first;
+      if (now == volume && p.first <= page && p.last >= page) on.add((document: p.document, long: p.last - p.first));
+    }
+    return [for (final p in on..sort((a, b) => a.long.compareTo(b.long))) p.document];
+  }
+
   /// Looks up what [c] says. Throws a [ShelfError] in plain words.
   Future<Quote> find(PubCite c) async {
-    final Volume v;
+    Volume v;
     try {
       v = await open(c.publication);
     } on NotOffered {
@@ -177,16 +263,27 @@ class Shelf {
       docs.addAll(places.where((p) => p.chapter == c.part).map((p) => p.document).take(1));
       if (docs.isEmpty) docs.addAll(v.contents.where((e) => int.tryParse(_number.firstMatch(e.title)?[1] ?? '') == c.part).map((e) => e.document).take(1));
     } else if (c.page != null) {
-      if (v._inside case final OwnPages own) {
-        docs.addAll((own.places.where((p) => p.first <= c.page! && p.last >= c.page!).toList()..sort((a, b) => (a.last - a.first).compareTo(b.last - b.first))).map((p) => p.document));
+      if (v._inside != null) {
+        docs.addAll(_onPage(v, c.page!, c.publication.startsWith('it-2|') ? 1 : 0));
       } else {
         pages = await _pagesOf(v);
         // A paragraph on a page where the next article starts can be in either.
         docs.addAll({?pages[c.page], ?pages[c.page! + 1]});
       }
     }
-    // The EPUBs of 2012 to 2015 are laid out without numbers.
-    if (docs.isEmpty && c.page != null && !v.own && !c.publication.endsWith('|0')) return _printed(c);
+    // The EPUBs of 2012 to 2015 are laid out without numbers: the other file
+    // has them.
+    if (docs.isEmpty && c.page != null && !v.own && !c.publication.endsWith('|0')) {
+      if (v._inside == null) {
+        try {
+          v = await _packed(c.publication);
+          docs.addAll(_onPage(v, c.page!));
+        } on ShelfError {
+          docs.clear(); // then the PDF
+        }
+      }
+      if (docs.isEmpty) return _printed(c);
+    }
     if (docs.isEmpty) throw const ShelfError('Ark couldn\'t find that place in it.');
     Quote quote(int document, Article a, List<Block> blocks) => Quote(v.name, v.contents.where((e) => e.document == document).firstOrNull?.title ?? a.title, document, a, [for (final b in blocks) if (b.kind != BlockKind.answer) b], paragraph: blocks.length == a.blocks.length ? null : blocks.map((b) => b.pid).nonNulls.firstOrNull);
     bool shown(Block b) => b.kind != BlockKind.question && b.kind != BlockKind.picture;
@@ -220,7 +317,7 @@ class Shelf {
     return quote(docs.first, a, a.blocks.sublist(i, z <= i ? min(i + 3, a.blocks.length) : z).where(shown).toList());
   }
 
-  /// The issues of 2011 to 2015 are read from their PDF. There the page is looked up, with the pages around it.
+  /// Without either file an issue of 2011 to 2015 is read from its PDF. There the page is looked up, with the pages around it.
   Future<Quote> _printed(PubCite c) async {
     final kept = File('${_dir(c.publication)}/issue.pdf'), about = File('${_dir(c.publication)}/issue.json');
     String name;
@@ -230,12 +327,10 @@ class Shelf {
       bytes = await kept.readAsBytes();
       kept.setLastModified(DateTime.now()).ignore();
     } else {
-      final [symbol, issue] = c.publication.split('|');
-      final n = int.parse(issue), found = jsonDecode(utf8.decode(await _get(Uri.parse('https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&langwritten=E&alllangs=0&fileformat=PDF&pub=$symbol&issue=${n % 100 == 0 ? n ~/ 100 : n}'))));
-      final pdfs = switch (found) { {'files': {'E': {'PDF': final List l}}} => l, _ => null };
-      if (pdfs == null || pdfs.isEmpty || (pdfs.first as Map)['filesize'] as int > 40000000) throw const NotOffered();
-      name = '${(found as Map)['pubName']}';
-      bytes = await _get(Uri.parse(((pdfs.first as Map)['file'] as Map)['url'] as String));
+      final (called, url, size) = await _offer(c.publication, 'PDF');
+      if (size > 40000000) throw const NotOffered();
+      name = called;
+      bytes = await _get(url);
       await _keep(kept, bytes);
       await _keep(about, utf8.encode(name));
     }
@@ -267,21 +362,21 @@ class Shelf {
 
   static final _running = RegExp(r'^(?:\d{1,3} )?(?:THE WATCHTOWER|Awake!)\b.{0,40}\d{4}(?: \d{1,3})?$|^w\d\d \d\d/\d\d|^[A-Z][A-Za-z]{2,8} (?:\d{1,2}, )?\d{4} \d{1,3}$', caseSensitive: false);
 
-  Future<Uint8List> picture(Volume v, String src) => v._inside != null ? _file(v, '', src) : _file(v, src.split('/').last, 'OEBPS/$src');
+  Future<Uint8List> picture(Volume v, String src) => v._inside != null ? _file(v, src, src) : _file(v, src.split('/').last, 'OEBPS/$src');
   Future<Uint8List> cover(Volume v) => v._inside?.pdf != null ? v._inside!.pdf!.front() : v.cover == null ? throw const NotOffered() : _file(v, 'cover.jpg', v.cover!);
 
   /// Whether this page was read before, so it opens without a connection.
   bool has(Volume v, int id) => v._inside != null || File('${_dir(v.key)}/$id.xhtml').existsSync();
 
   Future<Uint8List> _file(Volume v, String name, String inside) async {
-    if (v._inside case final OwnPages p) return p.part(inside) ?? (throw const NotOffered());
+    if (v.own) return v._inside!.part(inside) ?? (throw const NotOffered());
     if (name.contains('..') || name.contains(RegExp(r'[/\\:]'))) throw const NotOffered();
     final f = File('${_dir(v.key)}/$name');
     if (await f.exists()) {
       f.setLastModified(DateTime.now()).ignore(); // so the oldest go first
       return f.readAsBytes();
     }
-    final bytes = await _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()));
+    final bytes = await _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()), v._base);
     await _keep(f, bytes);
     return bytes;
   }
@@ -295,9 +390,9 @@ class Shelf {
 
   // The zip, read from afar: its list of contents is at the end of the file.
 
-  Future<Map<String, List<int>>> _index(Uri u, int size) async {
+  Future<Map<String, List<int>>> _index(Uri u, int size, [int zero = 0]) async {
     final from = max(0, size - 60000);
-    var tail = await _get(u, from: from, to: size - 1), base = from;
+    var tail = await _get(u, from: zero + from, to: zero + size - 1), base = from;
     var end = tail.length - 22;
     int u32(Uint8List b, int i) => b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24;
     int u16(Uint8List b, int i) => b[i] | b[i + 1] << 8;
@@ -307,7 +402,7 @@ class Shelf {
     if (end < 0) throw const NotOffered();
     final many = u16(tail, end + 10), length = u32(tail, end + 12), start = u32(tail, end + 16);
     if (start < base) {
-      tail = await _get(u, from: start, to: start + length - 1);
+      tail = await _get(u, from: zero + start, to: zero + start + length - 1);
       base = start;
     }
     final out = <String, List<int>>{};
@@ -320,13 +415,18 @@ class Shelf {
     return out;
   }
 
-  Future<Uint8List> _part(Uri u, int size, List<int> p) async {
-    final [at, length, method, name] = p;
-    var b = await _get(u, from: at, to: min(size, at + 30 + name + 300 + length) - 1);
+  Future<Uint8List> _part(Uri u, int size, List<int> p, [int zero = 0]) async {
+    final packed = await _packedPart(u, size, p, zero);
+    return p[2] == 0 ? Uint8List.fromList(packed) : Uint8List.fromList(Inflate(packed).getBytes());
+  }
+
+  /// [zero]: where the zip itself begins in the file.
+  Future<Uint8List> _packedPart(Uri u, int size, List<int> p, [int zero = 0]) async {
+    final [at, length, _, name] = p;
+    var b = await _get(u, from: zero + at, to: zero + min<int>(size, at + 30 + name + 300 + length) - 1);
     final skip = 30 + (b[26] | b[27] << 8) + (b[28] | b[29] << 8);
-    if (skip + length > b.length) b = await _get(u, from: at, to: at + skip + length - 1);
-    final packed = Uint8List.sublistView(b, skip, skip + length);
-    return method == 0 ? Uint8List.fromList(packed) : Uint8List.fromList(Inflate(packed).getBytes());
+    if (skip + length > b.length) b = await _get(u, from: zero + at, to: zero + at + skip + length - 1);
+    return Uint8List.sublistView(b, skip, skip + length);
   }
 
   /// How much is kept, in bytes.
@@ -342,7 +442,7 @@ class Shelf {
   /// Drops what was read longest ago until the rest fits in [room].
   Future<void> tidy() async {
     if (!await Directory(folder).exists()) return;
-    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json')) (f, await f.stat())]
+    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json')) (f, await f.stat())]
       ..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
     var over = all.fold(0, (n, f) => n + f.$2.size) - room * 1000000;
     for (final (f, s) in all) {
@@ -399,7 +499,7 @@ class Shelf {
     for (final back in symbol == 'w' ? const [2, 3, 1] : [monday.month.isEven && monday.year > 2020 ? 1 : 0, 1, -1]) {
       final d = DateTime(monday.year, monday.month - back);
       try {
-        final hit = (await weeks(await open('$symbol|${d.year}${'${d.month}'.padLeft(2, '0')}00'))).where((m) => m.monday == monday).firstOrNull;
+        final hit = (await weeks(await _light('$symbol|${d.year}${'${d.month}'.padLeft(2, '0')}00'))).where((m) => m.monday == monday).firstOrNull;
         if (hit != null) return hit;
       } on NotOffered {
         continue;
@@ -433,9 +533,9 @@ class ShelfError implements Exception {
   final String message;
 }
 
-/// jw.org has no EPUB of it (or not in this form).
+/// jw.org's list has nothing of it that Ark can read.
 class NotOffered extends ShelfError {
-  const NotOffered() : super('jw.org doesn\'t offer this one as readable text. If you have the file, add it in the Library.');
+  const NotOffered() : super('jw.org has no file of this one that Ark can read. If you have one, add it in the Library.');
 }
 
 /// One publication: what's in it, and where in the file.
@@ -444,10 +544,12 @@ class Volume {
       : name = v['name']! as String,
         cover = v['cover'] as String?,
         _inside = null,
+        own = false,
         _paths = const {},
         language = 0,
         _url = Uri.parse(v['url']! as String),
         _size = v['size']! as int,
+        _base = 0,
         _parts = {for (final e in (v['parts']! as Map<String, Object?>).entries) e.key: (e.value! as List).cast<int>()},
         contents = [for (final t in v['toc']! as List) (document: (t as List)[0] as int, title: t[1] as String)];
   Volume._own(OwnFile f, OwnPages this._inside)
@@ -457,9 +559,22 @@ class Volume {
         language = f.language,
         _url = Uri(),
         _size = 0,
+        _base = 0,
         _parts = const {},
         _paths = {for (final p in f.parts) p.document: p.path},
+        own = true,
         contents = [for (final p in f.parts) (document: p.document, title: p.title)];
+  Volume._inPack(this.key, Map<String, Object?> p, ({String symbol, int issue, int language, String name, List<({int document, String title})> parts, String? cover}) a, OwnPages this._inside)
+      : name = a.name,
+        cover = a.cover,
+        language = a.language,
+        _url = Uri.parse(p['url']! as String),
+        _size = p['size']! as int,
+        _base = p['base']! as int,
+        _parts = {for (final e in (p['parts']! as Map<String, Object?>).entries) e.key: (e.value! as List).cast<int>()},
+        _paths = {for (final d in a.parts) d.document: ''},
+        own = false,
+        contents = a.parts;
   final String key, name;
   final int language;
   final String? cover;
@@ -470,9 +585,9 @@ class Volume {
   final Map<int, String> _paths;
 
   /// Whether it's a file of one's own.
-  bool get own => _inside != null;
+  final bool own;
   final Uri _url;
-  final int _size;
+  final int _size, _base;
   final Map<String, List<int>> _parts;
   final List<({int document, String title})> contents;
 

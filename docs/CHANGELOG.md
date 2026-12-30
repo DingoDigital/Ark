@@ -146,3 +146,6 @@
 44. [x] -> 0.10.0, 2026-12-30. A note without highlighted words keeps its colour, also in the
    file for JW Library.
 45. [x] -> 0.10.0, 2026-12-30. "Push it when you're done with everything and tested."
+46. [~] 2026-12-30. "w91 12/15 pp. 8-13" didn't open. Ark now fetches the
+   `.jwpub` itself where there's no EPUB (his decision), only its words. Files
+   without any quotations opened as damaged; they open now, his own too.

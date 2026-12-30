@@ -24,16 +24,37 @@ class JwPub {
         if (f.isFile) files[f.name] = f;
       }
       _data = files.values.firstWhere((f) => f.name.endsWith('.db')).readBytes()!;
+      _path = null;
+      _names = files.keys.toSet();
     } catch (_) {
       throw const ShelfError('This .jwpub file couldn\'t be read. It may be damaged.');
     }
   }
+
+  /// Only the database, already unpacked at a path; [names]: what else there is.
+  JwPub.at(String path, Set<String> names)
+      : _path = path,
+        _names = names;
   final files = <String, ArchiveFile>{};
   late final Uint8List _data;
+  late final String? _path;
+  late final Set<String> _names;
   static var _disks = 0;
 
-  /// The database is only ever in memory.
+  /// The database of a file of one's own is only ever in memory.
   T _with<T>(T Function(CommonDatabase db) f) {
+    if (_path case final path?) {
+      try {
+        final db = sqlite3.open(path, mode: OpenMode.readOnly);
+        try {
+          return f(db);
+        } finally {
+          db.close();
+        }
+      } on SqliteException {
+        throw const ShelfError('This one is of a newer kind that Ark doesn\'t know yet.');
+      }
+    }
     final disk = InMemoryFileSystem(name: 'pub-${_disks++}');
     disk.fileData['/pub.db'] = Uint8Buffer()..addAll(Uint8List.fromList(_data)..setAll(18, const [1, 1]));
     sqlite3.registerVirtualFileSystem(disk);
@@ -59,7 +80,7 @@ class JwPub {
         }
         final parts = [
           for (final d in db.select('select MepsDocumentId, Title, TocTitle from Document order by DocumentId'))
-            (document: d['MepsDocumentId'] as int, title: _plain(_some(d['TocTitle']) ?? _some(d['Title']) ?? 'No title')),
+            (document: d['MepsDocumentId'] as int, title: _plain(_some(d['TocTitle']) ?? _some(d['Title']) ?? 'No title').replaceFirst(RegExp(r'^\d{1,2}/\d{1,2} (?=\D)'), '')), // an issue's date
         ];
         if (parts.isEmpty) throw const ShelfError('There are no words in this file that Ark can show.');
         final issue = int.tryParse('${p['IssueTagNumber'] ?? 0}') ?? 0, pictures = db.select("select FilePath from Multimedia where MimeType like 'image/%' and CategoryType = 15 order by MultimediaId");
@@ -69,7 +90,7 @@ class JwPub {
           language: p['MepsLanguageIndex'] as int? ?? 0,
           name: _plain('${_some(p['Title']) ?? _some(p['ShortTitle']) ?? p['Symbol']}'),
           parts: parts,
-          cover: pictures.map((r) => '${r['FilePath']}').where(files.containsKey).firstOrNull ?? files.keys.where((n) => n.contains('_cvr') && n.endsWith('.jpg')).firstOrNull,
+          cover: pictures.map((r) => '${r['FilePath']}').where(_names.contains).firstOrNull ?? _names.where((n) => n.contains('_cvr') && n.endsWith('.jpg')).firstOrNull,
         );
       });
 
@@ -95,10 +116,11 @@ class JwPub {
       return (
         key: '${p['MepsLanguageIndex']}_${p['Symbol']}_${p['Year']}${issue == '0' || issue.isEmpty ? '' : '_$issue'}',
         body: d['Content'] as Uint8List?,
-        notes: [for (final f in db.select('select FootnoteIndex, Content from Footnote where DocumentId = ? order by FootnoteIndex', [d['DocumentId']])) (f['FootnoteIndex'] as int, f['Content'] as Uint8List?)],
-        quoted: {for (final e in db.select('select e.Link, e.Content from Extract e join DocumentExtract x on x.ExtractId = e.ExtractId where x.DocumentId = ?', [d['DocumentId']])) '${e['Link']}': e['Content'] as Uint8List?},
+        notes: [if (_has(db, 'Footnote')) for (final f in db.select('select FootnoteIndex, Content from Footnote where DocumentId = ? order by FootnoteIndex', [d['DocumentId']])) (f['FootnoteIndex'] as int, f['Content'] as Uint8List?)],
+        // An issue that quotes nothing can lack the tables for it.
+        quoted: !_has(db, 'Extract') || !_has(db, 'DocumentExtract') ? const <String, Uint8List?>{} : {for (final e in db.select('select e.Link, e.Content from Extract e join DocumentExtract x on x.ExtractId = e.ExtractId where x.DocumentId = ?', [d['DocumentId']])) '${e['Link']}': e['Content'] as Uint8List?},
         // Newer files say which publication it's from.
-        from: !_has(db, 'RefPublication') || !_has(db, 'Extract', 'RefMepsDocumentId')
+        from: !_has(db, 'DocumentExtract') || !_has(db, 'RefPublication') || !_has(db, 'Extract', 'RefMepsDocumentId')
             ? const <String, Map<String, Object?>>{}
             : {
                 for (final e in db.select('select e.Link, e.Caption, e.RefMepsDocumentId, e.RefBeginParagraphOrdinal, e.RefEndParagraphOrdinal, r.UndatedSymbol, r.IssueTagNumber, r.ShortTitle from Extract e join DocumentExtract x on x.ExtractId = e.ExtractId join RefPublication r on r.RefPublicationId = e.RefPublicationId where x.DocumentId = ? and r.MepsLanguageIndex = ?', [d['DocumentId'], p['MepsLanguageIndex']]))

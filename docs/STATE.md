@@ -4,6 +4,8 @@
 
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
+On the working branch, not pushed: **0.10.1**, CHANGELOG 46.
+
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
 2. Settings, About on the phone: how many pictures a second. Tell the hub.
@@ -13,6 +15,8 @@ Waits for him:
 6. A real playlist from one device to another: does it arrive whole?
 7. A coloured note on a whole article, restored in JW Library: does it show the
    colour there?
+8. A highlight made in Ark in a Watchtower of the 1990s or before, restored in
+   JW Library: is it there? The file calls itself `w91`, Ark writes `w`.
 
 Still open from the outset: a note on a whole book; audio on every device;
 changing the recovery key; iPhone. More on the planner.
