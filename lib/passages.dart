@@ -7,7 +7,9 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'bubble.dart';
 import 'go.dart';
+import 'jw/place.dart';
 import 'look.dart';
 import 'mark_bar.dart';
 import 'marking.dart';
@@ -17,6 +19,8 @@ import 'parts.dart';
 import 'reader/article.dart';
 import 'reader/quote.dart';
 import 'reading.dart';
+import 'rich.dart' show Bubble;
+import 'scripture.dart';
 import 'study.dart';
 import 'writing.dart';
 
@@ -234,6 +238,17 @@ class _PassagesState extends State<Passages> {
     if (mounted) _write(k.on, null, k.on.put!.on(id, c), k.text);
   }
 
+  /// The verses or paragraphs that are chosen, as a bubble. Only the place.
+  void _toScroll(_Picked k) {
+    final at = k.on.put!.place!, ids = k.words.isEmpty ? [k.on.id] : [for (final w in k.words) w[1]! as int], one = widget.all.where((p) => p.id == ids.first).firstOrNull;
+    final Object to = at.isBible
+        ? Cite(at.book!, at.chapter!, [(ids.first, ids.last)], 0, 0)
+        // The name of a file of one's own stays on this device.
+        : PubCite(at.publication, [isOwnPlace(at.publication) ? 'From a file of mine' : publicationName(at.publication), if (one?.number != null) '¶${one!.number}'].join(' '), document: at.document, first: ids.first, last: ids.last);
+    _unpick();
+    putInScroll(context, widget.ark, Bubble(to));
+  }
+
   Future<void> _remove(Mark m) async {
     final ark = widget.ark;
     _unpick();
@@ -328,6 +343,7 @@ class _PassagesState extends State<Passages> {
                     colour: k.mark?.colour,
                     onColour: k.mark == null && (k.words.isEmpty || !widget.canMark) ? null : (c) => _colour(k, c),
                     onNote: () => _noteOn(k),
+                    onScroll: widget.preview || k.on.put?.place == null ? null : () => _toScroll(k),
                     onCopy: () {
                       final whole = k.words.isEmpty && k.mark == null;
                       _unpick();

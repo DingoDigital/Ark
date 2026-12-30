@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'bubble.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'player.dart';
+import 'rich.dart' show ClipPart;
 import 'sound.dart';
 import 'vault/vault.dart';
 
@@ -54,23 +57,7 @@ class _AudioPageState extends State<AudioPage> {
         return null;
       });
 
-  Future<void> _tap(Recorded c) => _while(() async {
-        final p = ark.player;
-        if (p.id == c.id && !p.ended) {
-          await (p.playing ? p.hold() : p.on());
-          return null;
-        }
-        if (!await ark.vault.hasFile(c.file)) return 'This recording is on ${ark.nameOf(c.on)}. The sound doesn\'t travel between devices yet.';
-        try {
-          await p.play(c.id, await ark.vault.file(c.file), c.mime, c.length);
-        } on VaultError {
-          rethrow;
-        } catch (_) {
-          await p.stop();
-          return 'This device can\'t play that kind of file.';
-        }
-        return null;
-      });
+  Future<void> _tap(Recorded c, [Duration? from]) => _while(() => ark.playClip(c, from: from));
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -176,6 +163,7 @@ class _AudioPageState extends State<AudioPage> {
             onSelected: (f) => f(),
             itemBuilder: (_) => [
               PopupMenuItem(value: () => _rename(c), child: const Text('Rename')),
+              PopupMenuItem(value: () => putInScroll(context, ark, ClipPart(c.id)), child: const Text('Put it in a scroll')),
               if (here) PopupMenuItem(value: () => _copy(c), child: const Text('Save a copy')),
               PopupMenuItem(value: () => _delete(c), child: const Text('Delete')),
             ],
@@ -185,14 +173,14 @@ class _AudioPageState extends State<AudioPage> {
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
             child: Column(children: [
-              Slider(max: top.inMilliseconds.toDouble().clamp(1, double.infinity), value: p.at.inMilliseconds.toDouble().clamp(0, top.inMilliseconds.toDouble().clamp(1, double.infinity)), semanticFormatterCallback: (v) => clock(Duration(milliseconds: v.round())), onChanged: p.ended ? null : (v) => p.seek(Duration(milliseconds: v.round()))),
+              SeekWave(clip: c, player: p, onSeek: (d) => _tap(c, d)),
               Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 Text('${clock(p.at)} of ${clock(top)}', style: TextStyle(fontSize: 13, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()])),
                 const SizedBox(width: 8),
                 IconButton(tooltip: 'Back 10 seconds', icon: const Icon(Icons.replay_10_rounded), onPressed: p.ended ? null : () => p.seek(p.at - const Duration(seconds: 10))),
                 IconButton(tooltip: 'On 10 seconds', icon: const Icon(Icons.forward_10_rounded), onPressed: p.ended ? null : () => p.seek(p.at + const Duration(seconds: 10))),
                 if (!large) const SizedBox(width: 4),
-                Tooltip(message: 'Speed', child: Pill('${p.speed == p.speed.roundToDouble() ? p.speed.round() : p.speed}×', on: p.speed != 1, onTap: () => p.atSpeed(p.speed == 1 ? 1.25 : p.speed == 1.25 ? 1.5 : p.speed == 1.5 ? 2 : 1))),
+                SpeedPill(p),
               ]),
             ]),
           ),

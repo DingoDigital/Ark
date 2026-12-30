@@ -7,6 +7,7 @@ import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
+import 'package:ark/player.dart';
 import 'package:ark/parts.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
@@ -448,7 +449,7 @@ void main() {
     expect((c.type, c.size), ('mp3', 3));
     await press(t, find.text('My talk'));
     expect(ark.player.id, c.id);
-    expect(find.byType(Slider), findsOneWidget);
+    expect(find.byType(SeekWave), findsOneWidget);
     await press(t, find.byTooltip('More for My talk'));
     await press(t, find.text('Delete'));
     expect(ark.clips.length, 1);

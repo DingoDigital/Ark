@@ -6,7 +6,7 @@ import 'parts.dart';
 
 /// The colours that float by the chosen words, and what else can be done.
 class MarkBar extends StatelessWidget {
-  const MarkBar({super.key, required this.at, required this.scroll, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen});
+  const MarkBar({super.key, required this.at, required this.scroll, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen, this.onScroll});
 
   /// The words, on the scrolled page.
   final Rect at;
@@ -18,7 +18,7 @@ class MarkBar extends StatelessWidget {
   /// Null: a line, or words that can't be marked. Then only a note goes there.
   final ValueChanged<int>? onColour;
   final VoidCallback onNote, onCopy;
-  final VoidCallback? onRemove, onOpen;
+  final VoidCallback? onRemove, onOpen, onScroll;
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +43,7 @@ class MarkBar extends StatelessWidget {
                 ],
                 TextButton.icon(onPressed: onNote, icon: const Icon(Icons.add_rounded, size: 21), label: const Text('Note')),
                 button(Icons.copy_rounded, 'Copy', onCopy),
+                if (onScroll != null) button(Icons.bubble_chart_outlined, 'Put it in a scroll as a bubble', onScroll!),
                 if (onOpen != null) button(Icons.open_in_new_rounded, 'Open in JW Library', onOpen!),
                 if (onRemove != null) button(Icons.format_color_reset_rounded, 'Take the highlight off', onRemove!),
               ]),

@@ -69,8 +69,11 @@ class Source {
 
 /// A recording, or a sound file that was added.
 class Recorded {
-  const Recorded(this.id, this.title, this.type, this.file, this.on, this.size, this.length, this.made);
+  const Recorded(this.id, this.title, this.type, this.file, this.on, this.size, this.length, this.made, [this.wave = '']);
   final String id, title, type, file, on;
+
+  /// How loud each part of it is, in digits; empty if that isn't known.
+  final String wave;
   final int size;
   final Duration length;
   final DateTime made;
@@ -693,19 +696,41 @@ class Ark extends ChangeNotifier {
       final r = records['audio/$id'];
       if (r != null && (r['ms'] as int? ?? 0) == 0) unawaited(save([(kind: 'audio', id: id, fields: {'ms': d.inMilliseconds})]));
     };
-  late final Tape tape = Tape(sound, '$folder/recording.m4a', (bytes, length) => addAudio(bytes, _recordingName(DateTime.now()), 'm4a', length: length), awake: native.recording);
+  late final Tape tape = Tape(sound, '$folder/recording.m4a', (bytes, length, wave) => addAudio(bytes, _recordingName(DateTime.now()), 'm4a', length: length, wave: wave), awake: native.recording);
 
   List<Recorded> get clips => [
         for (final r in records.of('audio'))
-          Recorded(r.id, '${r['title'] ?? ''}', '${r['type'] ?? 'm4a'}', '${r['file'] ?? ''}', '${r['on'] ?? ''}', r['size'] as int? ?? 0, Duration(milliseconds: r['ms'] as int? ?? 0), DateTime.tryParse('${r['made']}') ?? DateTime(2027)),
+          Recorded(r.id, '${r['title'] ?? ''}', '${r['type'] ?? 'm4a'}', '${r['file'] ?? ''}', '${r['on'] ?? ''}', r['size'] as int? ?? 0, Duration(milliseconds: r['ms'] as int? ?? 0), DateTime.tryParse('${r['made']}') ?? DateTime(2027), '${r['wave'] ?? ''}'),
       ]..sort((a, b) => b.made.compareTo(a.made));
 
   static String _recordingName(DateTime t) => 'Recording, ${t.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.month - 1]} ${t.hour}:${'${t.minute}'.padLeft(2, '0')}';
 
-  Future<void> addAudio(Uint8List bytes, String title, String type, {Duration length = Duration.zero}) async {
+  /// Plays [c], or holds it, or goes on; [from] is a place in it. Says what's
+  /// wrong, or null.
+  Future<String?> playClip(Recorded c, {Duration? from}) async {
+    final p = player;
+    if (p.id == c.id && !p.ended) {
+      if (from != null) await p.seek(from);
+      if (from == null || !p.playing) await (p.playing ? p.hold() : p.on());
+      return null;
+    }
+    if (!await vault.hasFile(c.file)) return 'This recording is on ${nameOf(c.on)}. The sound doesn\'t travel between devices yet.';
+    try {
+      await p.play(c.id, await vault.file(c.file), c.mime, c.length);
+      if (from != null) await p.seek(from);
+    } on VaultError catch (e) {
+      return e.message;
+    } catch (_) {
+      await p.stop();
+      return 'This device can\'t play that kind of file.';
+    }
+    return null;
+  }
+
+  Future<void> addAudio(Uint8List bytes, String title, String type, {Duration length = Duration.zero, String wave = ''}) async {
     if (bytes.isEmpty) throw const VaultError('There was nothing in it.');
     final file = await vault.keepFile(bytes);
-    await save([(kind: 'audio', id: newId(), fields: {'title': title, 'type': type, 'file': file, 'on': vault.device, 'size': bytes.length, 'ms': length.inMilliseconds, 'made': DateTime.now().toUtc().toIso8601String()})]);
+    await save([(kind: 'audio', id: newId(), fields: {'title': title, 'type': type, 'file': file, 'on': vault.device, 'size': bytes.length, 'ms': length.inMilliseconds, if (wave.isNotEmpty) 'wave': wave, 'made': DateTime.now().toUtc().toIso8601String()})]);
   }
 
   Future<void> eraseAudio(Record r) async {

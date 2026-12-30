@@ -8,12 +8,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
 import 'ark.dart';
+import 'bubble.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'jw/place.dart' as jw;
 import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
+import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
 import 'scripture.dart';
@@ -233,7 +235,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
       return HorizontalSpacing(a.containsKey('blockquote') ? 15 : more + (a.containsKey('list') ? size * 1.5 : 0), 0);
     }
 
-    return QuillEditor(
+    final written = QuillEditor(
       controller: sheet.control,
       focusNode: sheet.focus,
       scrollController: sheet.scroll,
@@ -265,6 +267,45 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         ),
       ),
     );
+    if (sheet.home.isEmpty) return written;
+    // Where something that's dragged would come to stand.
+    return DragTarget<Moving>(
+      onWillAcceptWithDetails: (d) => identical(d.data.from, sheet.control),
+      onMove: (d) => _over(d.offset, d.data),
+      onLeave: (_) => _rest(),
+      onAcceptWithDetails: (d) {
+        final to = _drop;
+        _rest();
+        if (to != null) movePart(sheet.control, d.data.at(), to);
+      },
+      builder: (context, over, _) => Stack(children: [
+        written,
+        if (_line case final Rect r) Positioned.fromRect(rect: r, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(2))))),
+      ]),
+    );
+  }
+
+  int? _drop;
+  Rect? _line;
+  EdgeDraggingAutoScroller? _edge;
+
+  void _rest() {
+    _edge?.stopAutoScroll();
+    if (mounted) setState(() => _drop = _line = null);
+  }
+
+  void _over(Offset at, Moving what) {
+    final e = sheet.editor.currentState?.renderEditor, me = context.findRenderObject();
+    if (e == null || !e.attached || me is! RenderBox) return;
+    final to = e.getPositionForOffset(at).offset.clamp(0, sheet.control.document.length - 1), caret = e.getLocalRectForCaret(TextPosition(offset: to));
+    final top = me.globalToLocal(e.localToGlobal(caret.topLeft));
+    if (to != _drop) HapticFeedback.selectionClick();
+    setState(() {
+      _drop = to;
+      _line = partAt(sheet.control, what.at()) is Bubble ? Rect.fromLTWH(top.dx - 1.5, top.dy, 3, caret.height) : Rect.fromLTWH(0, top.dy + (caret.height > 60 ? 0 : caret.height), me.size.width, 3);
+    });
+    final s = Scrollable.maybeOf(context);
+    if (s != null) (_edge ??= EdgeDraggingAutoScroller(s, velocityScalar: 24)).startAutoScrollIfNecessary(Rect.fromCenter(center: at, width: 40, height: 90));
   }
 }
 
@@ -333,7 +374,7 @@ class _ToolsState extends State<Tools> {
             button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
             button(Icons.redo_rounded, 'Redo', c.hasRedo ? c.redo : null),
             gap,
-            if (widget.adds != null) opens(Icons.add_photo_alternate_outlined, 'Add a picture, table or scroll', 'add'),
+            if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, audio, picture, table or scroll', 'add'),
             if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
             set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
             set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
@@ -939,6 +980,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   @override
   void initState() {
     super.initState();
+    if (!widget.sticky) openScrolls[_id] = _added;
     if (widget.page != null) saved.value = 'Saved';
   }
 
@@ -951,6 +993,27 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !aimAtTitle(_titleKey, _title, _titleFocus, at)) _sheet.aim(at);
     });
+  }
+
+  /// Put here from somewhere else in Ark: at the end, and kept at once.
+  void _added(Part p) {
+    final c = _sheet.control;
+    c.updateSelection(TextSelection.collapsed(offset: c.document.length - 1), ChangeSource.local);
+    p is Bubble ? insertBubbles(c, [p]) : insertPart(c, p);
+    setState(() {});
+    saveNow();
+  }
+
+  Future<void> _bubble() async {
+    final c = _sheet.control;
+    if (makeBubbles(c, ark)) return;
+    final all = await askBubbles(context, ark);
+    if (all != null && mounted) insertBubbles(c, all);
+  }
+
+  Future<void> _clip() async {
+    final id = await pickClip(context, ark);
+    if (id != null && mounted) _add(ClipPart(id));
   }
 
   void _add(Part p) {
@@ -994,6 +1057,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   @override
   void dispose() {
     lastSave();
+    if (openScrolls[_id] == _added) openScrolls.remove(_id);
     _title.dispose();
     _titleFocus.dispose();
     _sheet.dispose();
@@ -1087,7 +1151,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final look = Look.of(context), size = ark.letters, reading = _sheet.reading.value;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow, inside: true, adds: [(Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Scroll', _scroll)]);
+    final tools = Tools(sheet: _sheet, full: true, below: ark.toolsBelow, inside: true, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Scroll', _scroll)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(
@@ -1129,7 +1193,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
                                   if (reading) RichView(_sheet.rich, style: words, home: _id) else SheetField(sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
-                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}', top: 14)),
+                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}', top: 14)),
                                   ListenableBuilder(listenable: Listenable.merge([ark, _sheet.control]), builder: (context, _) => _others(look)),
                                 ]),
                               ),

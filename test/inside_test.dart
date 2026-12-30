@@ -43,7 +43,7 @@ void main() {
     testWidgets('a scroll with a picture, a table and a scroll in it (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, native: TestNative()..picture = madeUpPicture());
       Future<void> add(String what) async {
-        await t.tap(find.byTooltip('Add a picture, table or scroll'));
+        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or scroll'));
         await settle(t);
         await t.ensureVisible(find.text(what).last);
         await settle(t);

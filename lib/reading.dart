@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'bubble.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'look.dart';
@@ -310,10 +311,15 @@ class _RichViewState extends State<RichView> {
   }
 
   /// The line's pieces, cut where a scripture starts and ends.
-  List<TextSpan> _pieces(RichLine l, List<({int start, int end, Object to})> cites, Look look, double size, Go? go) {
-    final out = <TextSpan>[];
+  List<InlineSpan> _pieces(RichLine l, List<({int start, int end, Object to})> cites, Look look, double size, Go? go) {
+    final out = <InlineSpan>[];
     var at = 0;
     for (final p in l.pieces) {
+      if (p.part case final b?) {
+        out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: BubbleView(b, size: size)));
+        at += p.text.length;
+        continue;
+      }
       final style = p.style.entries.map((e) => richStyle(e.key, e.value, look, size)).nonNulls.fold<TextStyle>(const TextStyle(), (a, b) => a.merge(b)), end = at + p.text.length;
       for (var i = at; i < end;) {
         final c = cites.where((c) => c.end > i && c.start < end).firstOrNull, to = c == null ? end : c.start > i ? c.start : c.end < end ? c.end : end;

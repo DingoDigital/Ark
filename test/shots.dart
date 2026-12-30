@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
 import 'package:ark/ark.dart';
@@ -9,6 +10,8 @@ import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
 import 'package:ark/parts.dart' show Line;
 import 'package:ark/boat.dart';
+import 'package:ark/bubble.dart';
+import 'package:ark/player.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
@@ -224,7 +227,7 @@ void main() {
         await shot(t, '$name-32-scroll');
         await t.tap(find.byTooltip('Write').hitTestable());
         await settle(t);
-        await t.tap(find.byTooltip('Add a picture, table or scroll').hitTestable());
+        await t.tap(find.byTooltip('Add a bubble, audio, picture, table or scroll').hitTestable());
         await shot(t, '$name-33-scroll-write');
         await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -220));
         await settle(t);
@@ -256,11 +259,58 @@ void main() {
         await t.tap(find.byTooltip(RegExp('^Change ')).hitTestable().first);
         await shot(t, '$name-38-bookmark-menu');
       });
+      await part('bubble', () async {
+        await t.runAsync(() async {
+          final wave = [for (var i = 0; i < 96; i++) (4.5 + 4 * sin(i / 5) * sin(i / 17)).round()].join();
+          await ark.addAudio(Uint8List.fromList([1, 2, 3]), 'Interview, second part', 'm4a', length: const Duration(seconds: 90), wave: wave);
+          await ark.addAudio(Uint8List.fromList([1, 2]), 'A talk that was added', 'mp3', length: const Duration(minutes: 31));
+          Bubble v(String x) => Bubble(ark.refs(x).single.to);
+          final all = ark.clips, r = Rich.ops([
+            {'insert': 'What changes a person?'}, {'insert': '\n', 'attributes': {'header': 2}}, //
+            {'insert': v('Romans 12:1-3').op}, {'insert': ' starts with the mind, and that leads to '}, {'insert': v('Eph 4:17-20').op}, {'insert': ' and in the end to '}, {'insert': v('w18.06 7 ¶16').op}, {'insert': '.\n'},
+            {'insert': ClipPart(all.firstWhere((c) => c.type == 'm4a').id).op}, {'insert': '\nListen to this one again:\n'}, {'insert': ClipPart(all.firstWhere((c) => c.type == 'mp3').id).op}, {'insert': '\n'}, {'insert': v('Song 138').op}, {'insert': ' '}, {'insert': v('Ps 1:1').op}, {'insert': '\n'},
+          ]);
+          await ark.savePage('b', title: 'Being transformed', text: r.text, rich: r.kept, section: '');
+        });
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('b'))));
+        await settle(t);
+        await t.ensureVisible(find.byTooltip('Play Interview, second part'));
+        await settle(t);
+        await t.tap(find.byTooltip('Play Interview, second part').hitTestable());
+        await settle(t);
+        await t.runAsync(() => ark.player.seek(const Duration(seconds: 34)));
+        await settle(t);
+        await shot(t, '$name-40-bubbles');
+        final wave = t.getRect(find.byType(SeekWave).first), g = await t.startGesture(wave.center);
+        await g.moveBy(const Offset(30, 0));
+        await g.moveBy(const Offset(20, 0));
+        await t.pump(const Duration(milliseconds: 300));
+        await shot(t, '$name-41-seeking');
+        await g.up();
+        await settle(t);
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+        await t.ensureVisible(find.byType(BubbleView).at(1));
+        await settle(t);
+        final b = t.getCenter(find.byType(BubbleView).at(1)), h = await t.startGesture(b);
+        await t.pump(const Duration(milliseconds: 400));
+        await h.moveBy(const Offset(10, 20));
+        await h.moveBy(const Offset(20, 25));
+        await t.pump(const Duration(milliseconds: 100));
+        await shot(t, '$name-42-dragging');
+        await h.up();
+        await settle(t);
+        await ark.player.stop();
+        await back();
+        await settle(t);
+      });
       await part('quote', () async {
         await t.runAsync(() => ark.save([(kind: 'note', id: 'zz', fields: {'title': 'For the study', 'text': 'Compare w26.01 2 ¶1 with Romans 12:2, and see cl chap. 5.', 'modified': DateTime.now().toUtc().toIso8601String()})]));
         await settle(t);
         await go('Notes');
         await t.tap(find.text('For the study').hitTestable().first);
+        await settle(t);
+        await t.ensureVisible(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).last);
         await settle(t);
         await t.tap(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).hitTestable().first);
         await settle(t, until: () => find.textContaining('stand here', findRichText: true).evaluate().isNotEmpty);

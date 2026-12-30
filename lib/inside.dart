@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' show BlockEmbed, ChangeSource, EmbedBuilder, EmbedContext, QuillController;
 
 import 'ark.dart';
+import 'bubble.dart';
 import 'go.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
 
@@ -28,6 +30,8 @@ class PartView extends StatelessWidget {
   Widget build(BuildContext context) => switch (part) {
         final Picture p => _PictureView(p, style: style, onChange: onChange, onDrop: onDrop),
         final TablePart t => _TableView(t, style: style, onChange: onChange, onDrop: onDrop),
+        final ClipPart c => ClipCard(id: c.id, onDrop: onDrop),
+        final Bubble b => BubbleView(b, size: style.fontSize!),
         final ScrollPart s => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: ScrollLink(id: s.id, home: home, onDrop: onDrop)),
       };
 }
@@ -38,7 +42,13 @@ class PartBuilder extends EmbedBuilder {
   @override
   final String key;
   final String home;
-  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll']) PartBuilder(k, home: home)];
+
+  /// A bubble stands among the words; the rest has a line to itself.
+  @override
+  bool get expanded => key != 'bubble';
+  @override
+  WidgetSpan buildWidgetSpan(Widget widget) => WidgetSpan(alignment: PlaceholderAlignment.middle, child: widget);
+  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble']) PartBuilder(k, home: home)];
 
   @override
   Widget build(BuildContext context, EmbedContext embedContext) {
@@ -49,8 +59,32 @@ class PartBuilder extends EmbedBuilder {
       c.replaceText(at, 1, with_ ?? '', TextSelection.collapsed(offset: at));
     }
 
-    return PartView(part, style: embedContext.textStyle, home: home, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
+    final style = embedContext.textStyle, view = PartView(part, style: style, home: home, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
+    // Only its name goes along under the finger, except for a bubble.
+    return Movable(
+      what: (from: c, at: () => node.documentOffset),
+      feedback: part is Bubble ? BubbleView(part, size: style.fontSize ?? 17, lifted: true) : _Carried(part),
+      child: view,
+    );
   }
+}
+
+/// What's under the finger while a larger part is dragged.
+class _Carried extends StatelessWidget {
+  const _Carried(this.part);
+  final Part part;
+  @override
+  Widget build(BuildContext context) => Material(
+        elevation: 10,
+        borderRadius: BorderRadius.circular(20),
+        color: Look.of(context).card,
+        child: switch (part) {
+          Picture() => const Pill('Picture', icon: Icons.image_outlined),
+          TablePart() => const Pill('Table', icon: Icons.table_chart_outlined),
+          ClipPart() => const Pill('Recording', icon: Icons.graphic_eq_rounded),
+          _ => const Pill('Scroll', icon: Icons.history_edu_rounded),
+        },
+      );
 }
 
 /// A picture from a web page or another program's own thing, pasted along.

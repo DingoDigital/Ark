@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
@@ -56,14 +57,17 @@ class Tape extends ChangeNotifier {
 
   /// Where it's written meanwhile; gone as soon as it's kept, encrypted.
   final String path;
-  final Future<void> Function(Uint8List bytes, Duration length) keep;
+  final Future<void> Function(Uint8List bytes, Duration length, String wave) keep;
 
   /// Android stops a recording once the screen is off, unless told of it.
   final Future<void> Function(bool on)? awake;
 
   Taping now = Taping.idle;
   final _clock = Stopwatch();
-  final levels = <double>[];
+  final levels = <double>[], _all = <double>[];
+
+  /// [all] as [n] digits from 0 to 9: how loud each part of it was.
+  static String waveOf(List<double> all, [int n = 96]) => all.length < n ? '' : [for (var i = 0; i < n; i++) (all.sublist(i * all.length ~/ n, (i + 1) * all.length ~/ n).reduce(max) * 9).round().clamp(0, 9)].join();
   Timer? _tick;
   Duration get length => _clock.elapsed;
   bool get going => now != Taping.idle;
@@ -85,6 +89,7 @@ class Tape extends ChangeNotifier {
       return 'The recording couldn\'t start. Is a microphone connected?';
     }
     levels.clear();
+    _all.clear();
     _clock
       ..reset()
       ..start();
@@ -92,6 +97,7 @@ class Tape extends ChangeNotifier {
       if (now != Taping.on) return;
       final l = await sound.level().onError((_, _) => 0);
       levels.add(l);
+      _all.add(l);
       if (levels.length > 200) levels.removeAt(0);
       notifyListeners();
     });
@@ -112,7 +118,7 @@ class Tape extends ChangeNotifier {
   }
 
   /// Ends it and keeps it. Says what's wrong, or null.
-  Future<String?> stop() => _end((length) async => keep(await File(path).readAsBytes(), length));
+  Future<String?> stop() => _end((length) async => keep(await File(path).readAsBytes(), length, waveOf(_all)));
   Future<void> drop() => _end((_) async {});
 
   Future<String?> _end(Future<void> Function(Duration length) work) async {

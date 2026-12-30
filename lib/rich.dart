@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'reader/quote.dart';
+import 'scripture.dart';
+
 final _odd = RegExp('[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
 final _gone = RegExp('[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
 // Emoji and some scripts are joined with these; after a Latin letter they do nothing.
@@ -46,7 +49,13 @@ class Rich {
 
     for (final o in ops) {
       if (o is! Map) continue;
-      if (Part.from(o['insert']) case final Part p) {
+      final got = Part.from(o['insert']);
+      if (got is Bubble) {
+        own();
+        now.add(Piece(got.words, const {}, part: got));
+        continue;
+      }
+      if (got case final Part p) {
         own();
         if (now.isNotEmpty) lines.add(RichLine(now, const {}));
         now = [];
@@ -115,7 +124,7 @@ class Rich {
   static String tidy(String t) => _tidy(t);
   static bool _same(String a, String b) => _tidy(a) == _tidy(b);
 
-  bool get isPlain => lines.every((l) => l.part == null && l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty));
+  bool get isPlain => lines.every((l) => l.part == null && l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty && p.part == null));
 
   /// The words JW Library gets.
   String get text {
@@ -131,11 +140,14 @@ class Rich {
   List<Map<String, Object?>> get ops => [
         for (final l in lines) ...[
           if (l.part case final p?) {'insert': p.op},
-          for (final p in l.pieces) {'insert': p.text, if (p.style.isNotEmpty) 'attributes': p.style},
+          for (final p in l.pieces) p.part != null ? {'insert': p.part!.op} : {'insert': p.text, if (p.style.isNotEmpty) 'attributes': p.style},
           {'insert': '\n', if (l.block.isNotEmpty) 'attributes': l.block},
         ],
       ];
   String get kept => jsonEncode(ops);
+
+  /// The words that are written, without the bubbles between them.
+  String get written => [for (final l in lines) l.part?.words ?? [for (final p in l.pieces) if (p.part == null) p.text else ' '].join()].join('\n');
 
   Rich _carried(String text) {
     final now = _tidy(text).split('\n'), was = <String>[];
@@ -284,12 +296,16 @@ class RichLine {
 }
 
 class Piece {
-  const Piece(this.text, this.style);
+  const Piece(this.text, this.style, {this.part});
+
+  /// A bubble among the words; [text] is then its name.
+  final Bubble? part;
   final String text;
   final Map<String, Object?> style;
 }
 
-/// What a scroll holds besides words: a picture, a table, or another scroll.
+/// What a scroll holds besides words: a picture, a table, a recording, or
+/// another scroll; and, between the words, a bubble.
 sealed class Part {
   const Part();
 
@@ -308,6 +324,12 @@ sealed class Part {
           return rows.isEmpty || rows.first.isEmpty || rows.any((r) => r.length != rows.first.length) ? null : TablePart(rows, head: j['head'] == true);
         case 'scroll':
           return ScrollPart(data);
+        case 'clip':
+          return ClipPart(data);
+        case 'bubble':
+          final j = jsonDecode(data) as Map<String, Object?>;
+          if (j['pub'] != null) return Bubble(PubCite.fromJson(j));
+          return Bubble(Cite(j['book']! as int, j['chapter']! as int, [for (final v in j['verses']! as List) ((v as List)[0] as int, v[1] as int)], 0, 0));
       }
     } catch (_) {} // spoiled: left out, the words stay
     return null;
@@ -352,4 +374,27 @@ class ScrollPart extends Part {
   Map<String, Object?> get op => {'scroll': id};
   @override
   String get words => '';
+}
+
+/// A recording from the Audio tab.
+class ClipPart extends Part {
+  const ClipPart(this.id);
+  final String id;
+  @override
+  Map<String, Object?> get op => {'clip': id};
+  @override
+  String get words => '';
+}
+
+/// A scripture or a place in a publication as a thing of its own, which stands
+/// among the words and can be dragged about. [to] is a [Cite] or a [PubCite];
+/// only the place is kept, never what's written there.
+class Bubble extends Part {
+  const Bubble(this.to);
+  final Object to;
+  String get name => switch (to) { final Cite c => c.name, final PubCite p => p.name, _ => '' };
+  @override
+  Map<String, Object?> get op => {'bubble': jsonEncode(switch (to) { final Cite c => {'book': c.book, 'chapter': c.chapter, 'verses': [for (final v in c.verses) [v.$1, v.$2]]}, final PubCite p => p.toJson(), _ => const <String, Object?>{} })};
+  @override
+  String get words => name;
 }
