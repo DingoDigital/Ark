@@ -180,7 +180,7 @@ class Shelf {
       }
     }
     if (docs.isEmpty) throw const ShelfError('Ark couldn\'t find that place in it.');
-    Quote quote(int document, Article a, List<Block> blocks) => Quote(v.name, v.contents.where((e) => e.document == document).firstOrNull?.title ?? a.title, document, a, blocks, paragraph: blocks.length == a.blocks.length ? null : blocks.map((b) => b.pid).nonNulls.firstOrNull);
+    Quote quote(int document, Article a, List<Block> blocks) => Quote(v.name, v.contents.where((e) => e.document == document).firstOrNull?.title ?? a.title, document, a, [for (final b in blocks) if (b.kind != BlockKind.answer) b], paragraph: blocks.length == a.blocks.length ? null : blocks.map((b) => b.pid).nonNulls.firstOrNull);
     bool shown(Block b) => b.kind != BlockKind.question && b.kind != BlockKind.picture;
     Article? start;
     for (final d in docs) {

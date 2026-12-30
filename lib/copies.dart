@@ -118,7 +118,7 @@ class Copies extends ChangeNotifier {
 // worked out, and going back is itself only another change.
 
 /// What goes back together with a day.
-const goesBack = {'note', 'page', 'mark', 'tag', 'tagged', 'bookmark', 'audio', 'folder'};
+const goesBack = {'note', 'page', 'answer', 'mark', 'tag', 'tagged', 'bookmark', 'audio', 'folder'};
 
 /// What would bring [now] back to how [then] was.
 List<Edit> backTo(Records now, Records then) => [
@@ -178,7 +178,7 @@ List<Done> lately(Records all, {int most = 60, Duration back = const Duration(da
   final since = DateTime.now().subtract(back).millisecondsSinceEpoch, every = all.since(const {}), was = <String, Record>{};
   final out = <String, ({Change last, Map<String, Object?> before, bool fresh, Set<String> fields})>{};
   for (final c in every) {
-    if (!const {'note', 'page', 'mark', 'audio'}.contains(c.kind)) continue;
+    if (!const {'note', 'page', 'mark', 'audio', 'answer'}.contains(c.kind)) continue;
     final r = was[c.key] ??= Record(c.kind, c.id);
     if (c.at >= since && !c.device.contains('.')) {
       final had = out[c.key], same = had != null && had.last.device == c.device && c.at - had.last.at < 600000;

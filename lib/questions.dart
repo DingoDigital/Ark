@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'ark.dart';
 import 'jw/place.dart';
+import 'follow.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'passages.dart';
 import 'reader/article.dart';
+import 'rich.dart' hide Bubble;
 import 'study.dart';
 import 'vault/change.dart';
 
@@ -36,6 +38,21 @@ class Matter {
   }();
   int when(String device) => [for (final c in conflicts) for (final h in c.choices) if (h.from.device == device) h.from.at].fold(0, (a, b) => b > a ? b : a);
 
+  /// What [device] has in this box; empty if it cleared it.
+  String typed(String device) {
+    if (!deleted) return '${value(device, 'text') ?? ''}';
+    final its = [for (final h in conflicts.first.choices) if (h.from.device == device) h.value];
+    return its.whereType<String>().lastOrNull ?? (its.contains(true) ? '' : '${record['text'] ?? ''}');
+  }
+
+  /// Every answer in the one box, the oldest first.
+  String get both => {for (final d in devices.reversed) if (typed(d).trim().isNotEmpty) typed(d).trim()}.join('\n');
+
+  /// Whether joining them makes sense: not for a tick, nor with an empty one.
+  bool get joins => record.kind == 'answer' && {for (final d in devices) if (typed(d).trim().isNotEmpty) typed(d).trim()}.length > 1 && !devices.any((d) => _tick(typed(d)));
+  static bool _tick(String t) => const {'true', 'false'}.contains(t.trim().toLowerCase());
+  static String said(String t) => switch (t.trim().toLowerCase()) { '' => 'Empty', 'true' => 'Ticked', 'false' => 'Not ticked', _ => drawn(t) };
+
   /// [field] as [device] has it.
   Object? value(String device, String field) {
     final c = conflicts.where((c) => c.field == field).firstOrNull;
@@ -46,11 +63,14 @@ class Matter {
 
   String name(Ark ark) {
     final title = '${record['title'] ?? ''}'.trim();
+    if (record.kind == 'answer') return articleName(ark, record.id.substring(0, record.id.lastIndexOf(' ')));
     if (record.kind == 'page') return title.isEmpty ? 'A study' : title;
     final at = place(devices.first), words = record['words'], block = record['block'], first = words is List && words.isNotEmpty ? words.first : block;
     final where = at == null ? 'On its own' : putName(Put(at, block: first is List ? [first[0] as int, first[1] as int] : null, title: ark.study.titles[at.key] ?? ''));
     return title.isEmpty ? where : '$title, $where';
   }
+
+  static String articleName(Ark ark, String place) => ark.study.titles[place] ?? publicationName(Place.parse(place).publication);
 
   String get what => deleted
       ? 'Deleted on one device, changed on another'
@@ -66,13 +86,17 @@ class Questions extends StatelessWidget {
   final Ark ark;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
-          final look = Look.of(context), all = Matter.of(ark), marks = ark.bookmarksApart;
+          final look = Look.of(context), every = Matter.of(ark), all = every.where((m) => m.record.kind != 'answer').toList(), marks = ark.bookmarksApart;
+          final boxes = <String, List<Matter>>{};
+          for (final m in every) {
+            if (m.record.kind == 'answer') (boxes[m.record.id.substring(0, m.record.id.lastIndexOf(' '))] ??= []).add(m);
+          }
           return Scaffold(
             appBar: AppBar(title: const Text('Questions')),
-            body: all.isEmpty && marks.isEmpty
+            body: every.isEmpty && marks.isEmpty
                 ? const Empty('All answered.', icon: Icons.check_rounded)
                 : Narrow(children: [
                     if (all.isNotEmpty) ...[
@@ -85,6 +109,11 @@ class Questions extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (boxes.isNotEmpty) ...[
+                      const Heading('Typed answers'),
+                      Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), child: Text('A box in a publication has room for one answer, and these have something else on each device. Tap one to choose or to put both in it, or take one device\'s answers for the whole article.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet))),
+                      for (final MapEntry(key: place, value: m) in boxes.entries) _article(context, look, place, m),
+                    ],
                     if (marks.isNotEmpty) ...[
                       const Heading('Bookmarks'),
                       Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 10), child: Text('Every publication has ten places for bookmarks. Here two devices use the same place differently. Until you choose, the main device\'s stays.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet))),
@@ -94,6 +123,54 @@ class Questions extends StatelessWidget {
           );
         },
       );
+
+  Widget _article(BuildContext context, Look look, String place, List<Matter> all) {
+    all.sort((a, b) => _nth(a).compareTo(_nth(b)));
+    final devices = {for (final m in all) ...m.devices}.toList();
+    Future<void> take(String device) async {
+      final had = {for (final m in all) if (m.devices.contains(device)) m.record.id: m.typed(device)};
+      await ark.settleAnswers(had);
+      if (context.mounted) say(context, had.length == 1 ? '1 answer is settled.' : '${had.length} answers are settled.');
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+      child: Panel(
+        padding: const EdgeInsets.fromLTRB(0, 12, 0, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(18, 0, 18, 2), child: Text(Matter.articleName(ark, place), style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))),
+          for (final m in all)
+            InkWell(
+              onTap: () => compare(context, ark, m.record.key),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(18, 9, 12, 9),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, spacing: 3, children: [
+                      for (final d in m.devices)
+                        Text.rich(
+                          TextSpan(children: [TextSpan(text: '${ark.nameOf(d)}: ', style: TextStyle(fontFamily: round, fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet)), TextSpan(text: glance(Matter.said(m.typed(d))))]),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontFamily: serif, fontSize: 16, height: 1.35, color: m.typed(d).trim().isEmpty ? look.quiet : look.ink),
+                        ),
+                    ]),
+                  ),
+                  const SizedBox(width: 8),
+                  Icon(Icons.chevron_right_rounded, color: look.quiet),
+                ]),
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+            child: Wrap(spacing: 8, runSpacing: 8, children: [for (final d in devices) Pill('Use all from ${ark.nameOf(d)}', icon: Icons.done_all_rounded, onTap: () => take(d))]),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  static int _nth(Matter m) => int.tryParse(m.record.id.substring(m.record.id.lastIndexOf(' ') + 1).replaceAll(RegExp(r'\D'), '')) ?? 0;
 
   Widget _bookmark(BuildContext context, Look look, Record r, Change other) {
     final i = r.id.lastIndexOf(' '), publication = Place.parse(r.id.substring(0, i)).publication, slot = int.parse(r.id.substring(i + 1)) + 1;
@@ -146,7 +223,7 @@ class _CompareState extends State<_Compare> {
   Future<void> _keep(Matter m, bool Function(String device) mine) async {
     if (_busy) return;
     setState(() => _busy = true);
-    final after = Matter.of(ark).map((x) => x.record.key).toList(), i = after.indexOf(m.record.key);
+    final after = Matter.of(ark).map((x) => x.record.key).toList();
     if (m.deleted) {
       await ark.settle(m.conflicts.first, !mine(''));
     } else {
@@ -155,14 +232,27 @@ class _CompareState extends State<_Compare> {
         await ark.settle(c, m.value(device, c.field));
       }
     }
+    _go(after, m.record.key);
+  }
+
+  /// The next question, if there's one.
+  void _go(List<String> after, String done) {
     if (!mounted) return;
-    final left = {for (final x in Matter.of(ark)) x.record.key}, next = [...after.skip(i + 1), ...after.take(i)].where(left.contains).firstOrNull;
+    final i = after.indexOf(done), left = {for (final x in Matter.of(ark)) x.record.key}, next = [...after.skip(i + 1), ...after.take(i)].where(left.contains).firstOrNull;
     if (next == null) return Navigator.of(context).pop();
     setState(() {
       _key = next;
       _on = 0;
       _busy = false;
     });
+  }
+
+  Future<void> _answer(Matter m, String text) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    final after = [for (final x in Matter.of(ark)) x.record.key];
+    await ark.settleAnswers({m.record.id: text});
+    _go(after, m.record.key);
   }
 
   void _fetch(Place at) {
@@ -175,13 +265,13 @@ class _CompareState extends State<_Compare> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           final all = Matter.of(ark), m = all.where((x) => x.record.key == _key).firstOrNull;
           if (m == null) return const SizedBox.shrink();
-          final look = Look.of(context), size = MediaQuery.sizeOf(context), devices = m.devices;
-          final names = m.deleted ? const ['Keep it', 'Delete it'] : [for (final d in devices) ark.nameOf(d)], on = _on.clamp(0, names.length - 1), device = m.deleted ? devices.last : devices[on];
+          final look = Look.of(context), size = MediaQuery.sizeOf(context), devices = m.devices, typed = m.record.kind == 'answer';
+          final names = typed ? [for (final d in devices) ark.nameOf(d), if (m.joins) 'Both'] : m.deleted ? const ['Keep it', 'Delete it'] : [for (final d in devices) ark.nameOf(d)], on = _on.clamp(0, names.length - 1), both = typed && on == devices.length, device = m.deleted && !typed ? devices.last : devices[both ? 0 : on], text = both ? m.both : typed ? m.typed(device) : '';
           return Dialog(
             insetPadding: const EdgeInsets.all(14),
             clipBehavior: Clip.antiAlias,
@@ -197,12 +287,12 @@ class _CompareState extends State<_Compare> {
                   ]),
                 ),
                 Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Segments<int>(all: [for (final (i, n) in names.indexed) (i, n, null)], chosen: on, onPick: (i) => setState(() => _on = i))),
-                Expanded(child: ColoredBox(color: look.page, child: _page(look, m, device, m.deleted && on == 1))),
+                Expanded(child: ColoredBox(color: look.page, child: typed ? _box(look, m, text) : _page(look, m, device, m.deleted && on == 1))),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 14, 10),
                   child: Row(children: [
-                    Expanded(child: Text(m.deleted ? m.what : 'Changed ${_day(m.when(device))}${all.length > 1 ? '. ${all.length - 1} more after this' : ''}', style: TextStyle(fontSize: 13, color: look.quiet))),
-                    FilledButton(onPressed: _busy ? null : () => _keep(m, (d) => m.deleted ? on == 0 : d == device), child: Text(m.deleted ? names[on] : 'Keep this one')),
+                    Expanded(child: Text(both ? 'One under the other in the same box' : m.deleted && !typed ? m.what : 'Changed ${_day(m.when(device))}${all.length > 1 ? '. ${all.length - 1} more after this' : ''}', style: TextStyle(fontSize: 13, color: look.quiet))),
+                    FilledButton(onPressed: _busy ? null : () => typed ? _answer(m, text) : _keep(m, (d) => m.deleted ? on == 0 : d == device), child: Text(both ? 'Keep both' : m.deleted && !typed ? names[on] : 'Keep this one')),
                   ]),
                 ),
               ]),
@@ -212,6 +302,21 @@ class _CompareState extends State<_Compare> {
       );
 
   static String _day(int at) => switch (dayName(DateTime.fromMillisecondsSinceEpoch(at), DateTime.now())) { 'Today' => 'today', 'Yesterday' => 'yesterday', final d => 'on $d' };
+
+  /// The box with [text] in it, under the question it answers.
+  Widget _box(Look look, Matter m, String text) {
+    final i = m.record.id.lastIndexOf(' '), at = Place.parse(m.record.id.substring(0, i)), box = m.record.id.substring(i + 1);
+    if (at.document != null) _fetch(at);
+    final all = _articles[at.document]?.blocks ?? const <Block>[], n = all.indexWhere((b) => b.box == box), asked = n < 1 ? '' : all[n - 1].text;
+    return ListView(padding: const EdgeInsets.all(20), children: [
+      if (asked.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text(asked, style: TextStyle(fontFamily: serif, fontSize: 15, height: 1.45, color: look.quiet))),
+      Container(
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 11),
+        decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(12), border: Border.all(color: look.line)),
+        child: Text(Matter.said(text), style: TextStyle(fontFamily: serif, fontSize: 17, height: 1.45, color: text.trim().isEmpty ? look.quiet : look.ink)),
+      ),
+    ]);
+  }
 
   /// The chapter or article with this version in it.
   Widget _page(Look look, Matter m, String device, bool gone) {
@@ -274,8 +379,8 @@ class Bin extends StatelessWidget {
   const Bin({super.key, required this.ark});
   final Ark ark;
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           final all = ark.bin;
           return all.isEmpty

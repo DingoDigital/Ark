@@ -248,6 +248,7 @@ class Ark extends ChangeNotifier {
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
+    unawaited(_answers = _oldAnswers().onError((_, _) {}));
     unawaited(native.private(lock).onError((_, _) {}));
     unawaited(native.fast(fast).onError((_, _) {}));
     try {
@@ -319,6 +320,23 @@ class Ark extends ChangeNotifier {
       if (colour != null && mark != null) (kind: 'mark', id: mark, fields: {'colour': colour}),
     ], knowing);
   }
+
+  /// What's typed in [box] on a page of a publication; empty clears it.
+  Future<void> saveAnswer(Place at, String box, String text, {String title = '', Map<String, int>? knowing}) async {
+    final id = '${at.key} $box', none = text.trim().isEmpty, had = records['answer/$id'];
+    if (none ? had?.gone ?? true : !(had?.gone ?? true) && had!['text'] == text) return;
+    await _write([
+      if (title.isNotEmpty && !isOwn(at.publication) && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': title}),
+      (kind: 'answer', id: id, fields: none ? const {'gone': true} : {'place': at.key, 'text': text, 'gone': false}),
+    ], knowing);
+  }
+
+  /// Settles boxes two devices filled in differently, by record: its text, or
+  /// empty to clear it.
+  Future<void> settleAnswers(Map<String, String> texts) => save([
+        for (final MapEntry(key: id, value: text) in texts.entries)
+          (kind: 'answer', id: id, fields: text.trim().isEmpty ? const {'gone': true} : {'place': id.substring(0, id.lastIndexOf(' ')), 'text': text, 'gone': false}),
+      ]);
 
   /// Marks words in [colour]. Gives back the highlight's id.
   Future<String> highlight(Put put, List<Words> words, int colour, {Map<int, List<bool>> solid = const {}}) async {
@@ -651,7 +669,23 @@ class Ark extends ChangeNotifier {
     return Opened(bytes, name, made, holding);
   }
 
+  /// Backups from before Ark knew about typed answers are looked at once more.
+  Future<void> _answers = Future.value();
+  Future<void> _oldAnswers() async {
+    var any = false;
+    for (final s in sources) {
+      if (vault.local('source ${s.id}') case {'answers': true}) continue;
+      final raw = await vault.file(s.raw);
+      await takeAnswers(vault, source: s.id, holding: await Isolate.run(() => Backup.open(raw).read()));
+      any = true;
+    }
+    if (!any) return;
+    _changed();
+    _syncSoon();
+  }
+
   Future<Intake> take(Opened b, {required bool ours, bool sure = false}) async {
+    await _answers;
     final done = await takeIn(vault, source: b.source, made: b.made, holding: b.holding, sure: sure, ours: ours);
     if (done.result != IntakeResult.done) return done;
     final all = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>;
@@ -670,6 +704,7 @@ class Ark extends ChangeNotifier {
   /// here, that one is brought up to date as well, where that can be done
   /// whole.
   Future<Intake> takeFolder(Taken t, {required String id, required String name, bool sure = false}) async {
+    await _answers;
     final now = DateTime.now(), done = await takeIn(vault, source: id, made: now, holding: t.holding, sure: sure);
     if (done.result != IntakeResult.done) return done;
     final all = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>, s = sources.where((s) => s.id == id).firstOrNull;
@@ -691,6 +726,7 @@ class Ark extends ChangeNotifier {
 
   /// A file for [s] with everything merged in. Checked before it's returned.
   Future<({String name, Uint8List bytes, Future<void> Function() given})> make(Source s) async {
+    await _answers;
     final raw = await vault.file(s.raw), now = DateTime.now(), knowing = records.seen;
     final (bytes, holding) = await _merge(raw, records, now);
     return (name: 'Ark_${_day(now)}.jwlibrary', bytes: bytes, given: () => handed(vault, source: s.id, holding: holding, knowing: knowing));
@@ -1007,9 +1043,13 @@ class Ark extends ChangeNotifier {
   ({Count count, int placed, int of}) get counting {
     final b = bible;
     if (b == null) return (count: Count.usual, placed: 0, of: 0);
-    if (_counted case final c? when identical(_countedIn, study) && identical(_countedOn, b)) return c;
+    // It's the text that decides, so one highlight more changes nothing: with
+    // many of them it's only looked at again once a tenth is new.
+    final n = study.marks.length;
+    if (_counted case final c? when identical(_countedOn, b) && (n < 60 ? identical(_countedIn, study) : (n - _countedOf).abs() * 10 < _countedOf)) return c;
     _countedOn = b;
     _countedIn = study;
+    _countedOf = n;
     return _counted = Count.best([
       for (final m in study.marks) if (b.same(m.symbol, m.language)) (text: b.chapter(m.book, m.chapter)[m.verse] ?? '', start: m.start, end: m.end),
     ]);
@@ -1018,6 +1058,7 @@ class Ark extends ChangeNotifier {
   ({Count count, int placed, int of})? _counted;
   Bible? _countedOn;
   Study? _countedIn;
+  int _countedOf = 0;
 
   ThemeMode get theme => _vault == null ? ThemeMode.system : ThemeMode.values.asNameMap()[vault.local('theme')] ?? ThemeMode.system;
   Future<void> setTheme(ThemeMode m) => _keep({'theme': m.name});

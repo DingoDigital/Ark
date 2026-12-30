@@ -94,14 +94,85 @@ insert into UserMark values (9,6,9,0,'M-9',1); insert into BlockRange values (9,
 insert into Note values (9,'N-9',9,9,'Only here','y','2026-11-09T08:00:00Z','2026-11-09T08:00:00Z',2,3);
 insert into Tag values (9,1,'New tag'); insert into TagMap values (9,null,null,9,9,0);
 update InputField set Value = 'Another answer';''')));
+    // One box, two answers: nothing is made until it's settled.
+    expect(() => one.merged(vault.records, now), throwsA(isA<BackupError>()));
+    await vault.settle(vault.records.conflicts.single, 'A typed answer\nAnother answer');
     final (forOne, holds) = one.merged(vault.records, now);
     expect(holds['note/N-9']!['mark'], 'M-9');
     expect(holds['mark/M-9'], {'colour': 6, 'place': 'nwtsty|0|0|40|5|||0', 'style': 0, 'version': 1, 'words': [[2, 3, 1, 4]]});
     expect(holds.containsKey('tagged/N-9|New tag'), isTrue);
-    expect(rows(Backup.open(forOne))['InputField'], [contains('A typed answer')]);
+    expect(rows(Backup.open(forOne))['InputField'], [contains('A typed answer\nAnother answer')]);
     final (forTwo, _) = two.merged(vault.records, now);
-    expect(rows(Backup.open(forTwo))['InputField'], [contains('Another answer')]);
+    expect(rows(Backup.open(forTwo))['InputField'], [contains('A typed answer\nAnother answer')]);
     expect(rows(Backup.open(forTwo))['Note']!.length, 5);
+  });
+
+  group('typed answers', () {
+    const box = 'answer/w|20260100|0|||2026242||0 tt14';
+    Uint8List with_(String sql, {int day = 1, String device = 'Test phone'}) => madeUp(device: device, made: DateTime.utc(2026, 12, day), also: (db) => sql.isEmpty ? null : db.execute(sql));
+    String? inFile(Backup b) => Backup.open(b.merged(vault.records, now).$1).read()[box]?['text'] as String?;
+    const none = 'delete from InputField', other = "update InputField set Value = 'Another answer'", more = "update InputField set Value = 'A typed answer, and more'";
+
+    test('one that only one device has goes to the others, and the same one is no question', () async {
+      await take(madeUp());
+      final two = await take(with_(none, device: 'Other'), source: 'other');
+      expect(inFile(two), 'A typed answer');
+      await take(with_('', device: 'Third'), source: 'third');
+      expect(vault.records.conflicts, isEmpty);
+    });
+
+    test('changed or cleared since that device\'s last backup, it changes everywhere', () async {
+      await take(madeUp());
+      final two = await take(with_('', device: 'Other'), source: 'other');
+      // It has the same one, but never heard of the first: so it's handed a file.
+      final (_, holds) = two.merged(vault.records, now);
+      await handed(vault, source: 'jw', holding: holds, knowing: vault.records.seen);
+      await vault.write([(kind: 'answer', id: box.substring(7), fields: {'text': 'From Ark'})]);
+      expect(inFile(two), 'From Ark');
+      await vault.write([(kind: 'answer', id: box.substring(7), fields: {'gone': true})]);
+      expect(inFile(two), isNull);
+      expect(rows(Backup.open(two.merged(vault.records, now).$1))['InputField'], isEmpty);
+    });
+
+    test('cleared, and later typed again', () async {
+      await take(madeUp());
+      await take(with_(none, day: 2));
+      expect(vault.records[box]!.gone, isTrue);
+      final b = await take(with_(other, day: 3));
+      expect(vault.records.conflicts, isEmpty);
+      expect(inFile(b), 'Another answer');
+    });
+
+    test('of two where one has all of the other, the longer stays without a question', () async {
+      final one = await take(madeUp());
+      await take(with_(more, device: 'Other'), source: 'other');
+      expect(vault.records.conflicts, isEmpty);
+      expect(inFile(one), 'A typed answer, and more');
+    });
+
+    test('an empty box is no answer, and can be filled', () async {
+      final b = await take(with_("update InputField set Value = ' '"));
+      expect(vault.records[box], isNull);
+      await vault.write([(kind: 'answer', id: box.substring(7), fields: {'place': box.substring(7).split(' ').first, 'text': 'Now'})]);
+      expect(inFile(b), 'Now');
+    });
+
+    test('a backup from before Ark knew about answers never loses one', () async {
+      final b = Backup.open(madeUp()), old = {for (final e in b.read().entries) if (!e.key.startsWith('answer/')) e.key: e.value};
+      await takeIn(vault, source: 'jw', made: b.made, holding: old);
+      final note = vault.local('source jw')! as Map<String, Object?>;
+      await vault.write(const [], local: {'source jw': {...note}..remove('answers')});
+      await take(with_(other, device: 'Other'), source: 'other');
+      // Not looked at again yet: no file rather than one without it.
+      expect(() => b.merged(vault.records, now), throwsA(isA<BackupError>()));
+      await takeAnswers(vault, source: 'jw', holding: b.read());
+      expect(vault.records.conflicts.single.record.key, box);
+      await takeAnswers(vault, source: 'jw', holding: const {});
+      await vault.settle(vault.records.conflicts.single, 'A typed answer');
+      expect(inFile(b), 'A typed answer');
+      // And the next backup is compared with it.
+      expect((await takeIn(vault, source: 'jw', made: DateTime.utc(2026, 12, 9), holding: old)).missing, [box]);
+    });
   });
 
   test('written, changed, recoloured and deleted in Ark all go back', () async {

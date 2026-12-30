@@ -236,15 +236,42 @@ class _BackupsState extends State<Backups> {
 
   void _questions() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Questions(ark: ark)));
 
+  /// Whether that file went through the share menu.
+  bool _shared = false;
+
+  /// Puts a file where Luca wants it: 'share', 'save', or null if he went back.
+  Future<String?> _hand(Source s, String name, Uint8List bytes) async {
+    if (!ark.native.shares) return await ark.native.save(name, bytes) ? 'save' : null;
+    final way = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('The file is ready'),
+        content: Text(s.ours ? 'Share it and choose JW Library to restore it right away, or save it on this phone.' : 'It\'s for JW Library on "${s.name}". Share it to get it there, or save it on this phone.', style: const TextStyle(height: 1.45)),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('Save')),
+          FilledButton.icon(onPressed: () => Navigator.pop(context, 'share'), icon: const Icon(Icons.share_rounded, size: 20), label: const Text('Share')),
+        ],
+      ),
+    );
+    if (way == null) return null;
+    return await (way == 'share' ? ark.native.share(name, bytes) : ark.native.save(name, bytes)) ? way : null;
+  }
+
   Future<void> _make(Source s) => _while(() async {
         final file = await ark.make(s);
-        if (!await ark.native.save(file.name, file.bytes)) return;
+        if (!mounted) return;
+        final way = await _hand(s, file.name, file.bytes);
+        if (way == null) return;
         await file.given();
         _step = (s.id, file.name);
+        _shared = way == 'share';
       });
 
   Future<void> _undo(Source s) => _while(() async {
-        if (await ark.native.save(Ark.originalName(s), await ark.original(s)) && mounted) say(context, 'Saved. Restore it in JW Library on "${s.name}".');
+        final way = await _hand(s, Ark.originalName(s), await ark.original(s));
+        if (way == null || !mounted) return;
+        way == 'share' ? say(context, 'Shared. In JW Library, tap Restore.') : say(context, 'Saved. Restore it in JW Library on "${s.name}".');
       });
 
   @override
@@ -298,9 +325,9 @@ class _BackupsState extends State<Backups> {
             TextButton(onPressed: () => setState(() => _step = null), child: const Text('Cancel')),
           ]),
         ] else ...[
-          Text('Saved and checked', style: words.copyWith(fontWeight: FontWeight.w800)),
+          Text(_shared ? 'Checked and shared' : 'Saved and checked', style: words.copyWith(fontWeight: FontWeight.w800)),
           const SizedBox(height: 4),
-          Text('Now on "${s.name}": open JW Library, go to Backup and restore, choose Restore, and pick ${step.$2}. If anything looks wrong afterwards, "Undo a restore" gives you the backup from before.', style: words),
+          Text(_shared && s.ours ? 'JW Library asks whether to restore it: tap Restore. If JW Library wasn\'t in the list, make the file again and tap Save. If anything looks wrong afterwards, "Undo a restore" gives you the backup from before.' : 'Now on "${s.name}": open JW Library, go to Backup and restore, choose Restore, and pick ${step.$2}. If anything looks wrong afterwards, "Undo a restore" gives you the backup from before.', style: words),
           const SizedBox(height: 12),
           Align(alignment: Alignment.centerLeft, child: FilledButton(onPressed: () => setState(() => _step = null), child: const Text('Got it'))),
         ],

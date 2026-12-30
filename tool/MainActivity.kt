@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -17,6 +18,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Display
 import android.view.Surface
@@ -26,6 +28,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
@@ -33,16 +36,21 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import kotlin.concurrent.thread
 
-/** Takes in a shared backup and saves files where Luca says (lib/native.dart). */
+/** Takes in shared files, and saves or shares files as Luca says (lib/native.dart). */
 class MainActivity : FlutterFragmentActivity() {
     private var line: MethodChannel? = null
-    private var incoming: Uri? = null
+    private val incoming = ArrayDeque<Uri>()
+    private var picking: MethodChannel.Result? = null
+    private var sharing: MethodChannel.Result? = null
     private var toSave: ByteArray? = null
     private var saving: MethodChannel.Result? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         ContextCompat.registerReceiver(this, installed, IntentFilter(INSTALLED), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, chosen, IntentFilter(CHOSEN), ContextCompat.RECEIVER_NOT_EXPORTED)
+        // What was shared earlier has long been read.
+        shared().listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 3600000) it.delete() }
         askForRate()
     }
 
@@ -94,11 +102,13 @@ class MainActivity : FlutterFragmentActivity() {
             override fun onFlutterUiNoLongerDisplayed() {}
         })
         // Opened again from the recent apps: that share was dealt with then.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) incoming = fileIn(intent)
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) incoming.addAll(filesIn(intent))
         line = MethodChannel(engine.dartExecutor.binaryMessenger, "ark").also {
             it.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "take" -> take(result)
+                    "pick" -> pick(result)
+                    "share" -> share(call.argument("name")!!, call.argument("bytes")!!, result)
                     "save" -> save(call.argument("name")!!, call.argument("bytes")!!, result)
                     // A locked Ark doesn't show in the recent apps either, nor in screenshots.
                     "private" -> {
@@ -127,28 +137,86 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        val file = fileIn(intent) ?: return
-        incoming = file
+        val files = filesIn(intent)
+        if (files.isEmpty()) return
+        incoming.addAll(files)
         line?.invokeMethod("incoming", null)
     }
 
     @Suppress("DEPRECATION")
-    private fun fileIn(i: Intent): Uri? = when (i.action) {
-        Intent.ACTION_SEND -> i.getParcelableExtra(Intent.EXTRA_STREAM)
-        Intent.ACTION_VIEW -> i.data
-        else -> null
-    }?.takeIf { it.scheme == "content" }
+    private fun filesIn(i: Intent): List<Uri> = when (i.action) {
+        Intent.ACTION_SEND -> listOf(i.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        Intent.ACTION_SEND_MULTIPLE -> i.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+        Intent.ACTION_VIEW -> listOf(i.data)
+        else -> emptyList()
+    }.filterNotNull().filter { it.scheme == "content" }
 
     private fun take(result: MethodChannel.Result) {
-        val file = incoming ?: return result.success(null)
-        incoming = null
+        read(incoming.removeFirstOrNull() ?: return result.success(null), result)
+    }
+
+    /** A file's own name and what's in it. Nothing is copied to the phone's storage on the way. */
+    private fun read(file: Uri, result: MethodChannel.Result) {
         thread {
             try {
+                var name = ""
+                var size = 0L
+                contentResolver.query(file, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use {
+                    if (it.moveToFirst()) {
+                        name = it.getString(0) ?: ""
+                        size = if (it.isNull(1)) 0 else it.getLong(1)
+                    }
+                }
+                if (size > 200000000) return@thread runOnUiThread { result.error("big", "That file is over 200 MB, which is too big for now.", null) }
                 val bytes = contentResolver.openInputStream(file)!!.use { it.readBytes() }
-                runOnUiThread { result.success(bytes) }
+                runOnUiThread { result.success(mapOf("name" to name.ifEmpty { "File" }, "bytes" to bytes)) }
             } catch (e: Throwable) {
-                runOnUiThread { result.error("read", "The shared file couldn't be read.", null) }
+                runOnUiThread { result.error("read", "That file couldn't be read. Try it again.", null) }
             }
+        }
+    }
+
+    private fun pick(result: MethodChannel.Result) {
+        picking?.success(null)
+        picking = result
+        try {
+            @Suppress("DEPRECATION") startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK)
+        } catch (e: Throwable) {
+            picking = null
+            result.error("pick", "This phone has no list of files to choose from.", null)
+        }
+    }
+
+    private fun shared() = File(cacheDir, "shared").apply { mkdirs() }
+
+    /** The share menu with a file. Answers true once an app was chosen: what that app does with it can't be known. */
+    private fun share(name: String, bytes: ByteArray, result: MethodChannel.Result) {
+        sharing?.success(false)
+        sharing = result
+        thread {
+            try {
+                shared().listFiles()?.forEach { it.delete() }
+                val file = File(shared(), name).apply { writeBytes(bytes) }
+                val at = FileProvider.getUriForFile(this, "$packageName.shared", file)
+                val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = ClipData.newRawUri(name, at)
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+                val told = PendingIntent.getBroadcast(this, 0, Intent(CHOSEN).setPackage(packageName), flags)
+                val menu = Intent.createChooser(send, null, told.intentSender).putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(componentName))
+                @Suppress("DEPRECATION") runOnUiThread { startActivityForResult(menu, SHARE) }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    sharing = null
+                    result.error("share", "The file couldn't be shared. Save it instead.", null)
+                }
+            }
+        }
+    }
+
+    private val chosen = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, news: Intent) {
+            sharing?.success(true)
+            sharing = null
         }
     }
 
@@ -169,6 +237,23 @@ class MainActivity : FlutterFragmentActivity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, answer: Int, data: Intent?) {
         @Suppress("DEPRECATION") super.onActivityResult(code, answer, data)
+        if (code == PICK) {
+            val result = picking ?: return
+            picking = null
+            val file = data?.data
+            return if (answer != Activity.RESULT_OK || file == null) result.success(null) else read(file, result)
+        }
+        if (code == SHARE) {
+            // Closed: which app was chosen can be told a moment later.
+            val result = sharing ?: return
+            window.decorView.postDelayed({
+                if (sharing === result) {
+                    sharing = null
+                    result.success(false)
+                }
+            }, 1000)
+            return
+        }
         if (code != SAVE) return
         val result = saving ?: return
         val bytes = toSave
@@ -230,12 +315,16 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onDestroy() {
         unregisterReceiver(installed)
+        unregisterReceiver(chosen)
         super.onDestroy()
     }
 
     private companion object {
         const val INSTALLED = "com.dingo.ark.INSTALLED"
+        const val CHOSEN = "com.dingo.ark.CHOSEN"
         const val SAVE = 7301
+        const val PICK = 7302
+        const val SHARE = 7303
     }
 }
 

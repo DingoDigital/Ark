@@ -28,7 +28,7 @@ class TestKeys extends KeyPlace {
 
 class TestNative extends Native {
   TestNative();
-  Uint8List? shared, picked, saved, picture;
+  Uint8List? picked, saved, picture;
   (String, Uint8List)? sound, book;
   (String, Uint8List)? copy;
   String? chosen;
@@ -53,10 +53,18 @@ class TestNative extends Native {
     return installs.length == 1 ? 'allow' : 'asked';
   }
   @override
-  Future<Uint8List?> incoming() async {
-    final b = shared;
-    shared = null;
-    return b;
+  Future<(String, Uint8List)?> incoming() async => inbox.isEmpty ? null : inbox.removeAt(0);
+  final inbox = <(String, Uint8List)>[];
+
+  /// As on a phone: a file can go straight to another app.
+  bool phone = false, picksApp = true;
+  Uint8List? sent;
+  @override
+  bool get shares => phone;
+  @override
+  Future<bool> share(String name, Uint8List bytes) async {
+    if (picksApp) sent = bytes;
+    return picksApp;
   }
 
   @override

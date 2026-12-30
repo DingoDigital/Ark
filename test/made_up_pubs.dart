@@ -14,7 +14,7 @@ const cover = 'iVBORw0KGgoAAAANSUhEUgAAAB4AAAAoCAIAAABmcd1FAAAALElEQVR4nO3MMQ0AA
 /// A made-up publication, laid out like jw.org's own files.
 const page = '''<html><body><header><p class="contextTtl" id="p1" data-pid="1"><span class="pageNum" data-no="2"></span><strong>STUDY ARTICLE 1</strong></p>
 <h1 id="p2" data-pid="2"><strong>A Made-up Article</strong></h1></header><div class="bodyTxt">
-<p id="q1" class="qu"> <strong>1.</strong> What is asked?</p><div class="gen-field" data-pid="39"><label class="dc-screenReaderText">Your answer</label><textarea></textarea></div>
+<p id="q1" class="qu"> <strong>1.</strong> What is asked?</p><div class="gen-field" data-pid="39"><label class="dc-screenReaderText" for="tt40">Your answer</label><textarea id="tt40"></textarea></div>
 <p id="p7" data-pid="7"><span class="parNum" data-pnum="1"></span>SOME words<a epub:type="noteref" href="#footnote1">*</a> stand here. (<span id="citationsource1"></span><a epub:type="noteref" href="#citation1">Ps. 1:1</a>) And <em>more</em>.</p>
 <ul><li><p id="p8" data-pid="8">A point</p></li></ul><div class="boxContent"><p data-pid="9">In a box</p></div>
 <figure><img src="images/a.jpg" alt="A picture"/><figcaption><p data-pid="10">Under it</p></figcaption></figure></div>

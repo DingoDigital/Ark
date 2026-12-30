@@ -10,6 +10,7 @@ import 'library.dart' show addFile, dropFile;
 import 'desktop.dart';
 import 'history.dart';
 import 'joining.dart';
+import 'follow.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'speed.dart';
@@ -48,7 +49,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
-  Widget _group(int i) => ListenableBuilder(listenable: ark, builder: (context, _) => _groups[i].$4(context));
+  Widget _group(int i) => Follow(to: ark, builder: (context, _) => _groups[i].$4(context));
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {

@@ -190,12 +190,16 @@ class Backup {
     for (final b in db.select('select * from Bookmark')) {
       put('bookmark/${places[b['PublicationLocationId']]} ${b['Slot']}', {'place': places[b['LocationId']], 'title': b['Title'], 'snippet': b['Snippet'], if (b['BlockType'] != 0) 'block': [b['BlockType'], b['BlockIdentifier']]});
     }
+    // An empty box is no answer.
+    for (final f in db.select('select * from InputField')) {
+      if (f['Value'] case final String t when t.trim().isNotEmpty) put(answerKey(places[f['LocationId']]!, f['TextTag'] as String), {'place': places[f['LocationId']], 'text': t});
+    }
     return out;
   }
 
   /// This backup with everything in [records] worked into it, as a new file
-  /// for the same device. Its own favourites, playlists and typed
-  /// answers stay exactly as they are.
+  /// for the same device. Its own favourites and playlists stay exactly as
+  /// they are.
   ///
   /// Checked by opening it again; throws rather than hand over anything doubtful.
   (Uint8List, Holding) merged(Records records, DateTime now) {
@@ -219,6 +223,9 @@ class Backup {
     if (again._files.length != _files.length) throw const BackupError('The new file lost a picture. It was not handed over.');
     return (out, holds);
   }
+
+  /// What was typed in one box: a page of a publication, and the box on it.
+  static String answerKey(String place, String box) => 'answer/$place $box';
 
   static String? _lastModified(Uint8List db) => _with(db, (d) => d.select('select LastModified from LastModified').firstOrNull?['LastModified'] as String?).$1;
 
@@ -326,6 +333,16 @@ class Backup {
           ..execute('delete from Tag where TagId = ?', [id]);
       }
     }
+    // A box has room for one answer, so one that Ark never took in is never
+    // written over: _prove would refuse the file.
+    for (final r in records.all.where((r) => r.kind == 'answer' && !_apart(records, r))) {
+      final i = r.id.lastIndexOf(' '), box = r.id.substring(i + 1), was = there[r.key]?['text'];
+      if (r.gone) {
+        if (was != null) db.execute('delete from InputField where LocationId = ? and TextTag = ?', [place(r.id.substring(0, i)), box]);
+      } else if (was != r['text']) {
+        db.execute('insert or replace into InputField (LocationId, TextTag, Value) values (?,?,?)', [place(r.id.substring(0, i)), box, r['text']]);
+      }
+    }
     // Bookmarks are the device's own business, except where Luca chose one.
     for (final r in _chosen(records)) {
       final i = r.id.lastIndexOf(' '), slot = int.parse(r.id.substring(i + 1)), was = there[r.key];
@@ -374,7 +391,6 @@ class Backup {
         return Extras(
           playlists: [for (final t in all('Tag', 'where Type = 2 order by Name')) (name: '${t['Name']}', items: [for (final m in maps) if (m['TagId'] == t['TagId'] && items[m['PlaylistItemId']] != null) item(items[m['PlaylistItemId']]!)])],
           favourites: [for (final t in all('Tag', 'where Type = 0')) for (final m in maps) if (m['TagId'] == t['TagId'] && places[m['LocationId']] != null) places[m['LocationId']]!],
-          answers: [for (final f in all('InputField', 'order by LocationId, TextTag')) if (places[f['LocationId']] != null && '${f['Value'] ?? ''}'.trim().isNotEmpty) (at: places[f['LocationId']]!.$1, title: places[f['LocationId']]!.$2, tag: '${f['TextTag']}', text: '${f['Value']}')],
           files: [for (final m in media.values) (name: '${m['OriginalFilename']}', type: '${m['MimeType']}', size: _files['${m['FilePath']}']?.length ?? 0)],
         );
       }).$1;
@@ -392,7 +408,7 @@ class Backup {
     Never doubt(String what) => throw BackupError('The new file isn\'t right ($what), so it was not handed over. Nothing was changed.');
     const checked = {'title', 'text', 'mark', 'place', 'block', 'colour', 'words'};
     for (final r in records.all) {
-      if (r.rule == Rule.primary || !const {'note', 'mark', 'tag', 'tagged'}.contains(r.kind) || _apart(records, r)) continue;
+      if (r.rule == Rule.primary || !const {'note', 'mark', 'tag', 'tagged', 'answer'}.contains(r.kind) || _apart(records, r)) continue;
       final now = holds[r.key];
       if (r.kind == 'tagged') {
         final i = r.id.indexOf('|'), note = records['note/${r.id.substring(0, i)}'], tag = records['tag/${r.id.substring(i + 1)}'];
@@ -411,8 +427,12 @@ class Backup {
     for (final r in _chosen(records)) {
       if (canonical(holds[r.key]) != canonical(_bookmark(r))) doubt('a bookmark');
     }
+    // Every answer the device had is still there, or Ark knows it and can
+    // bring it back.
+    final known = {for (final c in records.since(const {})) if (c.kind == 'answer') '${c.id} ${c.fields['text']}'};
     for (final e in had.entries) {
       final r = records[e.key], now = holds[e.key];
+      if (e.key.startsWith('answer/') && canonical(now) != canonical(e.value) && !known.contains('${e.key.substring(7)} ${e.value['text']}')) doubt('an answer Ark doesn\'t know');
       if (now == null) {
         if (r != null && r.kind == 'bookmark' && r['chosen'] == true) continue; // proven above
         if (r != null && r.gone) continue;
@@ -432,12 +452,11 @@ class Backup {
   }
 }
 
-/// Things only JW Library makes: its playlists, favourites and typed answers.
+/// Things only JW Library makes: its playlists and favourites.
 class Extras {
-  const Extras({this.playlists = const [], this.favourites = const [], this.answers = const [], this.files = const []});
+  const Extras({this.playlists = const [], this.favourites = const [], this.files = const []});
   final List<({String name, List<PlaylistItem> items})> playlists;
   final List<(Place, String)> favourites;
-  final List<({Place at, String title, String tag, String text})> answers;
   final List<({String name, String type, int size})> files;
 }
 

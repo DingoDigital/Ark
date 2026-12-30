@@ -18,10 +18,10 @@ class Run {
   bool get star => link != null && link!.startsWith('footnote');
 }
 
-enum BlockKind { heading, subheading, small, question, text, item, caption, picture }
+enum BlockKind { heading, subheading, small, question, text, item, caption, picture, answer }
 
 class Block {
-  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false});
+  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.box = ''});
   final BlockKind kind;
 
   /// The paragraph's number in JW Library's own count.
@@ -30,6 +30,9 @@ class Block {
   final String? number, picture;
   final String about;
   final bool boxed;
+
+  /// Of an answer: what JW Library calls the box, such as `tt14`.
+  final String box;
 
   /// The number people see: older issues have it as the first of the words.
   int? get printed => int.tryParse(number ?? (runs.isNotEmpty && runs.first.raised ? runs.first.text.trim() : ''));
@@ -112,8 +115,13 @@ class Article {
     look(body);
     void walk(Element e, bool boxed, bool item) {
       final c = e.classes, name = e.localName;
+      // A box to type in. Ticks aren't shown: how JW Library keeps them is
+      // not known, so they only travel along.
+      void boxes(Element e) => e.querySelectorAll('textarea').where((t) => t.id.isNotEmpty).forEach((t) => blocks.add(Block(BlockKind.answer, box: t.id, boxed: boxed)));
+      if (name == 'textarea' && e.id.isNotEmpty) return blocks.add(Block(BlockKind.answer, box: e.id, boxed: boxed));
+      if (c.contains('gen-field')) return boxes(e);
       if (const {'textarea', 'label', 'aside', 'script', 'nav', 'hr'}.contains(name)) return;
-      if (c.any(const {'groupExt', 'groupFootnote', 'gen-field', 'dc-screenReaderText', 'pageNum'}.contains)) return;
+      if (c.any(const {'groupExt', 'groupFootnote', 'dc-screenReaderText', 'pageNum'}.contains)) return;
       if (name == 'img') {
         final src = e.attributes['src'] ?? '';
         final to = from == null ? src : _inside(from, src);
@@ -165,14 +173,15 @@ class Article {
         walk(i, boxed, item);
       }
       final runs = _runs(e);
-      if (runs.isEmpty) return;
+      if (runs.isEmpty) return boxes(e);
       blocks.add(Block(kind ?? (item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed));
+      boxes(e);
     }
 
     walk(body, false, false);
     if (from != null && blocks.every((b) => b.pid == null)) {
       var n = 0;
-      return Article(id, [for (final b in blocks) b.kind == BlockKind.picture ? b : Block(b.kind, pid: ++n, runs: b.runs, number: b.number, boxed: b.boxed)], asides, refs: refs, pages: pages);
+      return Article(id, [for (final b in blocks) b.kind == BlockKind.picture || b.kind == BlockKind.answer ? b : Block(b.kind, pid: ++n, runs: b.runs, number: b.number, boxed: b.boxed)], asides, refs: refs, pages: pages);
     }
     return Article(id, blocks, asides, refs: refs, pages: pages);
   }

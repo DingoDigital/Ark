@@ -7,6 +7,16 @@ How each area works and why. Read the section before changing it.
   settings. `study.dart` is what they show, made afresh from the vault after
   each change. `native.dart` is what's asked of the phone or PC; its Android
   side is `tool/MainActivity.kt`, put in place by `tool/native.mjs`.
+- After a change everything is looked at again, so it must stay cheap: a part
+  that's the same is kept (`_once` in `study.dart`, `_keep` in `passages.dart`).
+  A page listens with `Follow` (`follow.dart`), not `ListenableBuilder`: one in
+  another tab or under another page waits until it's seen. `ark.counting` tries
+  every way of counting on every highlight: only once a tenth of them is new.
+- Android: files are chosen and shared by `MainActivity.kt` itself. The plugin's
+  chooser greys out .jwpub, renames it to .bin and leaves a readable copy behind.
+  `rightName` (`library.dart`) goes by what's in a file when its name doesn't say.
+  A file handed to the share menu lies in Ark's own cache until the next one, or
+  until Ark starts an hour later.
 - `Isolate.run` takes everything its closure can see with it. Call it from a
   small static function, or it fails on the first socket in reach.
 
@@ -16,7 +26,7 @@ How each area works and why. Read the section before changing it.
 - Works in memory (sqlite3's in-memory file system): nothing readable touches
   the disk. The file's WAL header is set aside for the work and put back.
 - A file to restore starts from that device's own last backup and changes
-  only what differs, so playlists, favourites, bookmarks and typed answers
+  only what differs, so playlists, favourites and bookmarks
   come through untouched. `_prove` then reads the new file and refuses it if
   anything is missing or moved.
 - `test/jw/made_up.dart` makes backups with the oddities of real ones.
@@ -133,8 +143,15 @@ How each area works and why. Read the section before changing it.
   (`_rescue`).
 
 ## Browse (`lib/browse.dart`)
-- Reads the last backup of each JW Library: playlists, typed answers, bookmarks,
-  favourites, files. Shown, not changed.
+- Reads the last backup of each JW Library: playlists, bookmarks, favourites,
+  files. Shown, not changed. Typed answers come from the vault, all devices.
+
+## Typed answers (`lib/answer.dart`)
+- A record `answer/<place> <box>`, with `place` and `text`. In an article the box
+  is a block of its own (`BlockKind.answer`), changed in place.
+- Two different ones are a question. If one holds all of the other, the longer
+  stays. "Both" puts them under each other in the one box.
+- `_prove` refuses a file in which an answer Ark never knew would be lost.
 
 ## Settings
 - Thought through five times: by what someone wants to do, not by how it works;

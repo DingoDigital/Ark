@@ -13,13 +13,14 @@ void main() {
     final a = Article.read(101, page);
     expect(a.title, 'A Made-up Article');
     expect(a.blocks.map((b) => (b.kind, b.pid)), [
-      (BlockKind.small, 1), (BlockKind.heading, 2), (BlockKind.question, null), (BlockKind.text, 7), (BlockKind.item, 8), (BlockKind.text, 9), (BlockKind.picture, null), (BlockKind.caption, 10), //
+      (BlockKind.small, 1), (BlockKind.heading, 2), (BlockKind.question, null), (BlockKind.answer, null), (BlockKind.text, 7), (BlockKind.item, 8), (BlockKind.text, 9), (BlockKind.picture, null), (BlockKind.caption, 10), //
     ]);
-    final p = a.blocks[3];
+    expect(a.blocks[3].box, 'tt40');
+    final p = a.blocks[4];
     expect((p.text, p.number), ('SOME words* stand here. (Ps. 1:1) And more.', '1'));
     expect([for (var i = 0; i < p.text.length; i++) if (p.skip(i)) p.text[i]], ['*']);
     expect(a.asides, {'footnote1': 'A footnote.', 'citation1': '(Ps. 1:1) Made-up verse.'});
-    expect(a.blocks[5].boxed, isTrue);
+    expect(a.blocks[6].boxed, isTrue);
   });
 
   group('from afar', () {
@@ -54,7 +55,7 @@ void main() {
       expect(v.place(101).key, 'w|20251200|0|||101||0');
       online = false;
       final again = shelf(), w = await again.open('w|20251200');
-      expect((await again.article(w, 101)).blocks.length, 8);
+      expect((await again.article(w, 101)).blocks.length, 9);
       expect(again.has(w, 101), isTrue);
       expect(again.has(w, 100), isFalse);
       await again.clear();

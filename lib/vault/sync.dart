@@ -117,7 +117,7 @@ class Sync {
         if (body['check'] case final Map<String, Object?> check) {
           round.received += (await _receive(changes, save, () => has)).length;
           changes.clear();
-          if (canonical(check['seen']) == canonical(vault.records.seen) && check['digest'] != vault.records.digest) round.disagree = true;
+          if (canonical(check['seen']) == canonical(vault.records.seen) && check['digest'] != await vault.records.digestBeside()) round.disagree = true;
         }
       }
       round.received += (await _receive(changes, save, () => has)).length;
@@ -153,7 +153,8 @@ class Sync {
     // Once a day, say what we came to, so devices notice if they ever differ.
     final today = now().toUtc().toIso8601String().substring(0, 10);
     if (vault.local('checked') != '$epoch $today' && vault.records.seen.isNotEmpty) {
-      await mailbox.post([await _seal({'check': {'seen': vault.records.seen, 'digest': vault.records.digest}}, key)]);
+      final seen = vault.records.seen, digest = await vault.records.digestBeside();
+      await mailbox.post([await _seal({'check': {'seen': seen, 'digest': digest}}, key)]);
       await vault.receive(const [], local: () => {'checked': '$epoch $today'});
     }
     round.waiting = vault.records.waiting.length;

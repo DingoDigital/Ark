@@ -14,6 +14,7 @@ import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
 import 'desktop.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'library.dart';
 import 'look.dart';
@@ -158,11 +159,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     });
   }
 
-  /// A backup shared to Ark, or opened with it.
+  /// A backup or a publication shared to Ark, or opened with it.
   Future<void> _incoming() async {
     try {
-      final bytes = await ark.native.incoming();
-      if (bytes != null && mounted) await takeBackup(context, ark, bytes);
+      // Several can be shared at once.
+      for (var f = await ark.native.incoming(); f != null; f = await ark.native.incoming()) {
+        if (mounted) await takeFile(_body.currentContext!, ark, f.$1, f.$2);
+      }
+    } on PlatformException catch (e) {
+      if (mounted) say(context, e.message ?? 'The shared file couldn\'t be read. Try sharing it again.');
     } catch (_) {
       if (mounted) say(context, 'The shared file couldn\'t be read. Try sharing it again.');
     }
@@ -289,7 +294,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             for (final t in Tab.values)
               !_seen.contains(t)
                   ? const SizedBox.shrink()
-                  : NotificationListener<NavigationNotification>(
+                  : TickerMode(enabled: _tab == t, child: NotificationListener<NavigationNotification>(
                       onNotification: (n) {
                         if (_deep[t] != n.canHandlePop) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _deep[t] = n.canHandlePop) : null);
                         return true;
@@ -309,7 +314,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                           }),
                         ),
                       ),
-                    ),
+                    )),
           ])),
         );
         final typing = MediaQuery.viewInsetsOf(context).bottom > 0, one = MediaQuery.textScalerOf(context).scale(10) > 15;
@@ -431,8 +436,8 @@ class BibleTabState extends State<BibleTab> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         _wide = box.maxWidth >= 800;
-        return ListenableBuilder(
-          listenable: widget.ark,
+        return Follow(
+          to: widget.ark,
           builder: (context, _) {
             final ark = widget.ark, study = ark.study, at = _wide ? _at ??= _first() : _at;
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
@@ -463,8 +468,8 @@ class Dashboard extends StatelessWidget {
   final Ark ark;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           final look = Look.of(context), go = Go.of(context), study = ark.study, hour = DateTime.now().hour;
           final hello = hour < 5 || hour >= 18 ? 'Good evening' : hour < 12 ? 'Good morning' : 'Good afternoon';

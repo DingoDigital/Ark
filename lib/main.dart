@@ -9,6 +9,7 @@ import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations
 import 'package:path_provider/path_provider.dart';
 
 import 'ark.dart';
+import 'follow.dart';
 import 'home.dart';
 import 'look.dart';
 import 'window.dart';
@@ -73,8 +74,9 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.ark,
+  Widget build(BuildContext context) => Follow(
+        to: widget.ark,
+        of: () => (widget.ark.palette, widget.ark.tint, widget.ark.theme, widget.ark.moves, widget.ark.appSize, widget.ark.locked, widget.ark.stage),
         builder: (context, _) {
           final ark = widget.ark;
           return MaterialApp(

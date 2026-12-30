@@ -20,13 +20,18 @@ if (what === 'android') {
   const splash = ['drawable', 'drawable-v21'].map(d => path.join(res, d)).filter(d => fs.existsSync(d));
   for (const d of splash) { for (const f of ['splash.png', 'launch_background.xml']) fs.rmSync(path.join(d, f), {force: true}); fs.writeFileSync(path.join(d, flutter ? 'launch_background.xml' : 'splash.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:drawable="@color/ground"/></layer-list>\n'); }
   change(at('android/app/src/main/AndroidManifest.xml'), /android:label="[^"]*"/, `android:label="${project.name.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"`);
-  // Ark: its own activity, backups shared or opened with it, the internet for sync, and no copy in Google's backup.
+  // Ark: its own activity, backups and publications shared or opened with it, the internet for sync, and no copy in Google's backup.
   if (flutter) {
     const m = at('android/app/src/main/AndroidManifest.xml');
     fs.copyFileSync(at('tool/MainActivity.kt'), at('android/app/src/main/kotlin/com/dingo/ark/MainActivity.kt'));
     const takes = (action, extra, types) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/>${extra}${types.map(t => `<data android:mimeType="${t}"/>`).join('')}</intent-filter>`;
-    change(m, '</activity>', takes('SEND', '', ['application/*']) + takes('VIEW', '<data android:scheme="content"/>', ['application/octet-stream', 'application/zip']) + '\n        </activity>');
+    change(m, '</activity>', takes('SEND', '', ['application/*', 'text/html']) + takes('SEND_MULTIPLE', '', ['application/*', 'text/html']) + takes('VIEW', '<data android:scheme="content"/>', ['application/octet-stream', 'application/zip', 'application/pdf', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']) + '\n        </activity>');
     change(m, '<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application android:allowBackup="false" android:fullBackupContent="false"');
+  }
+  // Ark: lets the app chosen in the share menu read the one file that's handed to it.
+  if (flutter) {
+    fs.mkdirSync(path.join(res, 'xml'), {recursive: true}); fs.writeFileSync(path.join(res, 'xml/shared.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="shared" path="shared/"/></paths>\n');
+    change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.shared" android:exported="false" android:grantUriPermissions="true"><meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/shared"/></provider>\n    </application>');
   }
   // Ark: what keeps the microphone on while a recording is made.
   if (flutter) change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone"/>\n    </application>');

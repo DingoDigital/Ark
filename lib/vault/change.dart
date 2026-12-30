@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:cryptography/dart.dart';
 
@@ -62,7 +63,7 @@ enum Rule {
 
 const _rules = {
   'setting': Rule.latest, 'tagged': Rule.latest, 'place': Rule.latest, 'folder': Rule.latest, 'audio': Rule.latest, 'picture': Rule.latest, //
-  'bookmark': Rule.primary, 'favourite': Rule.primary, 'tagOrder': Rule.primary, 'playlist': Rule.primary, 'field': Rule.primary,
+  'bookmark': Rule.primary, 'favourite': Rule.primary, 'tagOrder': Rule.primary, 'playlist': Rule.primary,
 };
 
 /// Details nobody should be asked about: the later one is simply taken.
@@ -70,7 +71,7 @@ const _rules = {
 const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized', 'section', 'sticky', 'under'};
 
 /// Where a note belongs isn't argued about either; its highlight stays put.
-bool _calm(String kind, String field) => _quiet.contains(field) || kind == 'note' && const {'mark', 'place', 'block'}.contains(field);
+bool _calm(String kind, String field) => _quiet.contains(field) || kind == 'note' && const {'mark', 'place', 'block'}.contains(field) || kind == 'answer' && field == 'place';
 
 Rule ruleFor(String kind) => _rules[kind] ?? Rule.ask;
 
@@ -108,7 +109,17 @@ class Record {
   Rule get rule => ruleFor(kind);
   Iterable<String> get names => _fields.keys.where((f) => f != 'gone');
 
+  // Worked out once, until something changes: there are thousands of these,
+  // and every tap asks.
+  List<Conflict>? _conflicts;
+  bool? _gone;
+
+  /// Goes up with every change to this.
+  int turn = 0;
+
   void take(Change c) {
+    _conflicts = _gone = null;
+    turn++;
     writers.putIfAbsent(c.device, () => c.at);
     if (rule == Rule.primary) {
       if (!c.primary) return suggestions.add(c);
@@ -142,7 +153,7 @@ class Record {
       : all.reduce((a, b) => (a.from.at, a.from.device).compareTo((b.from.at, b.from.device)) >= 0 ? a : b);
 
   /// Deleted, and nobody disagrees. Something still in question stays in sight.
-  bool get gone => this['gone'] == true && (rule != Rule.ask || _overDeletion.isEmpty);
+  bool get gone => _gone ??= this['gone'] == true && (rule != Rule.ask || _overDeletion.isEmpty);
 
   /// When it was deleted.
   int? get goneAt => _latest(_fields['gone'])?.from.at;
@@ -163,7 +174,8 @@ class Record {
     ];
   }
 
-  List<Conflict> get conflicts {
+  List<Conflict> get conflicts => _conflicts ??= _apart();
+  List<Conflict> _apart() {
     if (rule != Rule.ask) return const [];
     final edits = _overDeletion;
     if (edits.isNotEmpty) return [Conflict(this, 'gone', [_fields['gone']!.firstWhere((h) => h.value == true), ...edits])];
@@ -275,8 +287,20 @@ class Records {
   }
 
   /// The same on two devices that hold the same.
-  String get digest {
-    final text = (_records.values.map((r) => r._state).toList()..sort()).join('\n');
+  String get digest => _digest([for (final r in _records.values) r._state]);
+
+  /// The same, of how things stand right now, but worked out beside the
+  /// screen: it goes over everything there is.
+  Future<String> digestBeside() {
+    final all = [for (final r in _records.values) r._state];
+    return _beside(all);
+  }
+
+  // On its own, so nothing else goes along.
+  static Future<String> _beside(List<String> all) => Isolate.run(() => _digest(all));
+
+  static String _digest(List<String> all) {
+    final text = (all..sort()).join('\n');
     return base64Url.encode(const DartSha256().hashSync(utf8.encode(text)).bytes);
   }
 }

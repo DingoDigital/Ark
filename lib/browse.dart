@@ -3,6 +3,7 @@ import 'package:flutter/material.dart' hide Tab;
 import 'ark.dart';
 import 'audio.dart' show clock, megabytes;
 import 'bookmarks.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'jw/backup.dart';
 import 'jw/place.dart';
@@ -11,7 +12,7 @@ import 'parts.dart';
 import 'study.dart';
 
 /// Everything Ark holds, counted, and what no other screen shows: playlists,
-/// favourites, typed answers and every bookmark.
+/// favourites, every typed answer and every bookmark.
 class BrowsePage extends StatefulWidget {
   const BrowsePage({super.key, required this.ark});
   final Ark ark;
@@ -37,12 +38,12 @@ class _BrowsePageState extends State<BrowsePage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           _load();
           final look = Look.of(context), study = ark.study, sources = ark.sources, more = _more;
-          final counts = {_Part.playlists: more?.playlists.length ?? 0, _Part.answers: more?.answers.length ?? 0, _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.files: more?.files.length ?? 0};
+          final counts = {_Part.playlists: more?.playlists.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.files: more?.files.length ?? 0};
           return Scaffold(
             appBar: AppBar(title: const Text('Browse')),
             body: Narrow(width: 860, children: [
@@ -54,7 +55,7 @@ class _BrowsePageState extends State<BrowsePage> {
                     Pill(counts[p]! > 0 ? '$name ${counts[p]}' : name, icon: icon, on: _part == p, onTap: () => setState(() => _part = p)),
                 ]),
               ),
-              if (sources.length > 1 && _part != _Part.bookmarks && _part != _Part.highlights)
+              if (sources.length > 1 && !_own)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
                   child: Segments<String>(all: [for (final s in sources) (s.id, s.name, null)], chosen: _from ?? sources.first.id, onPick: (id) => setState(() => _from = id)),
@@ -82,7 +83,7 @@ class _BrowsePageState extends State<BrowsePage> {
       (study.tags.length, 'tag', 'tags', () => Go.of(context).tags()),
       (study.bookmarks.length, 'bookmark', 'bookmarks', () => part(_Part.bookmarks)),
       (more?.playlists.length ?? 0, 'playlist', 'playlists', () => part(_Part.playlists)),
-      (more?.answers.length ?? 0, 'typed answer', 'typed answers', () => part(_Part.answers)),
+      (_answers(study), 'typed answer', 'typed answers', () => part(_Part.answers)),
       (ark.clips.length, 'recording', 'recordings', () => tab(Tab.audio)),
       (books, 'Bible book used', 'Bible books used', () => tab(Tab.bible)),
       (study.publications.length, 'publication used', 'publications used', () => tab(Tab.library)),
@@ -128,13 +129,17 @@ class _BrowsePageState extends State<BrowsePage> {
     );
   }
 
+  /// What Ark takes in itself, whatever device it's from.
+  bool get _own => const {_Part.answers, _Part.bookmarks, _Part.highlights}.contains(_part);
+  static int _answers(Study study) => study.answers.values.fold(0, (n, all) => n + all.length);
+
   /// Each highlight once, however many verses it runs over: place and colour.
   List<(String, int, Place)> _marks(Study study) => [for (final r in ark.records.of('mark')) if (r['place'] case final String k) (r.id, r['colour'] as int? ?? 0, Place.parse(k))];
 
   List<Widget> _shown(BuildContext context, Look look, Study study, Extras? more, bool none) {
     Widget quiet(String t) => Padding(padding: const EdgeInsets.fromLTRB(30, 20, 30, 20), child: Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)));
     Widget panel(List<Widget> all) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: all)));
-    final own = _part == _Part.bookmarks || _part == _Part.highlights;
+    final own = _own;
     if (!own && none) return [quiet('This comes from JW Library\'s own backup. Bring one in on this device, in Settings, JW Library.')];
     if (!own && _wrong != null) return [quiet(_wrong!)];
     if (!own && more == null) return [quiet('Opening…')];
@@ -155,19 +160,15 @@ class _BrowsePageState extends State<BrowsePage> {
             ]),
         ];
       case _Part.answers:
-        if (more!.answers.isEmpty) return [quiet('Nothing typed into publications here.')];
-        final by = <String, List<({Place at, String title, String tag, String text})>>{};
-        for (final a in more.answers) {
-          (by[a.at.key] ??= []).add(a);
-        }
+        if (study.answers.isEmpty) return [quiet('Nothing typed into publications yet.')];
         return [
-          for (final all in by.values)
+          for (final all in study.answers.values)
             panel([
               Line(
-                title: all.first.title.isNotEmpty ? all.first.title : study.titles[all.first.at.key] ?? publicationName(all.first.at.publication),
+                title: study.titles[all.first.at.key] ?? publicationName(all.first.at.publication),
                 under: publicationName(all.first.at.publication),
-                end: all.first.at.document == null ? null : Icon(Icons.chevron_right_rounded, color: look.quiet),
-                onTap: all.first.at.document == null ? null : () => Go.of(context).document(all.first.at.publication, all.first.at.document!),
+                end: Icon(Icons.chevron_right_rounded, color: look.quiet),
+                onTap: () => Go.of(context).document(all.first.at.publication, all.first.at.document!),
               ),
               for (final a in all)
                 Padding(

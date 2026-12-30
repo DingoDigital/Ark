@@ -18,12 +18,18 @@ class Native {
   /// must be let first.
   Future<String?> install(String path) => _line.invokeMethod<String>('install', path);
 
-  /// The shared file, once.
-  Future<Uint8List?> incoming() async => Platform.isAndroid ? _line.invokeMethod<Uint8List>('take') : null;
+  /// The next file that was shared, with its name; each comes once.
+  Future<(String, Uint8List)?> incoming() async => Platform.isAndroid ? _named(await _line.invokeMapMethod<String, Object?>('take')) : null;
+
+  /// Android's own list of files, with every file in it: it doesn't know kinds
+  /// like .jwlibrary and .jwpub, so asked for those it greys them out, and the
+  /// usual way of choosing one gives it another ending and leaves a copy behind.
+  Future<(String, Uint8List)?> _choose() async => _named(await _line.invokeMapMethod<String, Object?>('pick'));
+  static (String, Uint8List)? _named(Map<String, Object?>? f) => f == null ? null : (f['name']! as String, f['bytes']! as Uint8List);
 
   Future<Uint8List?> pick() async {
-    // Android doesn't know the .jwlibrary kind, so every file is shown there.
-    final f = await openFile(acceptedTypeGroups: [if (!Platform.isAndroid) const XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary'])]);
+    if (Platform.isAndroid) return (await _choose())?.$2;
+    final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary'])]);
     return f?.readAsBytes();
   }
 
@@ -52,6 +58,7 @@ class Native {
 
   /// A file to read, and its name.
   Future<(String, Uint8List)?> pickBook() async {
+    if (Platform.isAndroid) return _choose();
     final f = await openFile(acceptedTypeGroups: const [
       XTypeGroup(label: 'Publications', extensions: ['epub', 'docx', 'txt', 'html', 'htm', 'pdf', 'jwpub'], mimeTypes: ['application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'text/html', 'application/pdf', 'application/octet-stream']),
     ]);
@@ -71,6 +78,12 @@ class Native {
     await File(to.path).writeAsBytes(bytes, flush: true);
     return true;
   }
+
+  /// Whether a file can go straight to another app.
+  bool get shares => Platform.isAndroid;
+
+  /// Android's share menu with this file. True once an app was chosen.
+  Future<bool> share(String name, Uint8List bytes) async => await _line.invokeMethod<bool>('share', {'name': name, 'bytes': bytes}) ?? false;
 
   /// The screen's fastest rate, or 60 a second to spare the battery.
   Future<void> fast(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('fast', on) : null;

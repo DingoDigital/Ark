@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'ark.dart';
+import 'follow.dart';
 import 'look.dart';
 import 'parts.dart';
 
@@ -49,8 +50,8 @@ class _TagsPageState extends State<TagsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           final look = Look.of(context), use = ark.tagUse, q = _words.text.trim().toLowerCase();
           final all = use.keys.where((t) => t.toLowerCase().contains(q)).toList()

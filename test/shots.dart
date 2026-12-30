@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
+import 'package:ark/answer.dart';
 import 'package:ark/ark.dart';
 import 'package:ark/chapter.dart' show BibleButton;
 import 'package:ark/library.dart' show ArticlePage;
@@ -150,6 +151,31 @@ void main() {
         await tab('A Made-up Article');
         await settle(t, until: () => find.byType(MarkedText).evaluate().isNotEmpty);
         await shot(t, '$name-07-article');
+      });
+      await part('answers', () async {
+        const at = Place(symbol: 'w', issue: 20261200, language: 0, document: 101);
+        await t.runAsync(() async {
+          await ark.saveAnswer(at, 'tt40', 'A made-up answer, typed in Ark or in JW Library.', title: 'A Made-up Article');
+        });
+        void open() => t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => ArticlePage(ark: ark, publication: 'w|20261200', document: 101)));
+        open();
+        await settle(t, until: () => find.byType(AnswerBox).evaluate().isNotEmpty);
+        await t.ensureVisible(find.byType(AnswerBox).first);
+        await settle(t);
+        await shot(t, '$name-50-answer');
+        await t.runAsync(() => ark.vault.write([(kind: 'answer', id: '${at.key} tt40', fields: {'text': 'Something else, typed on another device.'})], by: 'other', knowing: const {}));
+        await t.runAsync(() => ark.saveNote('again', title: 'Made up', text: ''));
+        await settle(t);
+        await shot(t, '$name-51-answer-apart');
+        await t.tap(find.textContaining('Tap to choose').hitTestable());
+        await shot(t, '$name-52-answer-choose');
+        await back();
+        await back();
+        await settle(t);
+        await go('Home');
+        await tab('2 questions for you');
+        await shot(t, '$name-53-answer-questions');
+        await back();
       });
       await part('pdf', () async {
         final f = Platform.environment['PDF'], key = (await t.runAsync(() => ark.addOwn('A Made-up Booklet.pdf', f == null ? pubs.pdf() : File(f).readAsBytesSync())))!;

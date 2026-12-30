@@ -263,6 +263,19 @@ class _PassagesState extends State<Passages> {
     return s == null ? '' : b!.text.substring(s.$1, s.$2);
   }
 
+  /// What was drawn and hasn't changed is used again, so that a tap only costs
+  /// what it changes, however long the page is.
+  final _drawn = <Object, (List<Object?>, Widget)>{};
+  Widget _keep(Object what, List<Object?> from, Widget Function() make) {
+    if (_drawn[what] case (final was, final it) when listEquals(was, from)) return it;
+    final it = make();
+    _drawn[what] = (from, it);
+    return it;
+  }
+
+  /// [p] as it is now: what's drawn may be from before a change.
+  Passage _now(int i, Passage p) => i < widget.all.length && widget.all[i].id == p.id ? widget.all[i] : p;
+
   double? _topOf(GlobalKey? k) => switch (k?.currentContext?.findRenderObject()) { final RenderBox b when b.attached => b.localToGlobal(Offset.zero).dy, _ => null };
   bool get _above => !widget.ark.toolsBelow;
 
@@ -450,16 +463,17 @@ class _PassagesState extends State<Passages> {
         if (form != null) written.add(form);
         shown = true;
       } else {
-        written.add(slot(
+        final quote = _quote(p, n.mark);
+        written.add(_keep(n.id, [n, look, ark.letters, ark.face, ark.bible, widget.preview, ark.bubbles, quote, p.id], () => slot(
           n.id,
           Panel(
             colour: look.paper(n.colour),
             padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
             onTapAt: (at) => _tap = at,
-            onTap: widget.preview ? null : () => _write(p, n),
-            child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false, quote: _quote(p, n.mark)),
+            onTap: widget.preview ? null : () => _write(widget.all.where((x) => x.id == p.id).firstOrNull ?? p, n),
+            child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false, quote: quote),
           ),
-        ));
+        )));
       }
     }
     if (form != null && !shown) written.insert(0, form);
@@ -518,9 +532,16 @@ class _PassagesState extends State<Passages> {
       }();
 
   Widget _words(Passage p, Block plain, Look look, SelectionRegistrar? here) {
+    if (p.picture != null) return _wordsNow(p, plain, look, here);
+    final ark = widget.ark;
+    return _keep(widget.all.indexOf(p), [plain, look, here, ark.letters, ark.face, ark.spacing, ark.bible, ark.counting.count, widget.way, widget.refs, widget.asides, p.id, p.put?.place?.key, ...p.marks], () => _wordsNow(p, plain, look, here));
+  }
+
+  Widget _wordsNow(Passage p, Block plain, Look look, SelectionRegistrar? here) {
+    final i = widget.all.indexOf(p);
     final (b, to) = _linked(p, plain);
     final ark = widget.ark, size = ark.letters, usual = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    if (b.kind == BlockKind.picture) return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: p.picture);
+    if (b.kind == BlockKind.picture || b.kind == BlockKind.answer) return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: p.picture);
     final (style, room) = switch (b.kind) {
       BlockKind.heading => (usual.copyWith(fontSize: size * 1.55, height: 1.25, fontWeight: FontWeight.w700), const EdgeInsets.only(top: 14, bottom: 10)),
       BlockKind.subheading => (usual.copyWith(fontSize: size * 1.12, height: 1.3, fontWeight: FontWeight.w700, color: look.accent), const EdgeInsets.only(top: 18, bottom: 6)),
@@ -533,8 +554,8 @@ class _PassagesState extends State<Passages> {
     final text = MarkedText(
         key: _text(p),
         registrar: p.put?.block == null ? null : here,
-        onMark: (m) => _tapped(p, m),
-        onLine: (at) => _line(p, at),
+        onMark: (m) => _tapped(_now(i, p), m),
+        onLine: (at) => _line(_now(i, p), at),
         block: b,
         style: style,
         marks: p.marks,

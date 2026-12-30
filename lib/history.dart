@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import 'ark.dart';
 import 'copies.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -19,8 +20,8 @@ String _name(Record? r) {
   return r == null ? 'Something' : of(r['title']).isNotEmpty ? of(r['title']) : of(r['text']).isNotEmpty ? of(r['text']) : 'No title';
 }
 
-String _kind(Record r) => switch (r.kind) { 'page' => r['sticky'] == true ? 'Sticky note' : 'Study', 'audio' => 'Recording', 'mark' => 'Highlight', _ => 'Note' };
-IconData _icon(Record r) => switch (r.kind) { 'page' => Icons.history_edu_rounded, 'audio' => Icons.graphic_eq_rounded, 'mark' => Icons.border_color_rounded, _ => Icons.sticky_note_2_outlined };
+String _kind(Record r) => switch (r.kind) { 'page' => r['sticky'] == true ? 'Sticky note' : 'Study', 'audio' => 'Recording', 'mark' => 'Highlight', 'answer' => 'Answer', _ => 'Note' };
+IconData _icon(Record r) => switch (r.kind) { 'page' => Icons.history_edu_rounded, 'audio' => Icons.graphic_eq_rounded, 'mark' => Icons.border_color_rounded, 'answer' => Icons.edit_outlined, _ => Icons.sticky_note_2_outlined };
 
 /// Settings, Backups and history.
 class Safekeeping extends StatelessWidget {
@@ -28,8 +29,8 @@ class Safekeeping extends StatelessWidget {
   final Ark ark;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([ark, ark.copies]),
+  Widget build(BuildContext context) => Follow(
+        to: Listenable.merge([ark, ark.copies]),
         builder: (context, _) {
           final look = Look.of(context), c = ark.copies, now = DateTime.now(), arrow = Icon(Icons.chevron_right_rounded, color: look.quiet);
           void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
@@ -104,8 +105,8 @@ class Lately extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('What was done lately')),
-        body: ListenableBuilder(
-          listenable: ark,
+        body: Follow(
+          to: ark,
           builder: (context, _) {
             final all = lately(ark.records), now = DateTime.now();
             if (all.isEmpty) return Empty('Nothing in the last 30 days.', icon: Icons.history_rounded);
@@ -117,7 +118,7 @@ class Lately extends StatelessWidget {
                   icon: _icon(d.record),
                   title: d.record.kind == 'mark' ? _where(d.record) : _name(d.record),
                   under: '${_kind(d.record)} ${d.what}, ${_time(d.when)}, ${ark.nameOf(d.device)}',
-                  onTap: const {'note', 'page'}.contains(d.record.kind) ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: d.record))) : null,
+                  onTap: const {'note', 'page', 'answer'}.contains(d.record.kind) ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: d.record))) : null,
                   end: d.undo == null ? null : TextButton(onPressed: () => _doIt(context, ark, [d.undo!], 'Undone.'), child: const Text('Undo')),
                 ),
               ],
@@ -140,8 +141,8 @@ class Versions extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: const Text('Earlier versions')),
-        body: ListenableBuilder(
-          listenable: ark,
+        body: Follow(
+          to: ark,
           builder: (context, _) {
             final all = versions(ark.records, of.key), now = DateTime.now();
             if (all.isEmpty) return Empty('Nothing was written yet.', icon: Icons.history_rounded);
@@ -196,7 +197,7 @@ class _One extends StatelessWidget {
               onPressed: () async {
                 await saveAll();
                 if (!context.mounted) return;
-                await _doIt(context, ark, [(kind: of.kind, id: of.id, fields: {'title': v.values['title'] ?? '', 'text': v.values['text'] ?? '', 'rich': v.values['rich'], if (ark.records[of.key]?.gone ?? false) 'gone': false})], 'It\'s back. How it was until now is kept too.');
+                await _doIt(context, ark, [(kind: of.kind, id: of.id, fields: {if (of.kind != 'answer') ...{'title': v.values['title'] ?? '', 'rich': v.values['rich']}, 'text': v.values['text'] ?? '', if (ark.records[of.key]?.gone ?? false) 'gone': false})], 'It\'s back. How it was until now is kept too.');
                 if (context.mounted) Navigator.of(context).pop();
               },
             ),
@@ -223,7 +224,7 @@ class _GoBackState extends State<GoBack> {
   static const _others = {'mark': 'highlights', 'tag': 'tags', 'tagged': 'tags on things', 'bookmark': 'bookmarks', 'folder': 'folders', 'audio': 'recordings'};
 
   /// The line it's ticked on: its own, or that of its kind.
-  String _id(Edit e) => const {'note', 'page'}.contains(e.kind) ? '${e.kind}/${e.id}' : e.fields['gone'] == true ? '${e.kind} since' : e.kind;
+  String _id(Edit e) => const {'note', 'page', 'answer'}.contains(e.kind) ? '${e.kind}/${e.id}' : e.fields['gone'] == true ? '${e.kind} since' : e.kind;
 
   void _pick(DateTime d) => setState(() {
         _day = d;
@@ -238,7 +239,7 @@ class _GoBackState extends State<GoBack> {
   Widget build(BuildContext context) {
     final look = Look.of(context), now = DateTime.now(), first = ark.records.since(const {}).fold<int>(now.millisecondsSinceEpoch, (a, c) => c.at < a ? c.at : a), from = DateTime.fromMillisecondsSinceEpoch(first);
     DateTime ago(int days) => DateTime(now.year, now.month, now.day - days);
-    final own = [for (final e in _all) if (const {'note', 'page'}.contains(e.kind)) e], chosen = [for (final e in _all) if (!_off.contains(_id(e))) e];
+    final own = [for (final e in _all) if (const {'note', 'page', 'answer'}.contains(e.kind)) e], chosen = [for (final e in _all) if (!_off.contains(_id(e))) e];
     String what(Edit e) => e.fields['gone'] == true ? 'Made since. Tick it to delete it' : e.fields['gone'] == false ? 'Deleted since: it comes back' : 'Had other words or another place';
     Widget tick(String id, String title, String under) => CheckboxListTile(
           controlAffinity: ListTileControlAffinity.leading,

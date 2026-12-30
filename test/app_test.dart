@@ -1,8 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ark/answer.dart';
 import 'package:ark/ark.dart';
+import 'package:ark/follow.dart';
+import 'package:ark/library.dart' show rightName;
 import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/joining.dart';
@@ -10,6 +14,7 @@ import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
 import 'package:ark/player.dart';
 import 'package:ark/parts.dart';
+import 'package:ark/questions.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/settings.dart' show appVersion;
@@ -22,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'jw/folder_test.dart' show does;
 import 'jw/made_up.dart';
 import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
@@ -313,7 +319,7 @@ void main() {
   });
 
   testWidgets('a backup is shared to Ark, and a file to restore is made from it', (t) async {
-    final native = TestNative()..shared = madeUp(made: DateTime.now());
+    final native = TestNative()..inbox.add(('Made up.jwlibrary', madeUp(made: DateTime.now())));
     final ark = await open(t, phone, samples: false, native: native);
     await settle(t, until: () => find.text('Whose backup is this?').evaluate().isNotEmpty);
     await t.tap(find.textContaining('This P'));
@@ -334,6 +340,34 @@ void main() {
     final out = (await t.runAsync(() => Ark.look(native.saved!)))!;
     expect(out.holding.values.where((v) => v['title'] == 'From Ark'), hasLength(1));
     expect(out.holding.keys.where((k) => k.startsWith('note/')), hasLength(5));
+
+    // On a phone it can go straight to JW Library; going back changes nothing.
+    await t.tap(find.text('Got it'));
+    await settle(t);
+    native
+      ..phone = true
+      ..picksApp = false;
+    Future<void> again() async {
+      await press(t, find.text('Make a file to restore'));
+      await t.tap(find.text('Nothing new since'));
+      for (var i = 0; i < 100 && find.text('The file is ready').evaluate().isEmpty; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await t.pump(const Duration(milliseconds: 50));
+      }
+      await t.pump(const Duration(milliseconds: 400)); // a bar goes on meanwhile
+      await t.tap(find.text('Share'));
+      await settle(t);
+    }
+
+    await again();
+    expect(native.sent, isNull);
+    expect(find.text('Nothing new since'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    native.picksApp = true;
+    await again();
+    await settle(t, until: () => find.text('Checked and shared').evaluate().isNotEmpty);
+    expect((await t.runAsync(() => Ark.look(native.sent!)))!.holding.keys.where((k) => k.startsWith('note/')), hasLength(5));
   });
 
   testWidgets('a highlight in two colours is judged on the page itself', (t) async {
@@ -473,6 +507,92 @@ void main() {
     await press(t, find.text('A made-up item'));
     await press(t, find.textContaining('Typed answers'));
     expect(find.text('A typed answer'), findsOneWidget);
+  });
+
+  testWidgets('a typed answer stands in its box in the article, and can be changed there', (t) async {
+    final ark = await open(t, phone, samples: false);
+    const at = Place(symbol: 'w', issue: 20261200, language: 0, document: 101);
+    await does(t, () => ark.saveAnswer(at, 'tt40', 'Made-up answer', title: 'A Made-up Article'));
+    await to(t, 'Library');
+    await press(t, find.text('Watchtower').hitTestable().first);
+    await t.enterText(find.byType(TextField).hitTestable(), '2026');
+    await settle(t);
+    await press(t, find.text('December 2026').hitTestable().first);
+    await settle(t, until: () => find.text('A Made-up Article').evaluate().isNotEmpty);
+    await press(t, find.text('A Made-up Article').hitTestable().last);
+    await settle(t, until: () => find.byType(AnswerBox).evaluate().isNotEmpty);
+    expect(find.text('Made-up answer'), findsOneWidget);
+    await t.enterText(find.byType(AnswerBox), 'Changed here');
+    await t.pump(const Duration(seconds: 2));
+    await settle(t, until: () => ark.study.answers[101]!.single.text == 'Changed here');
+    // Another device had something else: it's chosen, not written over.
+    await does(t, () => ark.vault.write([(kind: 'answer', id: '${at.key} tt40', fields: {'text': 'From elsewhere'})], by: 'other', knowing: const {}));
+    FocusManager.instance.primaryFocus?.unfocus();
+    await does(t, () => ark.saveNote('new', title: 'So Ark looks again'));
+    await settle(t);
+    await press(t, find.byType(AnswerBox));
+    expect(find.text('Both'), findsOneWidget);
+    await press(t, find.text('Both'));
+    await press(t, find.text('Keep both'));
+    await settle(t, until: () => ark.questions.isEmpty);
+    expect(ark.study.answers[101]!.single.text, 'Changed here\nFrom elsewhere');
+    await t.enterText(find.byType(AnswerBox), '');
+    await t.pump(const Duration(seconds: 2));
+    await settle(t, until: () => ark.study.answers.isEmpty);
+  });
+
+  testWidgets('answers that differ are settled for a whole article at once', (t) async {
+    final ark = await open(t, phone, samples: false);
+    const at = Place(symbol: 'w', issue: 20261200, language: 0, document: 101);
+    await does(t, () async {
+      for (final (by, word) in [('a', 'one'), ('b', 'two')]) {
+        await ark.vault.write([for (var i = 1; i < 4; i++) (kind: 'answer', id: '${at.key} tt$i', fields: {'place': at.key, 'text': 'Answer $i, $word'})], by: by, knowing: const {});
+      }
+      await ark.vault.write([(kind: 'setting', id: 'from:${ark.vault.device}.a', fields: {'name': 'Tablet'})]);
+    });
+    await does(t, () => ark.saveNote('new', title: 'So Ark looks again'));
+    expect(ark.questions.length, 3);
+    unawaited(Navigator.of(t.element(find.byType(Scaffold).first)).push(MaterialPageRoute<void>(builder: (_) => Questions(ark: ark))));
+    await settle(t);
+    await press(t, find.text('Use all from Tablet'));
+    await settle(t, until: () => ark.questions.isEmpty);
+    expect([for (final a in ark.study.answers[101]!) a.text], ['Answer 1, one', 'Answer 2, one', 'Answer 3, one']);
+  });
+
+  testWidgets('publications shared to Ark go to the library, whatever the phone calls them', (t) async {
+    final book = (await t.runAsync(pubs.jwpub))!;
+    expect(rightName('w_E_209901.bin', book), 'w_E_209901.jwpub');
+    expect(rightName('File', pubs.epub(padding: 10)), 'File.epub');
+    expect(rightName('a.b.zip', pubs.pdf()), 'a.b.pdf');
+    expect(rightName('Backup.zip', madeUp(made: DateTime.now())), 'Backup.jwlibrary');
+    final native = TestNative();
+    final ark = await open(t, phone, samples: false, native: native);
+    native.inbox.addAll([('First.txt', Uint8List.fromList(utf8.encode('Made-up words'))), ('Second.html', Uint8List.fromList(utf8.encode('<p>More made-up words</p>')))]);
+    native.ready!();
+    await settle(t, until: () => ark.own.length == 2);
+    expect(ark.own.map((o) => o.name), unorderedEquals(['First', 'Second']));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a page that isn\'t seen isn\'t drawn again until it is', (t) async {
+    final news = ValueNotifier(0), seen = ValueNotifier(true);
+    var drawn = 0;
+    await t.pumpWidget(ValueListenableBuilder(
+      valueListenable: seen,
+      child: Follow(to: news, builder: (_, _) => Text('${news.value} ${drawn++}', textDirection: TextDirection.ltr)),
+      builder: (_, on, child) => TickerMode(enabled: on, child: child!),
+    ));
+    seen.value = false;
+    await t.pump();
+    final before = drawn;
+    news.value = 1;
+    await t.pump();
+    news.value = 2;
+    await t.pump();
+    expect(drawn, before);
+    seen.value = true;
+    await t.pump();
+    expect(find.textContaining('2 '), findsOneWidget);
   });
 
   testWidgets('a file of one\'s own is read and marked like any other, and never leaves the device', (t) async {

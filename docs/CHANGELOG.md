@@ -107,3 +107,12 @@
    own smaller link.
 27. [x] 2026-12-30. The planner is the new version: Send wakes the Ark session, new
    tabs, Ark's look. Its data is untouched.
+28. [~] 2026-12-30. What's typed in a publication's boxes goes to every device and
+   shows in Ark, to change there. Two different answers are a question: this one,
+   that one or both in the box; one button takes a device's for a whole article.
+29. [~] 2026-12-30. The stutter after a tap or a deleted note: hidden pages wait
+   until they're seen, and only what changed is worked out again.
+30. [~] 2026-12-30. A .jwpub couldn't be added on the phone: Android gave it another
+   ending. Now it can, and Ark is in the share menu for publications.
+31. [~] 2026-12-30. A file to restore can go straight to the share menu, to JW
+   Library, or be saved.

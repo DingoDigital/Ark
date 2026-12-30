@@ -55,6 +55,9 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   final missing = [for (final k in before.keys) if (!holding.containsKey(k) && !k.startsWith('place/')) k];
   if (!sure && missing.length >= 10 && missing.length * 5 > before.length) return Intake(IntakeResult.askFirst, missing: missing);
 
+  // Before Ark took in answers, its memory of a device had none: then "it
+  // wasn't there" says nothing. After that it means it was typed again.
+  final answers = last?['answers'] == true;
   final edits = <Edit>[], cameBack = <String>[];
   var added = 0, changed = 0;
   for (final MapEntry(:key, value: now) in holding.entries) {
@@ -67,7 +70,14 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
             for (final f in was.keys)
               if (!now.containsKey(f)) f: null,
           };
-    if (was == null && (vault.records[key]?.gone ?? false)) cameBack.add(key);
+    if (was == null && (vault.records[key]?.gone ?? false)) {
+      if (answers && key.startsWith('answer/')) {
+        edits.add(_edit(key, {...now, 'gone': false}));
+        added++;
+        continue;
+      }
+      cameBack.add(key);
+    }
     if (fields.isEmpty) continue;
     was == null ? added++ : changed++;
     edits.add(_edit(key, fields));
@@ -76,9 +86,21 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
 
   final who = '${vault.device}.$source';
   await vault.write(edits, by: source, knowing: knowing, ours: ours, local: {
-    'source $source': {'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
+    'source $source': {'answers': true, 'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   });
   return Intake(IntakeResult.done, added: added, changed: changed, missing: missing, cameBack: cameBack);
+}
+
+/// Answers from the last backup of [source], for a device whose backups were
+/// taken in before Ark knew about them. Nothing else is looked at again.
+Future<void> takeAnswers(Vault vault, {required String source, required Holding holding}) async {
+  final last = vault.local('source $source') as Map<String, Object?>?;
+  if (last == null || last['answers'] == true) return;
+  final knowing = (last['knowing']! as Map).cast<String, int>(), who = '${vault.device}.$source', now = {for (final e in holding.entries) if (e.key.startsWith('answer/')) e.key: e.value};
+  final edits = [for (final e in now.entries) _edit(e.key, e.value)];
+  await vault.write(edits, by: source, knowing: knowing, ours: false, local: {
+    'source $source': {...last, 'answers': true, 'holding': await vault.keepFile(_write({..._read(await vault.file(last['holding']! as String)), ...now})), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
+  });
 }
 
 /// Remembers what Ark made for [source]. If that device restores it, its next

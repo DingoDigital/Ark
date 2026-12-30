@@ -190,9 +190,9 @@ class Vault {
   /// All of it as one sealed file, read back before it's handed out. [away]:
   /// it goes somewhere else than this device's own folder.
   Future<Uint8List> copy({required bool away}) => _turn(() async {
-        final salt = randomBytes(_saltSize), bytes = _secret.bytes, digest = records.digest;
+        final salt = randomBytes(_saltSize), bytes = _secret.bytes, sum = records.digestBeside();
         final all = [for (final c in records.since(const {})) c.toJson()], local = {for (final e in _local.entries) if (!away || _travels(e.key)) e.key: e.value};
-        return _besides(bytes, salt, all, local, digest);
+        return _besides(bytes, salt, all, local, await sum);
       });
 
   // On its own, so that nothing of the open file goes along.

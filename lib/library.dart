@@ -2,12 +2,16 @@ import 'dart:math';
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:archive/archive.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
+import 'answer.dart';
 import 'ark.dart';
+import 'backups.dart';
 import 'bookmarks.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -233,8 +237,8 @@ class LibraryPageState extends State<LibraryPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           final look = Look.of(context), held = {for (final p in ark.study.publications) p.key: p}, words = _words.text.trim().toLowerCase();
           final own = [for (final f in ark.own) f.key], every = {...own, ..._offered, ...held.keys}, kinds = [for (final s in _order1) if (every.any((k) => sortOf(k) == s)) s];
@@ -349,12 +353,37 @@ Future<void> addFile(BuildContext context, Ark ark) async {
 
 final ownKinds = RegExp(r'\.(pdf|jwpub|epub|docx|txt|html?)$', caseSensitive: false);
 
+/// [name] with the ending that fits what's in the file, for one that came with
+/// none or another: phones hand on a .jwpub as .bin or .zip.
+String rightName(String name, Uint8List bytes) {
+  if (ownKinds.hasMatch(name) || name.toLowerCase().endsWith('.jwlibrary') || bytes.length < 4) return name;
+  final dot = name.lastIndexOf('.'), stem = dot < 1 ? name : name.substring(0, dot);
+  if (bytes[0] == 0x25 && bytes[1] == 0x50 && bytes[2] == 0x44 && bytes[3] == 0x46) return '$stem.pdf';
+  if (bytes[0] != 0x50 || bytes[1] != 0x4b) return name;
+  try {
+    final names = {for (final f in ZipDecoder().decodeBytes(bytes)) f.name};
+    if (names.contains('manifest.json')) return '$stem.${names.contains('contents') ? 'jwpub' : 'jwlibrary'}';
+    if (names.contains('META-INF/container.xml') || names.any((n) => n.startsWith('OEBPS/'))) return '$stem.epub';
+    if (names.contains('word/document.xml')) return '$stem.docx';
+  } catch (_) {
+    // Not a whole file. What reads it says so.
+  }
+  return name;
+}
+
+/// A file that was shared to Ark or opened with it: a publication goes to the
+/// library, anything else is looked at as a backup.
+Future<void> takeFile(BuildContext context, Ark ark, String name, Uint8List bytes) {
+  final called = rightName(name, bytes);
+  return ownKinds.hasMatch(called) ? openOwn(context, ark, () async => (called, bytes)) : takeBackup(context, ark, bytes);
+}
+
 Future<void> openOwn(BuildContext context, Ark ark, Future<(String, Uint8List)?> Function() get) async {
   String? key, wrong;
   try {
     final got = await get();
     if (got == null) return;
-    key = await ark.addOwn(got.$1, got.$2);
+    key = await ark.addOwn(rightName(got.$1, got.$2), got.$2);
     Cover.forget(key);
   } on ShelfError catch (e) {
     wrong = e.message;
@@ -439,8 +468,8 @@ class _VolumePageState extends State<VolumePage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.ark,
+  Widget build(BuildContext context) => Follow(
+        to: widget.ark,
         builder: (context, _) {
           final look = Look.of(context), study = widget.ark.study, v = _volume, name = publicationName(widget.publication);
           final known = <int, String>{
@@ -600,8 +629,8 @@ class _ArticlePageState extends State<ArticlePage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.ark,
+  Widget build(BuildContext context) => Follow(
+        to: widget.ark,
         builder: (context, _) {
           final ark = widget.ark, study = ark.study, a = _article, at = _at, title = _title;
           final notes = study.onDocument(_document), marks = study.inDocuments[_document] ?? const <Mark>[];
@@ -672,7 +701,7 @@ class _ArticlePageState extends State<ArticlePage> {
                             marks: marks.where((m) => m.verse == b.pid).toList(),
                             onOpen: b.pid == null || !jw ? null : () => ark.native.document(_document),
                             notes: b.pid == null ? const [] : notes.where((n) => n.paragraph == b.pid).toList(),
-                            picture: b.picture == null || v == null ? null : _Picture(shelf: ark.shelf, volume: v, src: b.picture!, about: b.about),
+                            picture: b.kind == BlockKind.answer ? AnswerBox(key: ValueKey(b.box), ark: ark, at: at, box: b.box, title: title) : b.picture == null || v == null ? null : _Picture(shelf: ark.shelf, volume: v, src: b.picture!, about: b.about),
                           ),
                     ],
                   ),

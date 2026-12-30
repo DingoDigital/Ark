@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'bookmarks.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -83,7 +84,15 @@ class _ChapterPageState extends State<ChapterPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(listenable: widget.ark, builder: (context, _) => _page(context));
+  Widget build(BuildContext context) => Follow(to: widget.ark, builder: (context, _) => _page(context));
+
+  /// A verse is the same thing each time it's drawn, so nothing about it is
+  /// worked out again.
+  final _blocks = <(int, String), Block>{};
+  Block _block(int v, String text) {
+    if (_blocks.length > 400) _blocks.clear();
+    return _blocks[(v, text)] ??= Block(BlockKind.text, pid: v, runs: [Run(text)]);
+  }
 
   Widget _page(BuildContext context) {
     final look = Look.of(context), book = books[_book - 1], ark = widget.ark, study = ark.study;
@@ -144,7 +153,7 @@ class _ChapterPageState extends State<ChapterPage> {
                     number: v == 0 ? null : '$v',
                     name: v == 0 ? _name : 'Verse $v',
                     addLabel: v == 0 ? 'Note on this chapter' : null,
-                    block: text?[v] == null ? null : Block(BlockKind.text, pid: v, runs: [Run(text![v]!)]),
+                    block: text?[v] == null ? null : _block(v, text![v]!),
                     marks: [for (final m in held[v]?.marks ?? const <Mark>[]) bible == null || (bible.marks && bible.same(m.symbol, m.language)) ? m : m.elsewhere],
                     notes: held[v]?.notes ?? const [],
                     pages: pages[v] ?? const [],
@@ -244,8 +253,8 @@ class _BiblesState extends State<_Bibles> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.ark,
+  Widget build(BuildContext context) => Follow(
+        to: widget.ark,
         builder: (context, _) {
           final look = Look.of(context), ark = widget.ark, now = widget.box ? ark.boxCode : ark.bibleCode, q = _words.text.trim().toLowerCase(), kept = ark.keptBibles;
           bool fits(String name) => q.isEmpty || name.toLowerCase().contains(q);

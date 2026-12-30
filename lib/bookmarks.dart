@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'ark.dart';
+import 'follow.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -146,8 +147,8 @@ class _TenState extends State<_Ten> {
   Put get _here => _verse == null ? widget.here : Put(widget.here.place, block: [2, _verse!], title: widget.here.title);
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.ark,
+  Widget build(BuildContext context) => Follow(
+        to: widget.ark,
         builder: (context, _) {
           final ark = widget.ark, look = Look.of(context), publication = Ark.filed(widget.here.place!), all = {for (final b in ark.study.bookmarks) b.id: b};
           final slots = [for (var i = 0; i < 10; i++) '${publication.key} $i'], free = slots.where((s) => all[s] == null).firstOrNull;

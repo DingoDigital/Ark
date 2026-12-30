@@ -47,7 +47,7 @@ The hash is checked: it is the SHA-256 of the exact `userData.db` bytes
 | `Tag` | Type 0 = Favourites, 1 = user tags, 2 = playlists; `Name` | Type + Name |
 | `TagMap` | Tag on exactly one of a note, a location or a playlist item; `Position` = order within the tag, unique per tag | tag + target |
 | `Bookmark` | Per publication, `Slot` 0–9 (unique per publication), `Title`, `Snippet`, block | publication + slot |
-| `InputField` | Text typed into fill-in fields of publications (`TextTag` like `tt14`) | location + TextTag |
+| `InputField` | Text typed into fill-in fields of publications (`TextTag` like `tt14`: the id of the box in the page, the same in the EPUB and the .jwpub). One text to a box. A tick is a box too: carried, not shown | location + TextTag |
 | `IndependentMedia` | Files in the zip: `OriginalFilename`, `FilePath`, `MimeType`, `Hash` | `Hash` / `FilePath` |
 | `PlaylistItem` + `PlaylistItemAccuracy`, `PlaylistItemIndependentMediaMap`, `PlaylistItemLocationMap`, `PlaylistItemMarker`, `…MarkerBibleVerseMap`, `…MarkerParagraphMap` | Playlists (a playlist is a Tag of type 2) | via their tag and media |
 | `LastModified` | One row; triggers update it on every change; inserts and deletes are refused by triggers | — |

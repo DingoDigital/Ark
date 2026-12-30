@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'bubble.dart';
+import 'follow.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'player.dart';
@@ -60,8 +61,8 @@ class _AudioPageState extends State<AudioPage> {
   Future<void> _tap(Recorded c, [Duration? from]) => _while(() => ark.playClip(c, from: from));
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: ark,
+  Widget build(BuildContext context) => Follow(
+        to: ark,
         builder: (context, _) {
           final look = Look.of(context), all = ark.clips;
           return Scaffold(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'ark.dart';
 import 'go.dart' as go;
+import 'follow.dart';
 import 'go.dart';
 import 'look.dart';
 import 'parts.dart';
@@ -90,8 +91,8 @@ class NotesPageState extends State<NotesPage> {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         _wide = box.maxWidth >= 820;
         _side = box.maxWidth >= 1060;
-        return ListenableBuilder(
-          listenable: ark,
+        return Follow(
+          to: ark,
           builder: (context, _) {
             final o = _open;
             if (_folder != null && !ark.folders.contains(_folder)) _folder = null;
