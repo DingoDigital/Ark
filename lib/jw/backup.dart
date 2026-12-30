@@ -303,7 +303,7 @@ class Backup {
         _ => !r.gone && isOwnPlace(r['place']),
       };
 
-  static Iterable<Record> _chosen(Records records) => records.all.where((r) => r.kind == 'bookmark' && r['chosen'] == true);
+  static Iterable<Record> _chosen(Records records) => records.all.where((r) => r.kind == 'bookmark' && r['chosen'] == true && !isOwnPlace(r.id));
 
   /// A chosen bookmark as it should be in the file; null is none.
   static Map<String, Object?>? _bookmark(Record r) => r['gone'] == true || r['place'] == null ? null : {for (final f in const ['place', 'title', 'snippet', 'block']) if (r[f] != null) f: r[f]};

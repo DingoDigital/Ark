@@ -1,0 +1,110 @@
+import 'article.dart';
+
+/// A place in a publication that a text refers to, such as "w18.06 7 ¶16",
+/// "lff lesson 5" or "Song 138". Only the place: its words are looked up when
+/// it's opened (docs/READER.md).
+class PubCite {
+  const PubCite(this.publication, this.name, {this.document, this.first, this.last, this.page, this.part, this.from, this.to, this.words = '', this.start = 0, this.end = 0});
+
+  /// As `Place.publication` has it: `w|20180600`.
+  final String publication;
+
+  /// The way it's written.
+  final String name;
+
+  /// JW Library's number of the article, and of its paragraphs.
+  final int? document, first, last;
+
+  /// Or as people write it: the page, or the lesson, chapter or song; and the
+  /// numbers printed at the paragraphs.
+  final int? page, part, from, to;
+
+  /// What it says, where the file that refers to it brings that along.
+  final String words;
+
+  /// Where it stands in the text.
+  final int start, end;
+
+  PubCite named(String name) => PubCite(publication, name, document: document, first: first, last: last, page: page, part: part, from: from, to: to);
+  Map<String, Object?> toJson() => {'pub': publication, 'name': name, 'doc': ?document, 'first': ?first, 'last': ?last, 'page': ?page, 'part': ?part, 'from': ?from, 'to': ?to};
+  PubCite.fromJson(Map<String, Object?> j)
+      : this(j['pub']! as String, j['name']! as String, document: j['doc'] as int?, first: j['first'] as int?, last: j['last'] as int?, page: j['page'] as int?, part: j['part'] as int?, from: j['from'] as int?, to: j['to'] as int?);
+
+  @override
+  bool operator ==(Object other) => other is PubCite && other.toJson().toString() == toJson().toString();
+  @override
+  int get hashCode => toJson().toString().hashCode;
+}
+
+/// What a reference turned out to be.
+class Quote {
+  const Quote(this.publication, this.title, this.document, this.article, this.blocks, {this.paragraph});
+
+  /// The publication's name, and the article's.
+  final String publication, title;
+  final int document;
+  final Article article;
+  final List<Block> blocks;
+
+  /// Where to go in it.
+  final int? paragraph;
+}
+
+const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const _s = '[\\s\u200b]*', _gap = '[\\s\u200b]+', _pages = '(?:pp?\\.$_s)?(\\d{1,4})(?:$_s[-–,]$_s\\d{1,4})?', _pars = '(?:,?$_s(?:¶|pars?\\.)$_s(\\d{1,3})(?:$_s[-–,]$_s(\\d{1,3}))?)?';
+final _magazine = RegExp('(?<![\\p{L}\\p{N}])(w|g)(\\d\\d)(?:\\.(\\d\\d)|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
+final _book = RegExp(
+    '(?<![\\p{L}\\p{N}-])(lff|lfb|lmd|lvs|lv|th|bhs|bh|bt|jy|jr|cf|ia|cl|rr|wcg|kr|od|fg|it-[12]|ip-[12]|be|fy|jd|cj|re|dp|ypq|yp1|yp2|mrt|rs|sjj)$_gap(?:(?:lessons?|study|studies|chapters?|chaps?\\.?|ch\\.|songs?)$_gap(\\d{1,3})(?:[-–]\\d{1,3})?|(pp?\\.$_s)?(\\d{1,4})(?:$_s[-–]$_s\\d{1,4})?)$_pars(?!\\d|:)',
+    unicode: true);
+final _song = RegExp('(?<![\\p{L}\\p{N}])(?:Song|SONG)$_gap(\\d{1,3})(?!\\d|$_s:)', unicode: true);
+
+/// These are words too: "it will be 3 days".
+const _words = {'be', 're', 'th', 'od'};
+
+/// Every publication a text refers to, in the short way the publications do.
+List<PubCite> pubsIn(String text) {
+  final out = <PubCite>[];
+  int? n(String? s) => s == null ? null : int.parse(s);
+  bool free(Match m) => out.every((o) => m.end <= o.start || m.start >= o.end);
+  String said(Match m) => m[0]!.replaceAll(RegExp('[\\s\u200b]+'), ' ').trim();
+  for (final m in _magazine.allMatches(text)) {
+    final yy = int.parse(m[2]!), year = yy < 50 ? 2000 + yy : 1900 + yy, month = n(m[3]) ?? n(m[4]) ?? _months.indexOf(m[6]!.toLowerCase()) + 1, day = n(m[5]) ?? 0;
+    if (month < 1 || month > 12 || day > 31) continue;
+    out.add(PubCite('${m[1]}|${year * 10000 + month * 100 + day}', said(m), page: n(m[7]), from: n(m[8]), to: n(m[9]) ?? n(m[8]), start: m.start, end: m.end));
+  }
+  for (final m in _book.allMatches(text)) {
+    if (!free(m) || m[2] == null && m[3] == null && m[5] == null && _words.contains(m[1])) continue;
+    final song = m[1] == 'sjj';
+    out.add(PubCite('${m[1]}|0', said(m), part: n(m[2]) ?? (song ? n(m[4]) : null), page: song ? null : n(m[4]), from: n(m[5]), to: n(m[6]) ?? n(m[5]), start: m.start, end: m.end));
+  }
+  for (final m in _song.allMatches(text)) {
+    if (free(m) && int.parse(m[1]!) > 0) out.add(PubCite('sjj|0', 'Song ${m[1]}', part: n(m[1]), start: m.start, end: m.end));
+  }
+  return out..sort((a, b) => a.start.compareTo(b.start));
+}
+
+/// [b] with links on [at], where it has none yet. Its words stay the same.
+Block linked(Block b, List<({int start, int end, String link})> at) {
+  if (at.isEmpty) return b;
+  final out = <Run>[];
+  var from = 0;
+  final taken = <(int, int)>[];
+  for (final r in b.runs) {
+    if (r.link != null) taken.add((from, from + r.text.length));
+    from += r.text.length;
+  }
+  final now = [for (final l in at) if (taken.every((t) => t.$2 <= l.start || t.$1 >= l.end)) l];
+  if (now.isEmpty) return b;
+  from = 0;
+  for (final r in b.runs) {
+    final end = from + r.text.length;
+    for (var i = from; i < end;) {
+      final l = now.where((l) => l.end > i && l.start < end).firstOrNull, to = l == null ? end : l.start > i ? l.start : l.end < end ? l.end : end;
+      out.add(Run(r.text.substring(i - from, to - from), bold: r.bold, italic: r.italic, raised: r.raised, link: r.link ?? (l != null && l.start <= i ? l.link : null)));
+      i = to;
+    }
+    if (r.text.isEmpty) out.add(r);
+    from = end;
+  }
+  return Block(b.kind, pid: b.pid, runs: out, number: b.number, picture: b.picture, about: b.about, boxed: b.boxed);
+}

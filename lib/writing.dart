@@ -19,6 +19,8 @@ import 'rich.dart';
 import 'scripture.dart';
 import 'study.dart';
 
+export 'ark.dart' show publicationNameOf, putName;
+
 /// Saves by itself: a moment after the last letter, when Ark goes to the
 /// background, and when it's closed.
 mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver {
@@ -529,15 +531,6 @@ class TagLine extends StatelessWidget {
         ),
       ]);
 }
-
-String putName(Put p) {
-  final at = p.place;
-  if (at == null) return 'On its own';
-  if (at.isBible) return '${books[at.book! - 1].name}${at.chapter == null ? '' : ' ${at.chapter}'}${p.block == null ? '' : ':${p.block![1]}'}';
-  return p.title.isEmpty ? publicationNameOf(at) : p.title;
-}
-
-String publicationNameOf(jw.Place at) => jw.publicationName(at.publication);
 
 /// Places for what's typed: a verse, a chapter, or an article Ark knows.
 List<(String, Object?)> placesFor(Ark ark, String typed) {

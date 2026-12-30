@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'ark.dart';
 import 'go.dart' as go;
+import 'go.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'questions.dart' show Bin;
@@ -46,6 +47,16 @@ class NotesPageState extends State<NotesPage> {
 
   /// Whether a step back has something to undo here.
   bool get deeper => _words.text.isNotEmpty || _folder != null || _bin;
+
+  /// Everything with one tag.
+  void only(String tag) => setState(() {
+        _words.clear();
+        _kind = Kind.all;
+        _folder = null;
+        _colour = null;
+        _bin = false;
+        _tags = {tag};
+      });
 
   void search() => WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   void clear() => setState(() {
@@ -198,7 +209,10 @@ class NotesPageState extends State<NotesPage> {
       );
 
   Future<void> _allTags() async {
-    final got = await showDialog<Set<String>>(context: context, builder: (_) => _AllTags(all: ark.study.tags, had: _tags));
+    final got = await showDialog<Set<String>>(context: context, builder: (dialog) => _AllTags(all: ark.study.tags, had: _tags, onManage: () {
+      Navigator.pop(dialog);
+      go.Go.of(context).tags();
+    }));
     if (got != null && mounted) setState(() => _tags = got);
   }
 
@@ -281,7 +295,7 @@ class NotesPageState extends State<NotesPage> {
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
               child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 for (final t in tags) Tag(t, on: _tags.contains(t), onTap: () => setState(() => _tags = _tags.contains(t) ? ({..._tags}..remove(t)) : {..._tags, t})),
-                if (study.tags.length > tags.length) Semantics(button: true, child: InkWell(borderRadius: BorderRadius.circular(10), onTap: _allTags, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), child: Text('All tags', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: look.accent))))),
+                if (study.tags.isNotEmpty) Semantics(button: true, child: InkWell(borderRadius: BorderRadius.circular(10), onTap: study.tags.length > tags.length ? _allTags : Go.of(context).tags, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8), child: Text(study.tags.length > tags.length ? 'All tags' : 'Change tags', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: look.accent))))),
                 if (folder == null && _kind != Kind.pages && study.colours.isNotEmpty) Dots(only: study.colours, chosen: _colour, size: 20, onPick: (c) => setState(() => _colour = _colour == c ? null : c)),
               ]),
             ),
@@ -374,7 +388,8 @@ class NotesPageState extends State<NotesPage> {
 
 /// Every tag, to pick one or several.
 class _AllTags extends StatefulWidget {
-  const _AllTags({required this.all, required this.had});
+  const _AllTags({required this.all, required this.had, required this.onManage});
+  final VoidCallback onManage;
   final List<String> all;
   final Set<String> had;
   @override
@@ -414,6 +429,7 @@ class _AllTagsState extends State<_AllTags> {
         ]),
       ),
       actions: [
+        TextButton(onPressed: widget.onManage, child: const Text('Change tags')),
         if (_on.isNotEmpty) TextButton(onPressed: () => setState(_on.clear), child: const Text('Clear')),
         FilledButton(onPressed: () => Navigator.pop(context, _on), child: Text(_on.isEmpty ? 'Show everything' : _on.length == 1 ? 'Show 1 tag' : 'Show with all ${_on.length}')),
       ],

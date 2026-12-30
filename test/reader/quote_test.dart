@@ -1,0 +1,61 @@
+import 'dart:io';
+
+import 'package:ark/library.dart' show ArticlePage;
+import 'package:ark/reader/article.dart';
+import 'package:ark/reader/quote.dart';
+import 'package:ark/reader/shelf.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../app_test.dart' show phone;
+import '../made_up_pubs.dart';
+import '../try_ark.dart';
+
+String said(PubCite c) => [c.publication, c.name, c.page == null ? '' : 'p${c.page}', c.part == null ? '' : 'n${c.part}', c.from == null ? '' : '${c.from}-${c.to}'].join(' ').trim();
+
+void main() {
+  test('publications named in a text', () {
+    List<String> all(String t) => pubsIn(t).map(said).toList();
+    expect(all('(w18.06 7 ¶16; w06 12/1 11 ¶2)'), ['w|20180600 w18.06 7 ¶16 p7  16-16', 'w|20061201 w06 12/1 11 ¶2 p11  2-2']);
+    expect(all('w25.01 28-29 ¶11-12'), ['w|20250100 w25.01 28-29 ¶11-12 p28  11-12']);
+    expect(all('See w18 June p. 7, par. 3 and g99 8/22 pp. 12-14.'), ['w|20180600 w18 June p. 7, par. 3 p7  3-3', 'g|19990822 g99 8/22 pp. 12-14 p12']);
+    expect(all('(th study\u00a011) (lmd lesson\u00a01 point\u00a03) lfb lessons 52-53, it-1 400 ¶2'), ['th|0 th study 11  n11', 'lmd|0 lmd lesson 1  n1', 'lfb|0 lfb lessons 52-53  n52', 'it-1|0 it-1 400 ¶2 p400  2-2']);
+    expect(all('cl chap. 5 ¶3-4; cl 56 ¶3'), ['cl|0 cl chap. 5 ¶3-4  n5 3-4', 'cl|0 cl 56 ¶3 p56  3-3']);
+    expect(all('Song 138 and Prayer. sjj song 30. SONG 5'), ['sjj|0 Song 138  n138', 'sjj|0 sjj song 30  n30', 'sjj|0 Song 5  n5']);
+    // Words and scriptures that only look like it.
+    expect(all('It will be 3 days. The 4 th 11 of them. Song 2:3. w18.13 7. World 18.06 7. The Song of Solomon 1'), isEmpty);
+  });
+
+  test('a link is put on the words without changing them', () {
+    const b = Block(BlockKind.text, pid: 3, runs: [Run('See '), Run('th', italic: true), Run(' study 11, and '), Run('Ps. 1:1', link: 'citation1'), Run('.')]);
+    final l = linked(b, [(start: 4, end: 15, link: 'ref-0'), (start: 21, end: 28, link: 'ref-1')]);
+    expect(l.text, b.text);
+    expect([for (final r in l.runs) if (r.link != null) '${r.link}:${r.text}'], ['ref-0:th', 'ref-0: study 11', 'citation1:Ps. 1:1']);
+    expect(l.pid, 3);
+  });
+
+  test('a page and a paragraph lead to the words', () async {
+    final dir = Directory.systemTemp.createTempSync('ark'), shelf = madeUpShelf(dir.path);
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final q = await shelf.find(pubsIn('w26.01 2 ¶1').single);
+    expect((q.document, q.paragraph, q.title), (101, 7, 'A Made-up Article'));
+    expect(q.blocks.map((b) => b.text), ['SOME words* stand here. (Ps. 1:1) And more.', 'A point']);
+    await expectLater(shelf.find(pubsIn('w26.01 30 ¶1').single), throwsA(isA<ShelfError>()));
+  });
+
+  testWidgets('a reference in a note opens in the floating box, and from there the article', (t) async {
+    final ark = await open(t, phone, samples: false);
+    await t.runAsync(() => ark.save([(kind: 'note', id: 'a', fields: {'title': 'Reading', 'text': 'Read w26.01 2 ¶1 again.'})]));
+    await settle(t);
+    await t.tap(find.text('Reading').hitTestable().first);
+    await settle(t);
+    await t.tap(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).hitTestable().first);
+    await settle(t, until: () => find.textContaining('stand here', findRichText: true).evaluate().isNotEmpty);
+    expect(find.textContaining('stand here', findRichText: true), findsWidgets);
+    await t.tap(find.byTooltip('Open the article'));
+    await settle(t);
+    expect(find.byTooltip('Open the article'), findsNothing);
+    expect(t.widget<ArticlePage>(find.byType(ArticlePage)).paragraph, 7);
+    expect(t.takeException(), isNull);
+  });
+}

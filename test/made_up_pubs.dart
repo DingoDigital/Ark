@@ -24,7 +24,7 @@ Uint8List epub({int padding = 100000}) {
   final z = Archive();
   void add(String n, List<int> b) => z.addFile(ArchiveFile.bytes(n, b));
   add('OEBPS/filler.bin', [for (var i = 0, r = Random(1); i < padding; i++) r.nextInt(256)]);
-  add('OEBPS/toc.xhtml', utf8.encode('<body><nav><ol><li><a href="100.xhtml">Table of Contents</a></li><li><a href="101.xhtml">A Made-up Article</a></li></ol></nav><nav hidden="hidden"><a href="101.xhtml">3</a></nav></body>'));
+  add('OEBPS/toc.xhtml', utf8.encode('<body><nav><ol><li><a href="100.xhtml">Table of Contents</a></li><li><a href="101.xhtml">A Made-up Article</a></li></ol></nav><nav epub:type="page-list" hidden="hidden"><a href="101.xhtml#page2">2</a></nav></body>'));
   add('OEBPS/100.xhtml', utf8.encode('<h3 id="p3">Study Article 1: February 2-8, 2026</h3>\n<p id="p4"> 2 <a href="101.xhtml"><strong>A Made-up Article</strong></a></p>'));
   add('OEBPS/101.xhtml', utf8.encode(page));
   add('OEBPS/images/9_E_cvr.jpg', base64Decode(cover));

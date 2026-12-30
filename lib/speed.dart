@@ -28,13 +28,21 @@ class _SpeedLineState extends State<SpeedLine> with SingleTickerProviderStateMix
   final _starts = <int>[];
   Timer? _end;
   String? _said;
+  bool _on = false;
+
+  /// Told of every picture, or no longer; it may only be ended once.
+  void _listen(bool on) {
+    if (on == _on) return;
+    _on = on;
+    on ? SchedulerBinding.instance.addTimingsCallback(_saw) : SchedulerBinding.instance.removeTimingsCallback(_saw);
+  }
 
   void _saw(List<FrameTiming> all) => _starts.addAll([for (final f in all) f.timestampInMicroseconds(FramePhase.vsyncStart)]);
 
   void _go() {
     if (_end != null) return;
     _starts.clear();
-    SchedulerBinding.instance.addTimingsCallback(_saw);
+    _listen(true);
     _c.repeat(reverse: true);
     setState(() => _end = Timer(const Duration(seconds: 3), _stop));
   }
@@ -43,7 +51,7 @@ class _SpeedLineState extends State<SpeedLine> with SingleTickerProviderStateMix
     _c.stop();
     // They're told in batches, up to a second late.
     await Future<void>.delayed(const Duration(milliseconds: 1200));
-    SchedulerBinding.instance.removeTimingsCallback(_saw);
+    _listen(false);
     final r = await widget.ark.native.rate().onError((_, _) => null);
     if (!mounted) return;
     final n = perSecond(_starts);
@@ -60,7 +68,7 @@ class _SpeedLineState extends State<SpeedLine> with SingleTickerProviderStateMix
   @override
   void dispose() {
     _end?.cancel();
-    SchedulerBinding.instance.removeTimingsCallback(_saw);
+    _listen(false);
     _c.dispose();
     super.dispose();
   }

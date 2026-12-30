@@ -2,13 +2,13 @@ import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
 import 'audio.dart' show clock, megabytes;
+import 'bookmarks.dart';
 import 'go.dart';
 import 'jw/backup.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'study.dart';
-import 'writing.dart' show putName;
 
 /// Everything Ark holds, counted, and what no other screen shows: playlists,
 /// favourites, typed answers and every bookmark.
@@ -79,7 +79,7 @@ class _BrowsePageState extends State<BrowsePage> {
       (marks.length, 'highlight', 'highlights', () => part(_Part.highlights)),
       (pages, 'scroll', 'scrolls', () => tab(Tab.notes)),
       (sticky, 'sticky note', 'sticky notes', () => tab(Tab.notes)),
-      (study.tags.length, 'tag', 'tags', () => tab(Tab.notes)),
+      (study.tags.length, 'tag', 'tags', () => Go.of(context).tags()),
       (study.bookmarks.length, 'bookmark', 'bookmarks', () => part(_Part.bookmarks)),
       (more?.playlists.length ?? 0, 'playlist', 'playlists', () => part(_Part.playlists)),
       (more?.answers.length ?? 0, 'typed answer', 'typed answers', () => part(_Part.answers)),
@@ -177,7 +177,7 @@ class _BrowsePageState extends State<BrowsePage> {
             ]),
         ];
       case _Part.bookmarks:
-        if (study.bookmarks.isEmpty) return [quiet('No bookmarks yet.')];
+        if (study.bookmarks.isEmpty) return [quiet('No bookmarks yet. The ribbon over a chapter or an article makes one.')];
         final by = <String, List<Bookmark>>{};
         for (final b in study.bookmarks) {
           (by[b.at.publication] ??= []).add(b);
@@ -187,7 +187,7 @@ class _BrowsePageState extends State<BrowsePage> {
             Heading(publicationName(e.key)),
             panel([
               for (final b in e.value)
-                Line(icon: Icons.bookmark_rounded, title: b.title.isEmpty ? putName(Put(b.at)) : b.title, under: b.snippet, onTap: () => b.at.isBible ? Go.of(context).verse(b.at.book!, b.at.chapter ?? 1, b.verse) : b.at.document == null ? Go.of(context).publication(b.at.publication) : Go.of(context).document(b.at.publication, b.at.document!)),
+                BookmarkLine(ark: ark, mark: b),
             ]),
           ],
         ];

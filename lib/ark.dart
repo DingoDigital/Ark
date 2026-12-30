@@ -20,6 +20,7 @@ import 'native.dart';
 import 'reader/bible.dart';
 import 'reader/jwpub.dart';
 import 'reader/own.dart';
+import 'reader/quote.dart';
 import 'reader/shelf.dart';
 import 'reader/words.dart';
 import 'rich.dart' show Picture;
@@ -90,6 +91,16 @@ class Put {
   final int colour;
   Put on(String mark, int colour) => Put(place, block: block, title: title, mark: mark, colour: colour);
 }
+
+/// What a place is called.
+String putName(Put p) {
+  final at = p.place;
+  if (at == null) return 'On its own';
+  if (at.isBible) return '${books[at.book! - 1].name}${at.chapter == null ? '' : ' ${at.chapter}'}${p.block == null ? '' : ':${p.block![1]}'}';
+  return p.title.isEmpty ? publicationNameOf(at) : p.title;
+}
+
+String publicationNameOf(Place at) => publicationName(at.publication);
 
 class Read {
   const Read(this.at, this.title);
@@ -460,6 +471,63 @@ class Ark extends ChangeNotifier {
             : {'gone': false, for (final f in const ['place', 'title', 'snippet', 'block']) f: other.fields[f] ?? (other.fields.containsKey('gone') ? null : r[f]), ...other.fields, 'chosen': true}),
       ]);
 
+  /// The publication a place is in, as JW Library files its bookmarks.
+  static Place filed(Place at) => Place(symbol: at.symbol, issue: at.issue, language: at.language ?? 0, type: 1);
+
+  /// What a bookmark says that is put at [p].
+  Map<String, Object?> bookmarkAt(Put p) {
+    final at = p.place!, v = p.block?[0] == 2 ? p.block![1] : null;
+    return {'place': at.key, 'title': putName(p), 'snippet': at.isBible && v != null ? bible?.chapter(at.book!, at.chapter!)[v]?.replaceAll('\n', ' ') : null, 'block': p.block};
+  }
+
+  /// Changes bookmark [id], or makes it. Luca did it himself, so it counts from
+  /// any device, and goes into the file for JW Library.
+  Future<void> setBookmark(String id, Map<String, Object?> fields) => _decide([(kind: 'bookmark', id: id, fields: {...?records['bookmark/$id']?.values, ...fields, 'gone': false, 'chosen': true})]);
+  Future<void> dropBookmark(String id) => _decide([(kind: 'bookmark', id: id, fields: const {'gone': true, 'chosen': true})]);
+
+  Future<void> _decide(List<Edit> edits) async {
+    await vault.write(edits, decided: true);
+    _changed();
+    _syncSoon();
+  }
+
+  // Tags
+
+  /// Every tag, and how many notes and scrolls it's on.
+  Map<String, int> get tagUse {
+    final all = {for (final r in records.of('tag')) r.id: 0};
+    for (final t in [for (final n in study.notes) ...n.tags, for (final p in study.pages) ...p.tags]) {
+      all[t] = (all[t] ?? 0) + 1;
+    }
+    return all;
+  }
+
+  Future<void> newTag(String t) => save([(kind: 'tag', id: t, fields: const {'on': true, 'gone': false})]);
+
+  /// The notes and scrolls a tag is on, by the start of their records' names.
+  List<String> _on(String t) => [for (final r in records.of('tagged')) if (r.id.substring(r.id.indexOf('|') + 1) == t) r.id.substring(0, r.id.indexOf('|'))];
+
+  /// Everything on [t] gets [to] instead. Hands back what undoes it.
+  Future<Future<void> Function()> renameTag(String t, String to) async {
+    final on = _on(t), had = {..._on(to)}, was = tagUse.containsKey(to);
+    await save([
+      (kind: 'tag', id: to, fields: const {'on': true, 'gone': false}),
+      for (final id in on) ...[(kind: 'tagged', id: '$id|$to', fields: const {'on': true, 'gone': false}), (kind: 'tagged', id: '$id|$t', fields: const {'gone': true})],
+      (kind: 'tag', id: t, fields: const {'gone': true}),
+    ]);
+    return () => save([
+          (kind: 'tag', id: t, fields: const {'on': true, 'gone': false}),
+          for (final id in on) ...[(kind: 'tagged', id: '$id|$t', fields: const {'on': true, 'gone': false}), if (!had.contains(id)) (kind: 'tagged', id: '$id|$to', fields: const {'gone': true})],
+          if (!was) (kind: 'tag', id: to, fields: const {'gone': true}),
+        ]);
+  }
+
+  Future<Future<void> Function()> dropTag(String t) async {
+    final on = _on(t);
+    await save([for (final id in on) (kind: 'tagged', id: '$id|$t', fields: const {'gone': true}), (kind: 'tag', id: t, fields: const {'gone': true})]);
+    return () => save([(kind: 'tag', id: t, fields: const {'on': true, 'gone': false}), for (final id in on) (kind: 'tagged', id: '$id|$t', fields: const {'on': true, 'gone': false})]);
+  }
+
   // Folders for pages: "Talks", and in it "Talks/Public talks"
 
   /// Every folder by its path, also empty ones, in order.
@@ -788,6 +856,16 @@ class Ark extends ChangeNotifier {
   /// The same on every device, unlike the choices above.
   bool get bubbles => records['setting/bubbles']?['on'] as bool? ?? choice('bubbles', true);
   Future<void> setBubbles(bool on) => save([(kind: 'setting', id: 'bubbles', fields: {'on': on})]);
+  /// Everything a text refers to, in order: scriptures, and places in other
+  /// publications.
+  List<({int start, int end, Object to})> refs(String text) {
+    final verses = cites(text);
+    return [
+      for (final c in verses) (start: c.start, end: c.end, to: c),
+      for (final p in pubsIn(text)) if (verses.every((c) => c.end <= p.start || c.start >= p.end)) (start: p.start, end: p.end, to: p),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+  }
+
   List<Cite> cites(String text) => citesIn(text, last: bible == null ? null : (b, c) => bible!.chapter(b, c).keys.lastOrNull ?? 176);
   bool get toolsBelow => choice('tools below', false);
   int get room => choice('room', 300);

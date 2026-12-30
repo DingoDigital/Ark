@@ -15,6 +15,7 @@ import 'motion.dart';
 import 'page_view.dart';
 import 'parts.dart';
 import 'reader/article.dart';
+import 'reader/quote.dart';
 import 'reading.dart';
 import 'study.dart';
 import 'writing.dart';
@@ -54,11 +55,14 @@ typedef _Picked = ({Passage on, List<Words> words, Map<int, List<bool>> solid, S
 /// a note on it, a verse's number writes one at once, and tapping a note
 /// changes it in place: not a letter moves.
 class Passages extends StatefulWidget {
-  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.onPage, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way});
+  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.refs = const {}, this.onPage, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way});
   final Ark ark;
   final List<Passage> all;
   final int? target;
   final Map<String, String> asides;
+
+  /// Those that are a place in another publication.
+  final Map<String, PubCite> refs;
   final ValueChanged<Leaf>? onPage;
   final List<Widget> top, bottom;
 
@@ -361,6 +365,8 @@ class _PassagesState extends State<Passages> {
       onStart: () => _picked == null ? null : setState(() => _picked = null),
       onPick: _pickedLive,
       onMark: (m, at) => _tapped(by[m.verse]!, m, at),
+      refs: widget.ark.refs,
+      onRef: Go.of(context).open,
       onLine: (pid, at) => _line(by[pid]!, at),
     );
     final notes = [
@@ -488,7 +494,15 @@ class _PassagesState extends State<Passages> {
     );
   }
 
-  Widget _words(Passage p, Block b, Look look, SelectionRegistrar? here) {
+  /// What the words themselves refer to, where the file has no link for it.
+  final _links = Expando<(Block, List<Object>)>();
+  (Block, List<Object>) _linked(Passage p, Block b) => p.put?.place?.isBible ?? false ? (b, const []) : _links[b] ??= () {
+        final all = widget.ark.refs(b.text);
+        return (linked(b, [for (final (i, r) in all.indexed) (start: r.start, end: r.end, link: 'ref-$i')]), [for (final r in all) r.to]);
+      }();
+
+  Widget _words(Passage p, Block plain, Look look, SelectionRegistrar? here) {
+    final (b, to) = _linked(p, plain);
     final ark = widget.ark, size = ark.letters, usual = TextStyle(fontFamily: ark.face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
     if (b.kind == BlockKind.picture) return Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: p.picture);
     final (style, room) = switch (b.kind) {
@@ -510,6 +524,8 @@ class _PassagesState extends State<Passages> {
         marks: p.marks,
         count: ark.counting.count,
         onLink: (l) {
+          if (l.startsWith('ref-')) return Go.of(context).open(to[int.parse(l.substring(4))]);
+          if (widget.refs[l] case final PubCite r) return Go.of(context).quote(r);
           // A scripture opens in the floating box; the page's own copy of the
           // verse stands in while the Bible isn't here.
           final cite = l.startsWith('citation') && ark.bible != null ? ark.cites(widget.asides[l] ?? '').firstOrNull : null;

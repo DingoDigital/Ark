@@ -20,7 +20,8 @@ typedef Bit = ({int pid, int from, int to});
 /// finger on a word, or dragging with a mouse, chooses words; the bar with the
 /// colours and the notes are the same as beside any other text.
 class LivePage extends StatefulWidget {
-  const LivePage({super.key, required this.blocks, required this.plan, required this.draw, required this.marks, required this.count, required this.zoom, required this.scroll, required this.onStart, required this.onPick, required this.onMark, required this.onLine});
+  const LivePage({super.key, required this.blocks, required this.plan, required this.draw, required this.marks, required this.count, required this.zoom, required this.scroll, required this.onStart, required this.onPick, required this.onMark, required this.onLine, this.refs = _none, this.onRef});
+  static List<({int start, int end, Object to})> _none(String text) => const [];
   final List<Block> blocks;
   final PagePlan plan;
 
@@ -37,6 +38,10 @@ class LivePage extends StatefulWidget {
   final void Function(List<Bit> bits, Rect at) onPick;
   final void Function(Mark mark, Rect at) onMark;
   final void Function(int pid, Offset at) onLine;
+
+  /// What a text refers to, and a tap on one.
+  final List<({int start, int end, Object to})> Function(String text) refs;
+  final ValueChanged<Object>? onRef;
   @override
   State<LivePage> createState() => LivePageState();
 }
@@ -154,6 +159,13 @@ class LivePageState extends State<LivePage> with SingleTickerProviderStateMixin 
     ];
   }
 
+  /// The scriptures and publications the page refers to.
+  late final _links = <({List<Rect> lines, Object to})>[
+    if (widget.onRef != null)
+      for (final b in _blocks)
+        for (final r in widget.refs(b.text)) (lines: [for (final l in _lines(b.pid!, r.start, r.end)) l.deflate(l.height * .1)], to: r.to),
+  ];
+
   /// The lines these letters are on, each as high as the whole line.
   List<Rect> _lines(int pid, int from, int to) {
     final i = _blocks.indexWhere((b) => b.pid == pid);
@@ -195,6 +207,9 @@ class LivePageState extends State<LivePage> with SingleTickerProviderStateMixin 
     for (final m in widget.marks.reversed) {
       final lines = _of(m);
       if (lines.any((r) => r.inflate(2).contains(at))) return widget.onMark(m, _onScreen(lines.reduce((a, b) => a.expandToInclude(b))));
+    }
+    for (final l in _links) {
+      if (l.lines.any((r) => r.inflate(3).contains(at))) return widget.onRef!(l.to);
     }
     final s = _near(at, within: 24);
     if (s != null) widget.onLine(_blocks[s.block].pid!, global);
@@ -291,7 +306,7 @@ class LivePageState extends State<LivePage> with SingleTickerProviderStateMixin 
                       Positioned.fill(
                         child: Semantics(
                           label: _blocks.isEmpty ? 'A page without words' : [for (final b in _blocks) b.text].join('\n'),
-                          child: CustomPaint(painter: _Paper(_image, strokes, ends, look.accent.withValues(alpha: .28), _scale, _move)),
+                          child: CustomPaint(painter: _Paper(_image, strokes, [for (final l in _links) ...l.lines], look.dark ? bright.accent : look.accent, ends, look.accent.withValues(alpha: .28), _scale, _move)),
                         ),
                       ),
                       if (_image == null) Center(child: Padding(padding: const EdgeInsets.all(24), child: _wrong == null ? const CircularProgressIndicator() : Text(_wrong!, textAlign: TextAlign.center, style: const TextStyle(color: Color(0xFF2A2338))))),
@@ -343,9 +358,13 @@ class _Pinch extends ScaleGestureRecognizer {
 }
 
 class _Paper extends CustomPainter {
-  _Paper(this.image, this.strokes, this.chosen, this.over, this.scale, this.move) : super(repaint: move);
+  _Paper(this.image, this.strokes, this.links, this.line, this.chosen, this.over, this.scale, this.move) : super(repaint: move);
   final ui.Image? image;
   final List<({List<Rect> lines, Color colour, bool fresh})> strokes;
+
+  /// What can be tapped has a line under it.
+  final List<Rect> links;
+  final Color line;
   final List<Rect> chosen;
   final Color over;
   final double scale;
@@ -369,11 +388,14 @@ class _Paper extends CustomPainter {
         ink -= r.width;
       }
     }
+    for (final r in links) {
+      canvas.drawLine(r.bottomLeft, r.bottomRight, Paint()..color = line..strokeWidth = .9);
+    }
     for (final r in chosen) {
       canvas.drawRect(r, Paint()..color = over);
     }
   }
 
   @override
-  bool shouldRepaint(_Paper old) => old.image != image || !listEquals(old.chosen, chosen) || old.scale != scale || old.strokes.length != strokes.length || Iterable<int>.generate(strokes.length).any((i) => old.strokes[i].colour != strokes[i].colour || !listEquals(old.strokes[i].lines, strokes[i].lines));
+  bool shouldRepaint(_Paper old) => old.image != image || !listEquals(old.chosen, chosen) || !listEquals(old.links, links) || old.scale != scale || old.strokes.length != strokes.length || Iterable<int>.generate(strokes.length).any((i) => old.strokes[i].colour != strokes[i].colour || !listEquals(old.strokes[i].lines, strokes[i].lines));
 }

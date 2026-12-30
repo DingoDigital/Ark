@@ -98,10 +98,15 @@ class Leaf {
 }
 
 class Bookmark {
-  const Bookmark(this.title, this.snippet, this.at, this.verse);
+  const Bookmark(this.id, this.title, this.snippet, this.at, this.block);
+
+  /// The publication and which of its ten places.
+  final String id;
   final String title, snippet;
   final Place at;
-  final int? verse;
+  final List<int>? block;
+  int? get verse => block?[0] == 2 ? block![1] : null;
+  int? get paragraph => block?[0] == 1 ? block![1] : null;
 }
 
 /// The verses a text cites, each range by its first.
@@ -177,7 +182,7 @@ class Study {
       bookmarks: [
         for (final r in records.of('bookmark'))
           if (_place(r['place']) case final Place at)
-            Bookmark(drawn('${r['title'] ?? ''}'), drawn('${r['snippet'] ?? ''}'), at, r['block'] is List && (r['block']! as List)[0] == 2 ? (r['block']! as List)[1] as int? : null),
+            Bookmark(r.id, drawn('${r['title'] ?? ''}'), drawn('${r['snippet'] ?? ''}'), at, switch (r['block']) { [final int a, final int b] => [a, b], _ => null }),
       ],
     );
   }

@@ -10,6 +10,7 @@ import '../jw/place.dart';
 import 'article.dart';
 import 'own.dart';
 import 'pdf.dart';
+import 'quote.dart';
 
 /// Publications from jw.org's public EPUB files, opened a page at a time: only
 /// the part of the file that's being read crosses the network, and it's kept
@@ -149,6 +150,62 @@ class Shelf {
 
   /// On its own, so that nothing but the page goes to the other thread.
   static Future<Article> _read(int id, Uint8List bytes) => Isolate.run(() => Article.read(id, utf8.decode(bytes)));
+
+  static final _number = RegExp(r'^\D{0,9}(\d{1,3})(?!\d|:|-)');
+
+  /// The article each printed page starts in.
+  Future<Map<int, int>> _pagesOf(Volume v) async {
+    final page = utf8.decode(await _file(v, 'toc.xhtml', 'OEBPS/toc.xhtml')), at = page.indexOf('page-list');
+    return {if (at > 0) for (final m in RegExp(r'<a [^>]*href="(\d+)\.xhtml#page(\d+)"').allMatches(page, at)) int.parse(m[2]!): int.parse(m[1]!)};
+  }
+
+  /// Looks up what [c] says. Throws a [ShelfError] in plain words.
+  Future<Quote> find(PubCite c) async {
+    final v = await open(c.publication);
+    final docs = <int>[];
+    Map<int, int> pages = const {};
+    if (c.document != null) {
+      docs.add(c.document!);
+    } else if (c.part != null) {
+      final places = v._inside?.places ?? const [];
+      docs.addAll(places.where((p) => p.chapter == c.part).map((p) => p.document).take(1));
+      if (docs.isEmpty) docs.addAll(v.contents.where((e) => int.tryParse(_number.firstMatch(e.title)?[1] ?? '') == c.part).map((e) => e.document).take(1));
+    } else if (c.page != null) {
+      if (v._inside case final OwnPages own) {
+        docs.addAll((own.places.where((p) => p.first <= c.page! && p.last >= c.page!).toList()..sort((a, b) => (a.last - a.first).compareTo(b.last - b.first))).map((p) => p.document));
+      } else {
+        pages = await _pagesOf(v);
+        // A paragraph on a page where the next article starts can be in either.
+        docs.addAll({?pages[c.page], ?pages[c.page! + 1]});
+      }
+    }
+    if (docs.isEmpty) throw const ShelfError('Ark couldn\'t find that place in it.');
+    Quote quote(int document, Article a, List<Block> blocks) => Quote(v.name, v.contents.where((e) => e.document == document).firstOrNull?.title ?? a.title, document, a, blocks, paragraph: blocks.length == a.blocks.length ? null : blocks.map((b) => b.pid).nonNulls.firstOrNull);
+    bool shown(Block b) => b.kind != BlockKind.question && b.kind != BlockKind.picture;
+    Article? start;
+    for (final d in docs) {
+      final a = await article(v, d);
+      start ??= a;
+      int at(int? pid) => a.blocks.indexWhere((b) => b.pid == pid);
+      if (c.first != null && at(c.first) >= 0) {
+        final z = at(c.last);
+        return quote(d, a, a.blocks.sublist(at(c.first), max(z, at(c.first)) + 1).where(shown).toList());
+      }
+      if (c.from == null) break;
+      final i = a.blocks.indexWhere((b) => b.number == '${c.from}');
+      var z = a.blocks.lastIndexWhere((b) => (int.tryParse(b.number ?? '') ?? 999) <= (c.to ?? c.from!));
+      // The points that belong to it have no number.
+      while (z >= 0 && z + 1 < a.blocks.length && a.blocks[z + 1].number == null && !a.blocks[z + 1].boxed && const {BlockKind.item, BlockKind.text}.contains(a.blocks[z + 1].kind)) {
+        z++;
+      }
+      if (i >= 0) return quote(d, a, a.blocks.sublist(i, max(i, z) + 1).where(shown).toList());
+    }
+    // The whole article, or from where the page starts to where it ends.
+    final a = start!, i = a.blocks.indexWhere((b) => b.pid != null && b.pid == a.pages[c.page]);
+    if (c.page == null || i < 0) return quote(docs.first, a, a.blocks);
+    final next = a.pages[c.page! + 1], z = next == null ? a.blocks.length : a.blocks.indexWhere((b) => b.pid == next);
+    return quote(docs.first, a, a.blocks.sublist(i, z <= i ? min(i + 3, a.blocks.length) : z).where(shown).toList());
+  }
 
   Future<Uint8List> picture(Volume v, String src) => v._inside != null ? _file(v, '', src) : _file(v, src.split('/').last, 'OEBPS/$src');
   Future<Uint8List> cover(Volume v) => v._inside?.pdf != null ? v._inside!.pdf!.front() : v.cover == null ? throw const NotOffered() : _file(v, 'cover.jpg', v.cover!);

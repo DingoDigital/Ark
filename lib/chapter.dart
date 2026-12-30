@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'bookmarks.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -95,8 +96,12 @@ class _ChapterPageState extends State<ChapterPage> {
     return Scaffold(
       appBar: AppBar(title: Text(_name), actions: [
         BibleButton(ark: ark),
+        BookmarkButton(ark: ark, here: Put(at), verses: text == null ? 0 : text.keys.fold(0, max)),
+        // On a phone the row of chapters under this does the same.
+        if (MediaQuery.sizeOf(context).width >= 480) ...[
         IconButton(tooltip: 'Chapter before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _chapter > 1 ? () => _to(_chapter - 1) : null),
         IconButton(tooltip: 'Next chapter', icon: const Icon(Icons.chevron_right_rounded), onPressed: _chapter < book.chapters ? () => _to(_chapter + 1) : null),
+        ],
         const SizedBox(width: 10),
       ]),
       body: SafeArea(

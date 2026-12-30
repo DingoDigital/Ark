@@ -10,6 +10,7 @@ import 'look.dart';
 import 'motion.dart';
 import 'parts.dart' show Pill, holds;
 import 'reader/article.dart';
+import 'reader/quote.dart';
 import 'reader/words.dart';
 import 'rich.dart';
 import 'scripture.dart';
@@ -283,7 +284,7 @@ class _RichViewState extends State<RichView> {
           n = list == 'ordered' ? n + 1 : 0;
           if (l.part case final p?) return PartView(p, style: style, home: widget.home);
           final base = head != null ? style.copyWith(fontSize: headSize(head, size), fontWeight: FontWeight.w700, height: 1.3) : done ? style.copyWith(color: look.quiet, decoration: TextDecoration.lineThrough) : style;
-          final cites = go == null ? const <Cite>[] : go.ark.cites(l.words);
+          final cites = go == null ? const <({int start, int end, Object to})>[] : go.ark.refs(l.words);
           Widget words = Text.rich(
             TextSpan(children: [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')]),
             style: base,
@@ -309,7 +310,7 @@ class _RichViewState extends State<RichView> {
   }
 
   /// The line's pieces, cut where a scripture starts and ends.
-  List<TextSpan> _pieces(RichLine l, List<Cite> cites, Look look, double size, Go? go) {
+  List<TextSpan> _pieces(RichLine l, List<({int start, int end, Object to})> cites, Look look, double size, Go? go) {
     final out = <TextSpan>[];
     var at = 0;
     for (final p in l.pieces) {
@@ -320,7 +321,7 @@ class _RichViewState extends State<RichView> {
         if (c == null || c.start > i) {
           out.add(TextSpan(text: text, style: style));
         } else {
-          _taps.add(TapGestureRecognizer()..onTap = () => go!.cite(c));
+          _taps.add(TapGestureRecognizer()..onTap = () => go!.open(c.to));
           out.add(TextSpan(text: text, style: style.merge(TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent.withValues(alpha: .45))), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click));
         }
         i = to;
@@ -340,8 +341,8 @@ class Cites extends StatelessWidget {
   Widget build(BuildContext context) {
     final go = Go.maybeOf(context);
     if (go == null || !go.ark.bubbles) return const SizedBox.shrink();
-    final all = go.ark.cites(text).toSet().take(12);
-    return all.isEmpty ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: top), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c.name, icon: Icons.menu_book_rounded, onTap: () => go.cite(c))]));
+    final all = {for (final r in go.ark.refs(text)) r.to}.take(12);
+    return all.isEmpty ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: top), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c))]));
   }
 }
 

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import 'ark.dart';
+import 'bookmarks.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -612,6 +613,7 @@ class _ArticlePageState extends State<ArticlePage> {
                 IconButton(tooltip: _meeting == null ? 'Part before' : 'Week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _can(-1) ? () => _step(-1) : null),
                 IconButton(tooltip: _meeting == null ? 'Next part' : 'Next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: _can(1) ? () => _step(1) : null),
               ],
+              if (!isOwnPlace(at.publication)) BookmarkButton(ark: ark, here: Put(at, title: title)),
               if (jw) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),
               const SizedBox(width: 10),
             ]),
@@ -622,6 +624,7 @@ class _ArticlePageState extends State<ArticlePage> {
                     ark: ark,
                     target: _document == widget.document ? widget.paragraph : null,
                     asides: a?.asides ?? const {},
+                    refs: a?.refs ?? const {},
                     onPage: (p) => Go.of(context).page(p),
                     live: looks ? (plan: plan, draw: (w) => pdf.picture(leaf, w), zoom: _zoom) : null,
                     top: [

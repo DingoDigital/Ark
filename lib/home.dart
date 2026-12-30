@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
+import 'bookmarks.dart';
 import 'audio.dart';
 import 'backups.dart';
 import 'book_map.dart';
@@ -15,11 +16,13 @@ import 'motion.dart';
 import 'notes.dart';
 import 'parts.dart';
 import 'questions.dart';
+import 'reader/quote.dart';
 import 'rich.dart' show glance;
 import 'settings.dart';
 import 'rainbow.dart';
 import 'scripture.dart';
 import 'study.dart';
+import 'tags.dart';
 import 'verse_box.dart';
 import 'writing.dart' show PageEditor, folderName, openSticky;
 
@@ -114,7 +117,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _push(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
   void _sticky(Leaf? p, {String folder = ''}) => openSticky(context, ark, page: p, folder: folder);
 
-  Cite? _cite;
+  /// A [Cite] or a [PubCite].
+  Object? _cite;
   final _place = BoxPlace();
 
   void _close() => setState(() {
@@ -123,13 +127,27 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       });
 
   /// Over whatever is open: in the middle, until it's dragged somewhere.
-  Widget _box(Cite c) => LayoutBuilder(
+  Widget _box(Object c) => LayoutBuilder(
         builder: (context, box) => CustomSingleChildLayout(
           delegate: BoxLayout(_place),
           child: RepaintBoundary(
-            child: VerseBox(
+            child: c is PubCite
+                ? PubBox(
+                    key: ValueKey(c),
+                    ark: ark,
+                    cite: c,
+                    width: (box.maxWidth - 24).clamp(200.0, 430.0),
+                    most: box.maxHeight * .42,
+                    place: _place,
+                    onOpen: (p, d, at) {
+                      _close();
+                      _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: at));
+                    },
+                    onClose: _close,
+                  )
+                : VerseBox(
               ark: ark,
-              cite: c,
+              cite: c as Cite,
               width: (box.maxWidth - 24).clamp(200.0, 430.0),
               most: box.maxHeight * .42,
               place: _place,
@@ -154,6 +172,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           key: _body,
           ark: ark,
           cite: (c) => setState(() => _cite = c),
+          quote: (c) => setState(() => _cite = c),
           verse: _verse,
           document: (p, d, {paragraph}) => _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: paragraph)),
           publication: (p) => _push(VolumePage(ark: ark, publication: p)),
@@ -162,6 +181,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           note: (n) => _push(NotePage(ark: ark, id: n.id, note: n)),
           newNote: () => _push(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
+          tags: () => _push(TagsPage(ark: ark, onOpen: (t) {
+            _go(Tab.notes);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _navs[Tab.notes]!.currentState?.popUntil((r) => r.isFirst);
+              _notes.currentState?.only(t);
+            });
+          })),
           child: FadeTransition(opacity: _come.drive(CurveTween(curve: Curves.easeOut)), child: IndexedStack(index: _tab.index, children: [
             for (final t in Tab.values)
               !_seen.contains(t)
@@ -255,7 +281,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     switchInCurve: Curves.easeOutCubic,
                     layoutBuilder: (now, before) => Stack(fit: StackFit.expand, children: [for (final b in before) IgnorePointer(child: b), ?now]),
                     transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: .94, end: 1.0).animate(a), child: child)),
-                    child: switch (_cite) { null => null, final c => KeyedSubtree(key: ValueKey(c), child: _box(c)) },
+                    child: switch (_cite) { null => null, final c => KeyedSubtree(key: ValueKey(c), child: Go.pass(_body.currentContext!, _box(c))) },
                   ),
                 )])),
             ]),
@@ -320,7 +346,7 @@ class BibleTabState extends State<BibleTab> {
                 if (marks.isNotEmpty)
                   Panel(
                     padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(children: [for (final b in marks) Line(icon: Icons.bookmark_rounded, title: b.title, under: b.snippet, onTap: () => Go.of(context).verse(b.at.book!, b.at.chapter!, b.verse))]),
+                    child: Column(children: [for (final b in marks) BookmarkLine(ark: ark, mark: b)]),
                   ),
               ]),
             );

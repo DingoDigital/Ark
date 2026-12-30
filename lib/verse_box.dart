@@ -5,7 +5,14 @@ import 'package:flutter/material.dart';
 
 import 'ark.dart';
 import 'chapter.dart' show BibleOffer;
+import 'go.dart';
+import 'jw/place.dart';
 import 'look.dart';
+import 'motion.dart';
+import 'reader/article.dart';
+import 'reader/quote.dart';
+import 'reader/shelf.dart' show NotOffered, ShelfError;
+import 'reading.dart' show MarkedText;
 import 'scripture.dart';
 
 /// Where the box is. It opens in the middle, and then goes exactly where the
@@ -129,32 +136,13 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95, height: 1.5, color: look.ink, letterSpacing: 0), scale = MediaQuery.textScalerOf(context);
     final empty = text != null && text.isEmpty;
     if (text != null && !empty) _measure(text, style, scale, look);
-    return Material(
-      color: look.card,
-      elevation: 14,
-      shadowColor: Colors.black.withValues(alpha: look.dark ? .7 : .35),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: look.much)),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        width: widget.width,
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          MouseRegion(
-            cursor: SystemMouseCursors.move,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              dragStartBehavior: DragStartBehavior.down,
-              onPanStart: (_) => widget.place.grab(),
-              onPanUpdate: (d) => widget.place.by(d.delta),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(side, 4, 6, 0),
-                child: Row(children: [
-                  Expanded(child: Text(bible == null ? c.name : c.named(bible.name(c.book)), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.accent))),
-                  IconButton(tooltip: 'Open in the Bible', icon: const Icon(Icons.menu_book_rounded, size: 20), onPressed: widget.onOpen),
-                  IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded, size: 20), onPressed: widget.onClose),
-                ]),
-              ),
-            ),
-          ),
+    return BoxFrame(
+      title: bible == null ? c.name : c.named(bible.name(c.book)),
+      width: widget.width,
+      place: widget.place,
+      onClose: widget.onClose,
+      buttons: [IconButton(tooltip: 'Open in the Bible', icon: const Icon(Icons.menu_book_rounded, size: 20), onPressed: widget.onOpen)],
+      children: [
           if (text == null)
             Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 12), child: BibleOffer(ark: ark))
           else if (empty)
@@ -179,8 +167,152 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
                 ),
               ),
             ),
+      ],
+    );
+  }
+}
+
+/// The floating window itself: its name on top, where it's dragged by.
+class BoxFrame extends StatelessWidget {
+  const BoxFrame({super.key, required this.title, required this.width, required this.place, required this.onClose, this.buttons = const [], required this.children});
+  final String title;
+  final double width;
+  final BoxPlace place;
+  final VoidCallback onClose;
+  final List<Widget> buttons, children;
+
+  static const side = 18.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Material(
+      color: look.card,
+      elevation: 14,
+      shadowColor: Colors.black.withValues(alpha: look.dark ? .7 : .35),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24), side: BorderSide(color: look.much)),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: width,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          MouseRegion(
+            cursor: SystemMouseCursors.move,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              dragStartBehavior: DragStartBehavior.down,
+              onPanStart: (_) => place.grab(),
+              onPanUpdate: (d) => place.by(d.delta),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(side, 4, 6, 0),
+                child: Row(children: [
+                  Expanded(child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.accent))),
+                  ...buttons,
+                  IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded, size: 20), onPressed: onClose),
+                ]),
+              ),
+            ),
+          ),
+          ...children,
         ]),
       ),
+    );
+  }
+}
+
+/// A place in another publication, in the same window. What the file brings
+/// along shows at once; the rest is looked up, here or on jw.org.
+class PubBox extends StatefulWidget {
+  const PubBox({super.key, required this.ark, required this.cite, required this.width, required this.most, required this.onOpen, required this.onClose, required this.place});
+  final Ark ark;
+  final PubCite cite;
+  final double width, most;
+  final void Function(String publication, int document, int? paragraph) onOpen;
+  final VoidCallback onClose;
+  final BoxPlace place;
+  @override
+  State<PubBox> createState() => _PubBoxState();
+}
+
+class _PubBoxState extends State<PubBox> {
+  Quote? _got;
+  String? _wrong;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.cite.words.isEmpty) _get();
+  }
+
+  Future<void> _get() async {
+    setState(() => _wrong = null);
+    try {
+      final q = await widget.ark.shelf.find(widget.cite);
+      if (mounted) setState(() => _got = q);
+    } on ShelfError catch (e) {
+      if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org doesn\'t offer ${publicationName(widget.cite.publication)} as readable text. If you have the .jwpub file, add it in the Library and this opens too.' : e.message);
+    } catch (_) {
+      if (mounted) setState(() => _wrong = 'That couldn\'t be opened.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), ark = widget.ark, c = widget.cite, q = _got, doc = q?.document ?? c.document;
+    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95, height: 1.5, color: look.ink, letterSpacing: 0);
+    final own = isOwnPlace(c.publication), named = q == null ? publicationName(c.publication) : [if (publicationName(c.publication).startsWith('Publication "')) q.publication else publicationName(c.publication), if (q.title.isNotEmpty) q.title].join(', ');
+    Widget words(Block b) {
+      final all = ark.refs(b.text);
+      return Padding(
+        padding: EdgeInsets.only(bottom: 9, left: b.kind == BlockKind.item ? 12 : 0),
+        child: MarkedText(
+          block: linked(b, [for (final (i, r) in all.indexed) (start: r.start, end: r.end, link: 'ref-$i')]),
+          style: switch (b.kind) { BlockKind.heading || BlockKind.subheading => style.copyWith(fontWeight: FontWeight.w700), BlockKind.small || BlockKind.caption => style.copyWith(fontSize: ark.letters * .82, color: look.quiet), _ => style },
+          onLink: (l) {
+            if (l.startsWith('ref-')) return Go.of(context).open(all[int.parse(l.substring(4))].to);
+            if (q?.article.refs[l] case final PubCite r) return Go.of(context).quote(r);
+            if (ark.cites(q?.article.asides[l] ?? '').firstOrNull case final Cite v) Go.of(context).cite(v);
+          },
+        ),
+      );
+    }
+
+    return BoxFrame(
+      title: c.name,
+      width: widget.width,
+      place: widget.place,
+      onClose: widget.onClose,
+      buttons: [
+        if (doc != null && !own) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded, size: 19), onPressed: () => ark.native.document(doc)),
+        if (doc != null) IconButton(tooltip: 'Open the article', icon: const Icon(Icons.auto_stories_rounded, size: 20), onPressed: () => widget.onOpen(c.publication, doc, q?.paragraph ?? c.first)),
+      ],
+      children: [
+        Padding(padding: const EdgeInsets.fromLTRB(BoxFrame.side, 0, BoxFrame.side, 8), child: Text(named, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, height: 1.3, color: look.quiet))),
+        if (_wrong != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(BoxFrame.side, 2, BoxFrame.side, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(_wrong!, style: TextStyle(fontSize: 15, height: 1.45, color: look.ink)), const SizedBox(height: 8), OutlinedButton(onPressed: _get, child: const Text('Try again'))]),
+          )
+        else
+          AnimatedSize(
+            duration: Duration(milliseconds: still(context) ? 0 : 180),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: widget.most),
+              child: q == null && c.words.isEmpty
+                  ? const Padding(padding: EdgeInsets.fromLTRB(BoxFrame.side, 8, BoxFrame.side, 24), child: Center(child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 3))))
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(BoxFrame.side, 0, BoxFrame.side, 10),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                        if (q == null)
+                          for (final p in c.words.split('\n')) words(Block(BlockKind.text, runs: [Run(p)]))
+                        else
+                          for (final b in q.blocks) if (b.kind != BlockKind.picture) words(b),
+                      ]),
+                    ),
+            ),
+          ),
+      ],
     );
   }
 }

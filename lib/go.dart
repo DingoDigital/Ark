@@ -1,16 +1,23 @@
 import 'package:flutter/material.dart';
 
 import 'ark.dart';
+import 'reader/quote.dart';
 import 'scripture.dart';
 import 'study.dart';
 
 /// Ways to open things from anywhere, without every screen knowing the rest.
 class Go extends InheritedWidget {
-  const Go({super.key, required this.ark, required this.cite, required this.verse, required this.document, required this.publication, required this.page, required this.sticky, required this.note, required this.newNote, required this.tab, required super.child});
+  const Go({super.key, required this.ark, required this.cite, required this.quote, required this.verse, required this.document, required this.publication, required this.page, required this.sticky, required this.note, required this.newNote, required this.tab, required this.tags, required super.child});
   final Ark ark;
 
   /// Shows a scripture in the floating box.
   final ValueChanged<Cite> cite;
+
+  /// And a place in a publication.
+  final ValueChanged<PubCite> quote;
+
+  /// Either of them, as [Ark.refs] finds them.
+  void open(Object to) => switch (to) { final Cite c => cite(c), final PubCite p => quote(p), _ => null };
   final void Function(int book, int chapter, [int? verse]) verse;
 
   /// [publication] as `Place.publication` has it.
@@ -21,6 +28,15 @@ class Go extends InheritedWidget {
   final void Function(Note note) note;
   final VoidCallback newNote;
   final void Function(Tab tab, {bool search}) tab;
+
+  /// Every tag, to change them.
+  final VoidCallback tags;
+
+  /// The same for a sheet or dialog, which stands outside the screen it's from.
+  static Widget pass(BuildContext context, Widget child) {
+    final g = of(context);
+    return Go(ark: g.ark, cite: g.cite, quote: g.quote, verse: g.verse, document: g.document, publication: g.publication, page: g.page, sticky: g.sticky, note: g.note, newNote: g.newNote, tab: g.tab, tags: g.tags, child: child);
+  }
 
   static Go? maybeOf(BuildContext context) => context.getInheritedWidgetOfExactType<Go>();
   static Go of(BuildContext context) => context.getInheritedWidgetOfExactType<Go>()!;

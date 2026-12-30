@@ -163,6 +163,7 @@ class OwnPages {
   /// Lets go of what's held outside Dart.
   void close() => pdf?.close().ignore();
   Set<String> get names => _in.keys.toSet();
+  late final places = _pub?.places() ?? const [];
 
   Uint8List? part(String path) {
     final f = _in[path];

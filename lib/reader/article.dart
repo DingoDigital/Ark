@@ -3,6 +3,8 @@ import 'dart:ui' show Rect;
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import 'quote.dart';
+
 /// A stretch of one paragraph in one style.
 class Run {
   const Run(this.text, {this.bold = false, this.italic = false, this.raised = false, this.link});
@@ -53,13 +55,19 @@ class PagePlan {
 
 /// One article or chapter, read from a page of a jw.org EPUB.
 class Article {
-  const Article(this.id, this.blocks, this.asides, {this.plan});
+  const Article(this.id, this.blocks, this.asides, {this.plan, this.refs = const {}, this.pages = const {}});
   final int id;
   final List<Block> blocks;
   final Map<String, String> asides;
 
   /// For a page that's shown just as it looks, where its words are.
   final PagePlan? plan;
+
+  /// Which of [asides] are a place in another publication.
+  final Map<String, PubCite> refs;
+
+  /// The paragraph each printed page starts in, or just before.
+  final Map<int, int> pages;
 
   String get title => blocks.where((b) => b.kind == BlockKind.heading).firstOrNull?.text ?? '';
 
@@ -69,12 +77,36 @@ class Article {
   /// out in any way: every piece of text counts, and gets a number if the file
   /// has none.
   static Article read(int id, String page, {String? from}) {
-    final body = html.parse(page).body!, asides = <String, String>{}, blocks = <Block>[];
+    final body = html.parse(page).body!, asides = <String, String>{}, blocks = <Block>[], refs = <String, PubCite>{}, pages = <int, int>{};
     for (final a in body.querySelectorAll('.extScrpCite, .groupFootnote [id^=footnote]')) {
       asides[a.id] = [
         for (final p in a.querySelectorAll('p')) p.text.replaceAll(_spaces, ' ').replaceFirst(RegExp(r'^\s*\^\s*'), '').trim(),
       ].where((t) => t.isNotEmpty).join('\n');
+      if (a.attributes['data-pub'] case final String p) {
+        int? n(String at) => int.tryParse(a.attributes['data-$at'] ?? '');
+        refs[a.id] = PubCite(p, a.attributes['data-name'] ?? '', document: n('doc'), first: n('first'), last: n('last') ?? n('first'), words: asides[a.id]!);
+      }
     }
+    final waiting = <int>[];
+    var inPid = 0;
+    void look(Element e) {
+      final pid = int.tryParse(e.attributes['data-pid'] ?? ''), was = inPid;
+      if (pid != null) {
+        inPid = pid;
+        for (final w in waiting) {
+          pages[w] = pid;
+        }
+        waiting.clear();
+      }
+      if (e.classes.contains('pageNum')) {
+        final n = int.tryParse(e.attributes['data-no'] ?? '');
+        if (n != null) inPid > 0 ? pages[n] = inPid : waiting.add(n);
+      }
+      e.children.forEach(look);
+      inPid = was;
+    }
+
+    look(body);
     void walk(Element e, bool boxed, bool item) {
       final c = e.classes, name = e.localName;
       if (const {'textarea', 'label', 'aside', 'script', 'nav', 'hr'}.contains(name)) return;
@@ -137,9 +169,9 @@ class Article {
     walk(body, false, false);
     if (from != null && blocks.every((b) => b.pid == null)) {
       var n = 0;
-      return Article(id, [for (final b in blocks) b.kind == BlockKind.picture ? b : Block(b.kind, pid: ++n, runs: b.runs, number: b.number, boxed: b.boxed)], asides);
+      return Article(id, [for (final b in blocks) b.kind == BlockKind.picture ? b : Block(b.kind, pid: ++n, runs: b.runs, number: b.number, boxed: b.boxed)], asides, refs: refs, pages: pages);
     }
-    return Article(id, blocks, asides);
+    return Article(id, blocks, asides, refs: refs, pages: pages);
   }
 
   static const _boxes = {'p', 'div', 'ul', 'ol', 'li', 'figure', 'section', 'article', 'main', 'header', 'footer', 'table', 'thead', 'tbody', 'tr', 'td', 'th', 'blockquote', 'dl', 'dt', 'dd', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'center'};

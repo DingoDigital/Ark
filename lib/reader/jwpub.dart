@@ -73,12 +73,22 @@ class JwPub {
         );
       });
 
+  static bool _has(CommonDatabase db, String table, [String? column]) => db.select('pragma table_info("$table")').any((r) => column == null || r['name'] == column);
+
+  /// The chapter and the printed pages of each part, where the file says so.
+  List<({int document, int? chapter, int first, int last})> places() => _with((db) => !_has(db, 'Document', 'FirstPageNumber')
+      ? const []
+      : [
+          for (final d in db.select('select * from Document order by DocumentId'))
+            (document: d['MepsDocumentId'] as int, chapter: d['ChapterNumber'] as int?, first: d['FirstPageNumber'] as int? ?? 0, last: d['LastPageNumber'] as int? ?? 0),
+        ]);
+
   static String? _some(Object? v) => v is String && v.trim().isNotEmpty ? v : null;
   static String _plain(String s) => s.replaceAll(RegExp('<[^>]*>'), '').replaceAll('\u200b', '').replaceAll(RegExp(r'\s+'), ' ').trim();
 
   /// One page, written the way jw.org's EPUBs are, so that it's read the same.
   Future<String> page(int document) async {
-    final (:key, :body, :notes, :quoted) = _with((db) {
+    final (:key, :body, :notes, :quoted, :from) = _with((db) {
       final p = db.select('select * from Publication').first, issue = '${p['IssueTagNumber'] ?? 0}';
       final d = db.select('select DocumentId, Content from Document where MepsDocumentId = ?', [document]).firstOrNull;
       if (d == null) throw const ShelfError('That part isn\'t in the file.');
@@ -87,6 +97,16 @@ class JwPub {
         body: d['Content'] as Uint8List?,
         notes: [for (final f in db.select('select FootnoteIndex, Content from Footnote where DocumentId = ? order by FootnoteIndex', [d['DocumentId']])) (f['FootnoteIndex'] as int, f['Content'] as Uint8List?)],
         quoted: {for (final e in db.select('select e.Link, e.Content from Extract e join DocumentExtract x on x.ExtractId = e.ExtractId where x.DocumentId = ?', [d['DocumentId']])) '${e['Link']}': e['Content'] as Uint8List?},
+        // Newer files say which publication it's from.
+        from: !_has(db, 'RefPublication') || !_has(db, 'Extract', 'RefMepsDocumentId')
+            ? const <String, Map<String, Object?>>{}
+            : {
+                for (final e in db.select('select e.Link, e.Caption, e.RefMepsDocumentId, e.RefBeginParagraphOrdinal, e.RefEndParagraphOrdinal, r.UndatedSymbol, r.IssueTagNumber, r.ShortTitle from Extract e join DocumentExtract x on x.ExtractId = e.ExtractId join RefPublication r on r.RefPublicationId = e.RefPublicationId where x.DocumentId = ? and r.MepsLanguageIndex = ?', [d['DocumentId'], p['MepsLanguageIndex']]))
+                  '${e['Link']}': {
+                    'pub': '${e['UndatedSymbol']}|${int.tryParse('${e['IssueTagNumber'] ?? 0}') ?? 0}', 'doc': e['RefMepsDocumentId'], 'first': e['RefBeginParagraphOrdinal'], 'last': e['RefEndParagraphOrdinal'], //
+                    'name': _plain('${_some(e['Caption'])?.split('<span class="etitle">').first ?? _some(e['ShortTitle']) ?? e['UndatedSymbol']}'),
+                  },
+              },
       );
     });
     final page = html.parseFragment(await _words(body, key), container: 'body');
@@ -106,7 +126,8 @@ class JwPub {
         asides.write('<div class="extScrpCite" id="citation-$n"><p>${books[v[0] - 1].name} ${v[1]}:${v[2]}$last</p></div>');
       } else if (quoted[to.replaceFirst('jwpub://', '').split(r'$').first] ?? quoted[to.replaceFirst('jwpub://', '')] case final Uint8List words) {
         a.attributes['href'] = '#extract-${++n}';
-        asides.write('<div class="extScrpCite" id="extract-$n">${await _words(words, key)}</div>');
+        final f = from[to.replaceFirst('jwpub://', '').split(r'$').first] ?? from[to.replaceFirst('jwpub://', '')] ?? const {};
+        asides.write('<div class="extScrpCite" id="extract-$n"${[for (final MapEntry(:key, :value) in f.entries) if (value != null) ' data-$key="${const HtmlEscape().convert('$value')}"'].join()}>${await _words(words, key)}</div>');
       }
     }
     for (final s in page.querySelectorAll('span[data-fnid]')) {

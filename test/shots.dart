@@ -12,6 +12,7 @@ import 'package:ark/boat.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
+import 'package:ark/tags.dart';
 import 'package:ark/writing.dart' show PageEditor;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -228,9 +229,43 @@ void main() {
         await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -220));
         await settle(t);
         await shot(t, '$name-35-ribbon');
+        await t.ensureVisible(find.bySemanticsLabel(RegExp('Change the table')).first);
+        await settle(t);
         await t.tap(find.bySemanticsLabel(RegExp('Change the table')).first);
         await shot(t, '$name-34-table');
         await t.tap(find.text('Done'));
+        await settle(t);
+        await back();
+      });
+      await part('tags', () async {
+        await t.runAsync(() async {
+          for (final (i, v) in [(0, 2), (1, 16), (2, null)]) {
+            await ark.setBookmark('nwtsty|0|0|||||1 $i', ark.bookmarkAt(Put(Place.verse(45, 12 - i), block: v == null ? null : [2, v])));
+          }
+        });
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => TagsPage(ark: ark, onOpen: (_) {})));
+        await settle(t);
+        await shot(t, '$name-36-tags');
+        await back();
+        await go('Bible');
+        await t.tap(find.text('Ro').hitTestable().first);
+        await settle(t);
+        await t.tap(find.byTooltip('Bookmarks').hitTestable().first);
+        await settle(t);
+        await shot(t, '$name-37-bookmarks');
+        await t.tap(find.byTooltip(RegExp('^Change ')).hitTestable().first);
+        await shot(t, '$name-38-bookmark-menu');
+      });
+      await part('quote', () async {
+        await t.runAsync(() => ark.save([(kind: 'note', id: 'zz', fields: {'title': 'For the study', 'text': 'Compare w26.01 2 ¶1 with Romans 12:2, and see cl chap. 5.', 'modified': DateTime.now().toUtc().toIso8601String()})]));
+        await settle(t);
+        await go('Notes');
+        await t.tap(find.text('For the study').hitTestable().first);
+        await settle(t);
+        await t.tap(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).hitTestable().first);
+        await settle(t, until: () => find.textContaining('stand here', findRichText: true).evaluate().isNotEmpty);
+        await shot(t, '$name-39-quote');
+        await t.tap(find.byTooltip('Close').hitTestable().last);
         await settle(t);
         await back();
       });

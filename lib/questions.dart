@@ -8,7 +8,6 @@ import 'passages.dart';
 import 'reader/article.dart';
 import 'study.dart';
 import 'vault/change.dart';
-import 'writing.dart' show putName;
 
 /// One thing with everything about it that's in question.
 class Matter {
