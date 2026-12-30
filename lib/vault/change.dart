@@ -218,7 +218,7 @@ extension on (int, String) {
 
 /// All records, built from changes.
 class Records {
-  final _records = <String, Record>{};
+  final _records = <String, Record>{}, _kinds = <String, List<Record>>{};
   final _history = <String, List<Change>>{}; // each writer's, in order
   final _waiting = <(String, int), Change>{};
 
@@ -234,7 +234,7 @@ class Records {
   Iterable<Change> get waiting => _waiting.values;
 
   Iterable<Record> get all => _records.values;
-  Iterable<Record> of(String kind) => all.where((r) => r.kind == kind && !r.gone);
+  Iterable<Record> of(String kind) => (_kinds[kind] ?? const <Record>[]).where((r) => !r.gone);
   Record? operator [](String key) => _records[key];
   List<Conflict> get conflicts => [for (final r in all) ...r.conflicts];
 
@@ -260,6 +260,12 @@ class Records {
   /// Everything as it was at [when], going by the clocks of the devices.
   Records asOf(DateTime when) => Records()..add(since(const {}).where((c) => c.at <= when.millisecondsSinceEpoch));
 
+  Record _fresh(Change c) {
+    final r = Record(c.kind, c.id);
+    (_kinds[c.kind] ??= []).add(r);
+    return r;
+  }
+
   bool _ready(Change c) => c.seq == count(c.device) + 1 && c.seen.entries.every((s) => count(s.key) >= s.value);
 
   /// Takes changes in any order, any number of times. Returns the ones that
@@ -279,7 +285,7 @@ class Records {
       for (final c in _waiting.values.toList()..sort((a, b) => a.seq.compareTo(b.seq))) {
         if (!_ready(c)) continue;
         (_history[c.device] ??= []).add(c);
-        (_records[c.key] ??= Record(c.kind, c.id)).take(c);
+        (_records[c.key] ??= _fresh(c)).take(c);
         _waiting.remove((c.device, c.seq));
         done.add(c);
       }

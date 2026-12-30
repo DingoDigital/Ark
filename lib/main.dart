@@ -21,6 +21,7 @@ void main(List<String> args) {
     yield LicenseEntryWithLineBreaks(['Gentium Book Plus'], await rootBundle.loadString('fonts/OFL-gentium-book-plus.txt'));
     yield LicenseEntryWithLineBreaks(['Nunito'], await rootBundle.loadString('fonts/OFL-nunito.txt'));
     yield LicenseEntryWithLineBreaks(['Noto Sans'], await rootBundle.loadString('fonts/OFL-noto-sans.txt'));
+    yield LicenseEntryWithLineBreaks(['English word list (SCOWL)'], await rootBundle.loadString('words/LICENCE.txt'));
   });
   final ark = Ark()..start();
   if (Platform.isWindows) unawaited(_place());
@@ -37,7 +38,25 @@ Future<void> _place() async {
   await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
   await Future<void>.delayed(const Duration(milliseconds: 60));
   w.shown();
-  Timer.periodic(const Duration(seconds: 4), (_) => w.keep());
+  // When it's left or its size changes; now and then for one that only moved.
+  _Placed(w);
+  Timer.periodic(const Duration(minutes: 1), (_) => w.keep());
+}
+
+class _Placed with WidgetsBindingObserver {
+  _Placed(this.window) {
+    WidgetsBinding.instance.addObserver(this);
+  }
+  final Window window;
+  Timer? _soon;
+  @override
+  void didChangeMetrics() {
+    _soon?.cancel();
+    _soon = Timer(const Duration(milliseconds: 700), window.keep);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => window.keep();
 }
 
 class App extends StatefulWidget {
@@ -65,7 +84,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.hidden) _left = DateTime.now();
+    if (state == AppLifecycleState.hidden) {
+      _left = DateTime.now();
+      widget.ark.leaving();
+    }
     if (state == AppLifecycleState.resumed && _left != null) {
       if (DateTime.now().difference(_left!) >= Duration(seconds: widget.ark.lockAfter)) widget.ark.lockNow();
       _left = null;

@@ -174,6 +174,14 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     }
   }
 
+  /// The tab with a page that has the window to itself.
+  Tab? _alone;
+  void _wide(Widget page) {
+    final t = _tab;
+    setState(() => _alone = t);
+    _navs[t]!.currentState!.push(MaterialPageRoute<void>(builder: (_) => page)).then((_) => mounted ? setState(() => _alone = null) : null);
+  }
+
   void _push(Widget page) => _navs[_tab]!.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
 
   void _go(Tab t, {bool search = false}) {
@@ -284,6 +292,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           note: (n) => _push(NotePage(ark: ark, id: n.id, note: n)),
           newNote: () => _push(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
+          whole: _wide,
           tags: () => _push(TagsPage(ark: ark, onOpen: (t) {
             _go(Tab.notes);
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -318,7 +327,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     )),
           ])),
         );
-        final typing = MediaQuery.viewInsetsOf(context).bottom > 0, one = MediaQuery.textScalerOf(context).scale(10) > 15;
+        final typing = MediaQuery.viewInsetsOf(context).bottom > 0, alone = _alone == _tab, one = MediaQuery.textScalerOf(context).scale(10) > 15;
         return PopScope(
           canPop: _tab == Tab.home && !(_deep[_tab] ?? false),
           onPopInvokedWithResult: (popped, _) {
@@ -336,7 +345,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           },
           child: Scaffold(
             body: Row(children: [
-              if (wide)
+              if (wide && !alone)
                 Material(
                   color: look.rail,
                   child: Align(
@@ -376,8 +385,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ),
                   ),
                 ),
-              if (wide && look.rail == look.page && look.edged) Container(width: 1, color: look.line),
-              Expanded(child: Stack(children: [Positioned.fill(child: body), Positioned.fill(
+              if (wide && !alone && look.rail == look.page && look.edged) Container(width: 1, color: look.line),
+              Expanded(key: const ValueKey('pages'), child: Stack(children: [Positioned.fill(child: body), Positioned.fill(
                   child: AnimatedSwitcher(
                     duration: Duration(milliseconds: still(context) ? 0 : 200),
                     reverseDuration: Duration(milliseconds: still(context) ? 0 : 130),
@@ -388,7 +397,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ),
                 )])),
             ]),
-            bottomNavigationBar: wide || typing
+            bottomNavigationBar: wide || typing || alone
                 ? null
                 : NavigationBar(
                     height: 66,

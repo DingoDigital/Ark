@@ -1,0 +1,299 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_quill/flutter_quill.dart' as q;
+// The lines as they're laid out: the editor has no other way to say where a
+// word stands.
+// ignore_for_file: implementation_imports
+import 'package:flutter_quill/src/editor/widgets/box.dart' show RenderContentProxyBox;
+import 'package:flutter_quill/src/editor/widgets/text/text_line.dart' show RenderEditableTextLine;
+
+import 'ark.dart';
+import 'go.dart';
+import 'look.dart';
+import 'motion.dart';
+import 'parts.dart';
+import 'reader/quote.dart';
+import 'scripture.dart';
+import 'spell.dart';
+import 'writing.dart' show Sheet;
+
+typedef QuillLine = q.Line;
+
+enum Under { scripture, spelling, grammar }
+
+/// Something in a line that's written: letters [from] to [to], and what's
+/// there: a scripture, or a [Flaw].
+typedef Found = ({int from, int to, Under kind, Object what});
+
+/// Draws lines under what's being written, without a hand in the words
+/// themselves: scriptures as they're recognised, spelling in red, grammar in
+/// blue. A tap on one says what can be done.
+class Underlined extends StatefulWidget {
+  const Underlined({super.key, required this.ark, required this.sheet, required this.child});
+  final Ark ark;
+  final Sheet sheet;
+  final Widget child;
+  @override
+  State<Underlined> createState() => _UnderlinedState();
+}
+
+class _UnderlinedState extends State<Underlined> {
+  final _box = GlobalKey();
+  OverlayEntry? _offer;
+  Offset? _down;
+  Sheet get sheet => widget.sheet;
+
+  @override
+  void initState() {
+    super.initState();
+    sheet.control.addListener(_moved);
+  }
+
+  @override
+  void dispose() {
+    sheet.control.removeListener(_moved);
+    _close();
+    super.dispose();
+  }
+
+  void _moved() => _close();
+
+  void _close() {
+    _offer?.remove();
+    _offer?.dispose();
+    _offer = null;
+  }
+
+  // What's in each line stays known until its words change.
+  final _known = <String, (int, List<Found>)>{};
+  int _turn = 0;
+  List<Found> _find(String text) {
+    if (_known[text] case (final turn, final had) when turn == _turn) return had;
+    if (_known.length > 600) _known.clear();
+    final refs = widget.ark.refs(text);
+    final all = <Found>[
+      for (final r in refs) (from: r.start, to: r.end, kind: Under.scripture, what: r.to),
+      for (final f in widget.ark.words.line(text))
+        if (refs.every((r) => f.to <= r.start || f.from >= r.end)) (from: f.from, to: f.to, kind: f.grammar ? Under.grammar : Under.spelling, what: f),
+    ];
+    _known[text] = (_turn, all);
+    return all;
+  }
+
+  void _tap(PointerUpEvent e) {
+    final d = _down;
+    _down = null;
+    if (d == null || (e.position - d).distance > 8) return;
+    // The editor puts the cursor there first.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => _ask(e.position))
+      ..ensureVisualUpdate();
+  }
+
+  void _ask(Offset at) {
+    final me = mounted ? _box.currentContext?.findRenderObject() : null;
+    if (me is! RenderBox || !me.attached) return;
+    final here = me.globalToLocal(at);
+    for (final l in _linesOf(sheet, me)) {
+      if (!(l.at & l.box.size).inflate(2).contains(here)) continue;
+      final text = l.line.toPlainText();
+      for (final f in _find(text)) {
+        final rects = l.rects(f);
+        if (!rects.any((r) => r.inflate(3).contains(here))) continue;
+        final r = rects.first;
+        return _show(f, l.line.documentOffset, text.substring(f.from, f.to), me.localToGlobal(r.topLeft) & r.size);
+      }
+    }
+  }
+
+  void _put(int from, String was, String now) {
+    _close();
+    final c = sheet.control, plain = c.document.toPlainText();
+    // Something may have been typed meanwhile.
+    if (from + was.length > plain.length || plain.substring(from, from + was.length) != was) return;
+    c.replaceText(from, was.length, now, TextSelection.collapsed(offset: from + now.length));
+  }
+
+  void _show(Found f, int start, String word, Rect at) {
+    _close();
+    final over = Overlay.maybeOf(context), go = Go.maybeOf(context), ark = widget.ark, from = start + f.from;
+    if (over == null) return;
+    final what = f.what;
+    if (what is! Flaw && go == null) return;
+    final flaw = what is Flaw ? what : null, better = flaw == null ? const <String>[] : flaw.grammar ? flaw.better : ark.words.suggest(word);
+    final face = over.context.findRenderObject()! as RenderBox, spot = face.globalToLocal(at.topLeft) & at.size;
+    final entry = OverlayEntry(
+      builder: (context) {
+        final look = Look.of(context);
+        return CustomSingleChildLayout(
+          delegate: _Under(spot),
+          child: TapRegion(
+            onTapOutside: (_) => _close(),
+            child: ExcludeFocus(
+              child: Arrive(
+                child: Material(
+                  color: look.card,
+                  elevation: 6,
+                  shadowColor: Colors.black.withValues(alpha: .35),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: look.line)),
+                  child: Padding(
+                    padding: const EdgeInsets.all(10),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      if (flaw != null && flaw.why.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(6, 0, 6, 8), child: Text(flaw.why, style: TextStyle(fontSize: 13, color: look.quiet))),
+                      Wrap(spacing: 6, runSpacing: 6, children: [
+                        if (flaw == null)
+                          Pill('Open ${switch (what) { final Cite c => c.name, final PubCite p => p.name, _ => '' }}', icon: Icons.menu_book_rounded, onTap: () {
+                            _close();
+                            go!.open(what);
+                          }),
+                        for (final b in better) Pill(b, onTap: () => _put(from, word, b)),
+                        if (flaw != null && !flaw.grammar) ...[
+                          if (better.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(6, 8, 6, 6), child: Text('Nothing like it is known.', style: TextStyle(fontSize: 14, color: look.quiet))),
+                          Pill('Add to dictionary', icon: Icons.add_rounded, onTap: () {
+                            _close();
+                            ark.ownWord(word);
+                          }),
+                        ],
+                      ]),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    over.insert(_offer = entry);
+  }
+
+  @override
+  Widget build(BuildContext context) => RepaintBoundary(
+        child: Listener(
+          onPointerDown: (e) => _down = e.position,
+          onPointerUp: _tap,
+          child: ListenableBuilder(
+            listenable: widget.ark.words,
+            child: widget.child,
+            builder: (context, child) {
+              _turn++;
+              return CustomPaint(key: _box, foregroundPainter: _Lines(this, Look.of(context), _turn), child: child);
+            },
+          ),
+        ),
+      );
+}
+
+class _Under extends SingleChildLayoutDelegate {
+  const _Under(this.at);
+  final Rect at;
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(maxWidth: (c.maxWidth - 16).clamp(0, 380), maxHeight: c.maxHeight);
+  @override
+  Offset getPositionForChild(Size size, Size child) {
+    final under = at.bottom + 8, y = under + child.height < size.height - 8 ? under : at.top - child.height - 8;
+    return Offset(at.left.clamp(8.0, (size.width - child.width - 8).clamp(8.0, double.infinity)), y.clamp(8.0, double.infinity));
+  }
+
+  @override
+  bool shouldRelayout(_Under old) => old.at != at;
+}
+
+/// One line of the editor, and where it stands on the paper.
+class _Laid {
+  _Laid(this.box, this.words, this.line, this.at);
+  final RenderEditableTextLine box;
+  final RenderParagraph words;
+  final QuillLine line;
+  final Offset at;
+
+  List<Rect> rects(Found f) {
+    final by = MatrixUtils.getAsTranslation(words.getTransformTo(box)) ?? Offset.zero;
+    return [for (final b in words.getBoxesForSelection(TextSelection(baseOffset: f.from, extentOffset: f.to))) b.toRect().shift(at + by)];
+  }
+}
+
+List<_Laid> _linesOf(Sheet sheet, RenderObject paper) {
+  final out = <_Laid>[], e = sheet.editor.currentState?.renderEditor;
+  if (e == null || !e.attached || !e.hasSize) return out;
+  RenderParagraph? words(RenderObject o) {
+    RenderParagraph? got;
+    o.visitChildren((c) => got ??= c is RenderContentProxyBox ? _first(c) : null);
+    return got;
+  }
+
+  void look(RenderObject o, Offset at) => o.visitChildren((c) {
+        if (c is! RenderBox) return;
+        final here = at + (c.parentData is BoxParentData ? (c.parentData! as BoxParentData).offset : Offset.zero);
+        if (c is RenderEditableTextLine) {
+          if (words(c) case final RenderParagraph p) out.add(_Laid(c, p, c.line, here));
+        } else {
+          look(c, here);
+        }
+      });
+  look(e, MatrixUtils.getAsTranslation(e.getTransformTo(paper)) ?? Offset.zero);
+  return out;
+}
+
+RenderParagraph? _first(RenderObject o) {
+  if (o is RenderParagraph) return o;
+  RenderParagraph? got;
+  o.visitChildren((c) => got ??= _first(c));
+  return got;
+}
+
+class _Lines extends CustomPainter {
+  _Lines(this.of, this.look, this.turn);
+  final _UnderlinedState of;
+  final Look look;
+  final int turn;
+
+  // Where the lines go, until the words or their room change: the cursor
+  // blinks twice a second, and nothing else is different then.
+  static final _drawn = Expando<(String, Size, int, bool, List<(Under, Rect)>)>();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paper = of._box.currentContext?.findRenderObject(), sheet = of.sheet;
+    if (paper == null) return;
+    final s = sheet.control.selection, seen = canvas.getLocalClipBounds();
+    for (final l in _linesOf(sheet, paper)) {
+      if (!seen.isEmpty && !seen.overlaps(l.at & l.box.size)) continue;
+      final text = l.line.toPlainText(), cursor = s.isCollapsed && sheet.focus.hasFocus ? s.extentOffset - l.line.documentOffset : -1;
+      final found = of._find(text);
+      if (found.isEmpty) continue;
+      // The word that's being typed isn't wrong yet.
+      final open = found.where((f) => f.kind != Under.scripture && f.to == cursor).firstOrNull;
+      var had = _drawn[l.box];
+      if (had == null || had.$1 != text || had.$2 != l.box.size || had.$3 != turn || had.$4 != (open != null) || open != null) {
+        had = (text, l.box.size, turn, open != null, [for (final f in found) if (f != open) for (final r in l.rects(f)) (f.kind, r.shift(-l.at))]);
+        _drawn[l.box] = had;
+      }
+      for (final (kind, r) in had.$5) {
+        _line(canvas, kind, r.shift(l.at));
+      }
+    }
+  }
+
+  void _line(Canvas canvas, Under kind, Rect r) {
+    final y = r.bottom - r.height * .1;
+    if (kind == Under.scripture) {
+      canvas.drawLine(Offset(r.left, y), Offset(r.right, y), Paint()
+        ..color = look.accent
+        ..strokeWidth = 1.6);
+      return;
+    }
+    final colour = kind == Under.spelling ? (look.dark ? const Color(0xFFFF8A80) : const Color(0xFFD32F2F)) : (look.dark ? const Color(0xFF82B1FF) : const Color(0xFF1E63D0));
+    final wave = Path()..moveTo(r.left, y);
+    for (var x = r.left, up = true; x < r.right; x += 3, up = !up) {
+      wave.lineTo((x + 3).clamp(r.left, r.right), y + (up ? 2.6 : 0));
+    }
+    canvas.drawPath(wave, Paint()
+      ..color = colour
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3);
+  }
+
+  @override
+  bool shouldRepaint(_Lines old) => old.turn != turn || old.look != look;
+}

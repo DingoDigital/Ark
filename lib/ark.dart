@@ -30,6 +30,7 @@ import 'reader/words.dart';
 import 'rich.dart' show Picture;
 import 'scripture.dart';
 import 'sound.dart';
+import 'spell.dart';
 import 'copies.dart';
 import 'study.dart';
 import 'update.dart';
@@ -114,6 +115,10 @@ String putName(Put p) {
 
 String publicationNameOf(Place at) => publicationName(at.publication);
 
+class Steps extends ChangeNotifier {
+  void tell() => notifyListeners();
+}
+
 class Read {
   const Read(this.at, this.title);
   final Place at;
@@ -122,6 +127,9 @@ class Read {
 
 /// Whatever is being written now: saves it, and throws if that didn't work.
 final openWriters = <Future<void> Function()>{};
+
+/// When the last letter was typed, while whatever it's in is still open.
+DateTime? typedAt;
 Future<void> saveAll() => Future.wait([for (final w in openWriters.toList()) w()]);
 
 /// Everything the screens need, on top of the vault.
@@ -168,7 +176,9 @@ class Ark extends ChangeNotifier {
       if (b != null) _bibles[c] = b;
     }
     _bibles.removeWhere((c, _) => c != bibleCode && c != boxCode);
+    _refs.clear();
     notifyListeners();
+    unawaited(_learnBibles().onError((_, _) {}));
   }
 
   /// Reads in [code] from now on; fetched first if it isn't here yet. Says
@@ -195,6 +205,36 @@ class Ark extends ChangeNotifier {
   String get recoveryKey => _secret!.recoveryKey;
   File get _file => File('$folder/ark.vault');
 
+  /// Spelling, and what's taken for right.
+  final words = Speller();
+  Future<void>? _wordsOpen;
+  static const _mine = 'word:';
+  void _tellWords() => words.set(
+        spelling: choice('spelling', true),
+        grammar: choice('grammar', true),
+        fixSpelling: choice('fix spelling', false),
+        fixGrammar: choice('fix grammar', false),
+        mine: {for (final r in records.of('setting')) if (r.id.startsWith(_mine) && r['on'] == true) r.id.substring(_mine.length)},
+      );
+
+  /// His own dictionary, the same on every device.
+  Future<void> ownWord(String word, {bool on = true}) => save([(kind: 'setting', id: '$_mine${word.trim().toLowerCase().replaceAll('’', "'")}', fields: {'on': on})]);
+
+  /// Learns the words of an article that no dictionary has. Those of his own
+  /// files are only known while Ark is open.
+  Future<void> learnFrom(String publication, int document, Iterable<String> text) async {
+    await _wordsOpen;
+    final his = isOwn(publication);
+    await words.learn(his ? 'own $document' : '$publication $document', text.toList(), keep: !his);
+  }
+
+  Future<void> _learnBibles() async {
+    await _wordsOpen;
+    for (final b in _bibles.values.toList()) {
+      if (b.english84 && !words.knowsSource('bible ${b.code}')) await words.learn('bible ${b.code}', b.everything);
+    }
+  }
+
   Study? _study;
   Study get study => _study ??= Study.from(records, own: {for (final f in own) for (final p in f.parts) p.document: p.title});
   List<Conflict>? _questions;
@@ -202,6 +242,7 @@ class Ark extends ChangeNotifier {
 
   void _changed() {
     _study = _questions = null;
+    _tellWords();
     notifyListeners();
   }
 
@@ -248,6 +289,7 @@ class Ark extends ChangeNotifier {
     _study = _questions = null;
     _ownChanged();
     _to(Stage.open);
+    unawaited(_wordsOpen = words.open(folder!).then((_) => _tellWords()).onError((_, _) {}));
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
@@ -974,6 +1016,7 @@ class Ark extends ChangeNotifier {
     syncState = '';
     syncTrouble = offline = false;
     notifyListeners();
+    steps.tell();
   }
 
   Future<void> _hangUp() async {
@@ -984,11 +1027,26 @@ class Ark extends ChangeNotifier {
     _relay = null;
   }
 
-  void _syncSoon([Duration wait = const Duration(seconds: 2)]) {
+  /// While somebody is writing it waits longer: every round wakes the radio,
+  /// and each pause between two sentences is a save.
+  void _syncSoon([Duration? wait]) {
     if (_vault == null || !syncing || _closed) return;
+    final writing = typedAt != null && DateTime.now().difference(typedAt!) < const Duration(seconds: 10);
+    // Asked again and again, it still goes across now and then.
+    if (wait == null && writing && (_soon?.isActive ?? false)) return;
     _soon?.cancel();
-    _soon = Timer(wait, syncNow);
+    _soon = Timer(wait ?? Duration(seconds: writing ? 20 : 2), syncNow);
   }
+
+  /// Ark goes to the background: what's waiting goes across now.
+  void leaving() {
+    typedAt = null;
+    if (_soon?.isActive ?? false) _syncSoon(const Duration(milliseconds: 500));
+  }
+
+  /// How far syncing is, apart from everything else: it says nothing about
+  /// the notes, so the pages needn't be drawn again for it.
+  final steps = Steps();
 
   Future<void> syncNow() async {
     if (_vault == null || !syncing || _closed) return;
@@ -1000,7 +1058,7 @@ class Ark extends ChangeNotifier {
     var came = false;
     final before = '${records.seen}';
     if (syncState.isEmpty) syncState = 'Checking…';
-    notifyListeners();
+    steps.tell();
     try {
       final relay = _relay ??= await Relay.open(_secret!, host: host ?? Relay.home);
       final r = await Sync(vault, relay, _secret!).round();
@@ -1026,7 +1084,10 @@ class Ark extends ChangeNotifier {
     } finally {
       _busy = false;
       // Nothing new: the screens needn't be worked out again.
-      if (!_closed) '${records.seen}' == before && !came ? notifyListeners() : _changed();
+      if (!_closed) {
+        if ('${records.seen}' != before || came) _changed();
+        steps.tell();
+      }
     }
     if (_again) {
       _again = false;
@@ -1053,7 +1114,10 @@ class Ark extends ChangeNotifier {
 
   /// Choices for this device alone.
   T choice<T>(String name, T usual) => _vault != null && vault.local('choice $name') is T ? vault.local('choice $name') as T : usual;
-  Future<void> choose(String name, Object value) => _keep({'choice $name': value});
+  Future<void> choose(String name, Object value) async {
+    await _keep({'choice $name': value});
+    _tellWords();
+  }
 
   /// The size of the letters you read and write, as it was chosen. [letters]
   /// takes out the app's own size, so the two don't touch each other.
@@ -1065,6 +1129,9 @@ class Ark extends ChangeNotifier {
   double get spacing => choice('spacing', 1.5);
   String get face => choice('face', serif);
   bool get notesBeside => choice('beside', true);
+
+  /// Notes in a chapter or article, or only its text.
+  bool get notesShown => choice('notes shown', true);
 
   /// A PDF as it looks, or only its words.
   bool get pdfAsPage => choice('pdf page', true);
@@ -1078,6 +1145,15 @@ class Ark extends ChangeNotifier {
   /// Everything a text refers to, in order: scriptures, and places in other
   /// publications.
   List<({int start, int end, Object to})> refs(String text) {
+    // Nothing without a number refers to anything.
+    if (!_digit.hasMatch(text)) return const [];
+    if (_refs.length > 3000) _refs.clear();
+    return _refs[text] ??= _refsIn(text);
+  }
+
+  static final _digit = RegExp(r'\d');
+  final _refs = <String, List<({int start, int end, Object to})>>{};
+  List<({int start, int end, Object to})> _refsIn(String text) {
     final verses = cites(text);
     return [
       for (final c in verses) (start: c.start, end: c.end, to: c),
@@ -1169,6 +1245,8 @@ class Ark extends ChangeNotifier {
         notifyListeners();
       }, which);
       if (which == bibleCode || which == boxCode) _bibles[which] = got;
+      _refs.clear();
+      unawaited(_learnBibles().onError((_, _) {}));
       keptBibles = await Bible.kept(folder!);
       return null;
     } on FormatException {

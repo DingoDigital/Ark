@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show setEquals;
+
 import 'change.dart';
 import 'keys.dart';
 import 'vault.dart';
@@ -77,7 +79,8 @@ class Sync {
       if (held.isNotEmpty && gap != null) held.add(gap);
       return {
         'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has},
-        'sync files': [...boxed!],
+        // Often hundreds of names, and seldom one more.
+        if (!setEquals((vault.local('sync files') as List?)?.toSet(), boxed)) 'sync files': [...boxed!],
       };
     }
 

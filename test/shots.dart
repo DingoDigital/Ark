@@ -14,6 +14,7 @@ import 'package:ark/boat.dart';
 import 'package:ark/backups.dart';
 import 'package:ark/bubble.dart';
 import 'package:ark/desktop.dart';
+import 'package:ark/go.dart' show Go;
 import 'package:ark/history.dart';
 import 'package:ark/jw/folder.dart';
 import 'package:ark/notes.dart';
@@ -25,7 +26,7 @@ import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/tags.dart';
-import 'package:ark/writing.dart' show PageEditor;
+import 'package:ark/writing.dart' show PageEditor, SheetField;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -127,6 +128,44 @@ void main() {
       }
 
       await part('home', () => shot(t, '$name-01-home'));
+      // Long notes and many of them, beside the text, hidden, and one written on
+      // the whole window with mistakes in it.
+      await part('beside', () async {
+        String some(int n) => [for (var i = 0; i < n; i++) 'A sentence of a long note, number ${i + 1}, that goes on for a while. ${i == 1 ? 'Compare Deuteronomy 12:5.' : ''}'].join('\n');
+        await t.runAsync(() async {
+          for (final (v, n) in const [(1, 14), (2, 3), (3, 9), (4, 1), (9, 12)]) {
+            await ark.saveNote('long $v', title: 'Long note on verse $v', text: some(n), colour: v % 6 + 1, put: Put(const Place.verse(5, 6), block: [2, v]));
+          }
+        });
+        final where = Go.of(t.element(find.byType(Scaffold).last));
+        where.verse(5, 6);
+        await shot(t, '$name-60-beside');
+        final more = find.bySemanticsLabel('Show the whole note').hitTestable();
+        if (more.evaluate().isNotEmpty) await t.tap(more.first);
+        await shot(t, '$name-61-unfolded');
+        await t.tap(find.byTooltip('Hide the notes').hitTestable());
+        await shot(t, '$name-62-hidden');
+        await t.tap(find.byTooltip('Show the notes').hitTestable());
+        await settle(t);
+        await t.ensureVisible(find.text('Long note on verse 2'));
+        await settle(t);
+        await t.tap(find.text('Long note on verse 2').hitTestable());
+        await shot(t, '$name-63-open');
+        await t.ensureVisible(find.byTooltip('Write on the whole screen'));
+        await settle(t);
+        await t.tap(find.byTooltip('Write on the whole screen').hitTestable());
+        await settle(t);
+        final q = t.widget<SheetField>(find.byType(SheetField).hitTestable().first).sheet.control;
+        q.replaceText(0, 0, 'I recieve a apple in Deuteronomy 12:5, teh colour of the color. ', const TextSelection.collapsed(offset: 64));
+        await shot(t, '$name-64-whole');
+        final e = t.getRect(find.byType(SheetField).hitTestable().first);
+        await t.tapAt(e.topLeft + const Offset(40, 14));
+        await shot(t, '$name-65-word');
+        await t.tapAt(e.topLeft + const Offset(250, 14));
+        await shot(t, '$name-66-tap');
+        await back();
+        await back();
+      });
       await part('bible', () async {
         await go('Bible');
         await shot(t, '$name-02-bible');

@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'beside.dart';
 import 'bubble.dart';
 import 'go.dart';
 import 'jw/place.dart';
@@ -14,6 +15,7 @@ import 'look.dart';
 import 'mark_bar.dart';
 import 'marking.dart';
 import 'motion.dart';
+import 'notes.dart' show NotePage;
 import 'page_view.dart';
 import 'parts.dart';
 import 'reader/article.dart';
@@ -55,6 +57,18 @@ class Passage {
 /// line was.
 typedef _Picked = ({Passage on, List<Words> words, Map<int, List<bool>> solid, String text, Rect at, Mark? mark});
 
+/// Shows the notes, or only the text.
+class NotesButton extends StatelessWidget {
+  const NotesButton({super.key, required this.ark});
+  final Ark ark;
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: ark.notesShown ? 'Hide the notes' : 'Show the notes',
+        icon: Icon(ark.notesShown ? Icons.speaker_notes_outlined : Icons.speaker_notes_off_outlined),
+        onPressed: () => ark.choose('notes shown', !ark.notesShown),
+      );
+}
+
 /// Text with its notes beside it, or under it on a phone. Tapping a line offers
 /// a note on it, a verse's number writes one at once, and tapping a note
 /// changes it in place: not a letter moves.
@@ -89,6 +103,9 @@ class _PassagesState extends State<Passages> {
 
   /// Each note keeps its place on the page, read or written.
   final _slots = <String, GlobalKey>{};
+
+  /// Long notes that are shown in full.
+  final _full = <String>{};
   Offset? _tap;
   (int, String)? _aside;
 
@@ -305,6 +322,15 @@ class _PassagesState extends State<Passages> {
     });
   }
 
+  /// The same note with the window to itself.
+  void _whole(Note? now, Put? put, TextSelection cursor) {
+    final o = _open;
+    if (o == null) return;
+    final page = NotePage(ark: widget.ark, id: o.id, note: now, put: put, quote: o.quote, cursor: cursor), go = Go.of(context);
+    _done();
+    go.whole == null ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)).ignore() : go.whole!(page);
+  }
+
   void _done() {
     if (_open == null) return;
     if (_above && _scroll.hasClients) _scroll.position.correctPixels((_scroll.offset - Tools.height).clamp(0.0, double.infinity));
@@ -312,12 +338,16 @@ class _PassagesState extends State<Passages> {
   }
 
   /// Room for the verses' numbers, where there are any.
-  double get _gutter => widget.all.any((p) => p.number != null) ? 48 : 10;
+  late double _gutter;
+  double get _room => widget.all.any((p) => p.number != null) ? 48 : 10;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.pages.isNotEmpty);
-        final beside = box.maxWidth >= 720 && widget.ark.notesBeside && any, open = _open;
+        // Without the notes the text is in the middle, and stays there while one
+        // is written.
+        final shown = widget.ark.notesShown, any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.pages.isNotEmpty);
+        final beside = box.maxWidth >= 720 && widget.ark.notesBeside && shown && any, open = _open;
+        _gutter = _room;
         final page = SingleChildScrollView(
           controller: _scroll,
           child: Builder(builder: (context) {
@@ -341,7 +371,7 @@ class _PassagesState extends State<Passages> {
             );
           }),
         );
-        final k = _picked, tools = open == null ? null : Tools(key: ObjectKey(open.sheet), sheet: open.sheet, below: !_above);
+        final k = _picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet, below: !_above));
         return Column(children: [
           if (_above) ?tools,
           Expanded(
@@ -420,30 +450,14 @@ class _PassagesState extends State<Passages> {
     ];
   }
 
-  /// A verse's notes stand beside it, and the verses after it go on next to
-  /// them, so a verse with many notes leaves no hole in the text.
+  /// The text goes on without a gap, whatever is written beside it.
   List<Widget> _beside(SelectionRegistrar? here) {
-    final out = <Widget>[];
-    var texts = <Widget>[], notes = <Widget>[];
-    void close() {
-      if (texts.isEmpty) return;
-      final t = texts, n = notes;
-      out.add(Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Expanded(flex: 6, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: t)),
-        const SizedBox(width: 24),
-        Expanded(flex: 5, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: n)),
-      ]));
-      (texts, notes) = (<Widget>[], <Widget>[]);
-    }
-
-    for (final p in widget.all) {
+    final notes = <({int at, String? name, Widget note})>[];
+    for (final (i, p) in widget.all.indexed) {
       final w = _written(p);
-      if (w.isNotEmpty) close();
-      if (w.isNotEmpty) notes = w;
-      texts.add(_row(p, here, under: false));
+      if (w.isNotEmpty) notes.add((at: i, name: p.number, note: Column(key: ValueKey(('notes', p.id)), crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: w)));
     }
-    close();
-    return out;
+    return [Beside(text: [for (final p in widget.all) _row(p, here, under: false)], notes: notes)];
   }
 
   /// The notes on [p], and the one being written first.
@@ -452,47 +466,61 @@ class _PassagesState extends State<Passages> {
     Widget slot(String id, Widget child) => RepaintBoundary(key: _slots[id] ??= GlobalKey(), child: Padding(padding: const EdgeInsets.only(bottom: 8), child: child));
     Widget? form;
     if (open != null) {
-      form = NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, onDone: _done);
+      form = _keep('form', [open, look, ark.letters, ark.face, ark.spacing, ark.bible, ark.bubbles, widget.preview], () => NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, onDone: _done, onWhole: widget.preview ? null : _whole));
       if (open.note == null) form = Arrive(unfold: true, child: form);
       form = slot(open.id, form);
     }
     var shown = false;
     final written = <Widget>[];
+    final all = ark.notesShown;
     for (final n in p.notes) {
+      if (!all && n.id != _open?.id) continue;
       if (n.id == _open?.id) {
         if (form != null) written.add(form);
         shown = true;
       } else {
-        final quote = _quote(p, n.mark);
-        written.add(_keep(n.id, [n, look, ark.letters, ark.face, ark.bible, widget.preview, ark.bubbles, quote, p.id], () => slot(
+        final quote = _quote(p, n.mark), full = _full.contains(n.id);
+        written.add(_keep(n.id, [n, look, ark.letters, ark.face, ark.bible, widget.preview, ark.bubbles, quote, p.id, full], () => slot(
           n.id,
           Panel(
             colour: look.paper(n.colour),
             padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
             onTapAt: (at) => _tap = at,
             onTap: widget.preview ? null : () => _write(widget.all.where((x) => x.id == p.id).firstOrNull ?? p, n),
-            child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false, quote: quote),
+            child: Fold(
+              open: full,
+              onTurn: () => setState(() => full ? _full.remove(n.id) : _full.add(n.id)),
+              colour: look.paper(n.colour),
+              most: ark.letters * 8,
+              child: NoteText(note: n, size: ark.letters * .9, face: ark.face, from: false, quote: quote),
+            ),
           ),
         )));
       }
     }
     if (form != null && !shown) written.insert(0, form);
-    for (final l in p.pages) {
+    for (final l in all ? p.pages : const <Leaf>[]) {
       written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill(l.name, icon: l.sticky ? Icons.push_pin_outlined : Icons.history_edu_rounded, onTap: () => widget.onPage?.call(l)))));
     }
     return written;
   }
 
   Widget _row(Passage p, SelectionRegistrar? here, {bool under = true}) {
-    final look = Look.of(context), open = _open?.at == p.id, b = p.block, written = under ? _written(p) : const <Widget>[];
+    final look = Look.of(context), ark = widget.ark, open = _open?.at == p.id, written = under ? _written(p) : const <Widget>[], i = widget.all.indexOf(p);
+    final aside = _aside?.$1 == p.id ? widget.asides[_aside!.$2] : null;
+    return _keep(('row', i, under), [p.id, p.block, p.number, p.name, p.addLabel, p.bars, p.picture, p.put?.place?.key, p.put == null, look, open, aside, here, ark.letters, ark.face, ark.spacing, ark.bible, ark.counting.count, widget.way, widget.refs, widget.asides, widget.target, _gutter, ...p.marks, '', ...written], () => _rowNow(i, p, here, look, open, written));
+  }
+
+  Widget _rowNow(int i, Passage p, SelectionRegistrar? here, Look look, bool open, List<Widget> written) {
+    final b = p.block;
     final text = Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (b != null) _words(p, b, look, here),
       if (b == null && p.marks.isNotEmpty) _bars(p, look),
-      if (p.addLabel != null && !open) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Align(alignment: Alignment.centerLeft, child: Pill(p.addLabel!, icon: Icons.add_rounded, onTap: () => _write(p)))),
+      if (p.addLabel != null && !open) Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Align(alignment: Alignment.centerLeft, child: Pill(p.addLabel!, icon: Icons.add_rounded, onTap: () => _write(_now(i, p))))),
       if (_aside case (final int at, final String id) when at == p.id && widget.asides[id] != null) _asideBox(widget.asides[id]!, look),
     ]);
     return RepaintBoundary(child: Row(key: p.id == widget.target && p.id != 0 ? _target : null, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      SizedBox(width: _gutter, child: p.number == null ? null : _number(p, look, open)),
+      SizedBox(width: _gutter, child: p.number == null ? null : _number(i, p, look, open)),
       const SizedBox(width: 6),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -505,7 +533,7 @@ class _PassagesState extends State<Passages> {
 
   Widget _boxed(Look look, Widget child) => Container(padding: const EdgeInsets.symmetric(horizontal: 14), color: look.some.withValues(alpha: .45), child: child);
 
-  Widget _number(Passage p, Look look, bool on) {
+  Widget _number(int i, Passage p, Look look, bool on) {
     final words = Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(p.number!, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: on ? Colors.white : look.accent))));
     if (p.put == null) return SizedBox(height: 42, child: words);
     return Semantics(
@@ -518,7 +546,7 @@ class _PassagesState extends State<Passages> {
           color: on ? look.fill : Colors.transparent,
           borderRadius: BorderRadius.circular(14),
           clipBehavior: Clip.antiAlias,
-          child: InkWell(onTap: () => on ? _done() : _write(p), child: SizedBox(height: 42, child: words)),
+          child: InkWell(onTap: () => on ? _done() : _write(_now(i, p)), child: SizedBox(height: 42, child: words)),
         ),
       ),
     );

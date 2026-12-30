@@ -393,3 +393,15 @@ String holds(int notes, int marks) {
     if (marks > 0) '$marks ${marks == 1 ? 'highlight' : 'highlights'}',
   ].join(', ');
 }
+
+/// The buttons at the top of a page. On a phone they stand closer, so its name
+/// can be read.
+class Tops extends StatelessWidget {
+  const Tops(this.children, {super.key});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => IconButtonTheme(
+        data: IconButtonThemeData(style: MediaQuery.sizeOf(context).width < 480 ? IconButton.styleFrom(minimumSize: const Size(40, 44), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap) : null),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      );
+}

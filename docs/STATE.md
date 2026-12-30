@@ -2,6 +2,8 @@
 
 **0.8.0** pushed to `main` on his word. New: CHANGELOG 28 to 33.
 
+On the working branch, not pushed: **0.9.0**, CHANGELOG 34 to 38.
+
 Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
 2. Settings, About on the phone: how many pictures a second. Tell the hub.

@@ -22,6 +22,15 @@ void main() {
     expect(cites('Isa. 52:13–53:2'), 'Isaiah 52:13 on');
   });
 
+  test('however it was typed', () {
+    for (final t in ['Deuteronomy 12:5', 'deuteronomy 12:5', 'Deuteronomy  12:5', 'Deuteronomy 12 : 5', 'Deut 12:5', 'Deu. 12:5', 'Dt 12:5', 'Deuteronomy 12v5', 'Deuteronomy 12 v. 5', 'Deuteronomy 12 verse 5', 'Deuteronomy chapter 12 verse 5', 'Deuteronomy 12.5', 'read Deuteronomy 12:5.']) {
+      expect(cites(t), 'Deuteronomy 12:5', reason: t);
+    }
+    for (final t in ['I mark 12.5 metres', 'Mark 12.5%', 'Acts 5 volts 3']) {
+      expect(cites(t), '', reason: t);
+    }
+  });
+
   test('every book, by its name, its short name and as the publications write it', () {
     for (final b in books) {
       for (final n in [b.name, b.short, '${b.short}.', b.name.toLowerCase()]) {

@@ -347,7 +347,8 @@ class Cites extends StatelessWidget {
   Widget build(BuildContext context) {
     final go = Go.maybeOf(context);
     if (go == null || !go.ark.bubbles) return const SizedBox.shrink();
-    final all = {for (final r in go.ark.refs(text)) r.to}.take(12);
+    // Line by line: only one that changed is gone through again.
+    final all = {for (final l in text.split('\n')) for (final r in go.ark.refs(l)) r.to}.take(24);
     return all.isEmpty ? const SizedBox.shrink() : Padding(padding: EdgeInsets.only(top: top), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c))]));
   }
 }

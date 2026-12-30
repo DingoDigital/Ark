@@ -20,6 +20,8 @@ import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
 import 'scripture.dart';
+import 'spell.dart';
+import 'under.dart';
 import 'study.dart';
 import 'vault/change.dart' show canonical;
 
@@ -53,6 +55,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   void lastSave() {
     WidgetsBinding.instance.removeObserver(this);
     openWriters.remove(_finish);
+    typedAt = null;
     saveNow();
     _rest?.cancel();
     _gone = true;
@@ -62,6 +65,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
 
   void touched() {
     _tell('Saving…');
+    typedAt = DateTime.now();
     _rest?.cancel();
     _rest = Timer(const Duration(milliseconds: 1500), saveNow);
   }
@@ -99,7 +103,7 @@ class SaveState extends StatelessWidget {
   final Color? colour;
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([saved, ark]),
+        listenable: Listenable.merge([saved, ark.steps]),
         builder: (context, _) {
           final look = Look.of(context), s = saved.value, waits = s == 'Saved' && ark.syncing && ark.offline, c = colour ?? look.quiet;
           return Semantics(
@@ -130,7 +134,14 @@ class Sheet {
               }),
       ),
     );
-    _news = control.document.changes.listen((_) => onChange?.call());
+    control.addListener(() => _rich = _kept = null);
+    _news = control.document.changes.listen((c) {
+      touched = true;
+      _pause?.cancel();
+      _pause = Timer(const Duration(milliseconds: 300), () => quiet.value++);
+      _correct(c);
+      onChange?.call();
+    });
     _start = _now;
   }
   late final QuillController control;
@@ -146,10 +157,47 @@ class Sheet {
   late final StreamSubscription<void> _news;
   late String _start;
 
-  Rich get rich => Rich.ops(control.document.toDelta().toJson());
-  String get _now => rich.kept;
-  bool get changed => _now != _start;
-  void settled() => _start = _now;
+  // Going through all of a long note for every letter is what made typing slow:
+  // it's done once, when somebody asks, and nobody asks while letters come.
+  Rich? _rich;
+  String? _kept;
+  Rich get rich => _rich ??= Rich.ops(control.document.toDelta().toJson());
+  String get _now => _kept ??= rich.kept;
+
+  /// Something was typed or formatted since the last save.
+  bool touched = false;
+  bool get changed => touched && _now != _start;
+  void settled() {
+    _start = _now;
+    touched = false;
+  }
+
+  /// Goes up a moment after the last letter: for what's worked out from the
+  /// words.
+  final quiet = ValueNotifier(0);
+  Timer? _pause;
+
+  /// Puts plain mistakes right, if that's on.
+  Speller? words;
+  final _leave = <String>{};
+  (int, String)? _fixed;
+  void _correct(DocChange c) {
+    final w = words;
+    if (w == null || !w.fixSpelling && !w.fixGrammar || c.source != ChangeSource.local) return;
+    final ops = c.change.toList(), last = ops.lastOrNull;
+    if (ops.length > 2 || last == null || !last.isInsert || last.data is! String || !RegExp(r'^[ .,;:!?\n]$').hasMatch(last.data! as String)) return;
+    final at = ops.length == 2 ? ops.first.length ?? 0 : 0, found = control.document.queryChild(at), line = found.node;
+    if (line is! QuillLine) return;
+    final text = line.toPlainText(), fix = w.fix(text, found.offset);
+    if (fix == null) return;
+    final from = at - found.offset + fix.from, was = text.substring(fix.from, fix.to);
+    // Put back by hand: then it was meant.
+    if (_fixed == (from, was)) _leave.add(was);
+    if (_leave.contains(was)) return;
+    _fixed = (from, was);
+    final cursor = control.selection.extentOffset;
+    control.replaceText(from, was.length, fix.put, TextSelection.collapsed(offset: cursor + fix.put.length - was.length));
+  }
 
   /// The cursor goes to where the finger or the mouse was, else to the end.
   void aim(Offset? at) {
@@ -166,6 +214,8 @@ class Sheet {
 
   void dispose() {
     _news.cancel();
+    _pause?.cancel();
+    quiet.dispose();
     control.dispose();
     focus.dispose();
     scroll.dispose();
@@ -188,7 +238,8 @@ bool aimAtTitle(GlobalKey field, TextEditingController words, FocusNode focus, O
 /// Lines up letter for letter with [RichView], so going from reading to
 /// writing moves nothing.
 class SheetField extends StatefulWidget {
-  const SheetField({super.key, required this.sheet, required this.style, this.hint = '', this.autofocus = false, this.minHeight = 0});
+  const SheetField({super.key, required this.ark, required this.sheet, required this.style, this.hint = '', this.autofocus = false, this.minHeight = 0});
+  final Ark ark;
   final Sheet sheet;
   final TextStyle style;
   final String hint;
@@ -207,6 +258,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     sheet.control.addListener(_moved);
+    sheet.words = widget.ark.words;
   }
 
   @override
@@ -245,7 +297,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
       return HorizontalSpacing(a.containsKey('blockquote') ? 15 : more + (a.containsKey('list') ? size * 1.5 : 0), 0);
     }
 
-    final written = QuillEditor(
+    final written = Underlined(ark: widget.ark, sheet: sheet, child: QuillEditor(
       controller: sheet.control,
       focusNode: sheet.focus,
       scrollController: sheet.scroll,
@@ -276,7 +328,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           sizeHuge: TextStyle(fontSize: size * 1.6),
         ),
       ),
-    );
+    ));
     if (sheet.home.isEmpty) return written;
     // Where something that's dragged would come to stand.
     return DragTarget<Moving>(
@@ -349,6 +401,44 @@ class _ToolsState extends State<Tools> {
   String _open = '';
   QuillController get c => widget.sheet.control;
 
+  // Drawn again only when a button would look different, not for each letter.
+  late String _was = _state;
+  String get _state => '${widget.sheet.reading.value} ${c.hasUndo} ${c.hasRedo} ${[for (final a in c.getSelectionStyle().attributes.values) '${a.key}=${a.value}']}';
+  void _look() {
+    if (_was == (_was = _state)) return;
+    setState(() {});
+  }
+
+  void _hear(Sheet s) {
+    s.control.addListener(_look);
+    s.reading.addListener(_look);
+  }
+
+  void _drop(Sheet s) {
+    s.control.removeListener(_look);
+    s.reading.removeListener(_look);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _hear(widget.sheet);
+  }
+
+  @override
+  void didUpdateWidget(Tools old) {
+    super.didUpdateWidget(old);
+    if (old.sheet == widget.sheet) return;
+    _drop(old.sheet);
+    _hear(widget.sheet);
+  }
+
+  @override
+  void dispose() {
+    _drop(widget.sheet);
+    super.dispose();
+  }
+
   void _set(Attribute<Object?> a) {
     final on = c.getSelectionStyle().attributes[a.key]?.value == a.value;
     c.formatSelection(on ? Attribute.clone(a, null) : a);
@@ -361,9 +451,8 @@ class _ToolsState extends State<Tools> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-        listenable: Listenable.merge([c, widget.sheet.reading]),
-        builder: (context, _) {
+  Widget build(BuildContext context) => Builder(
+        builder: (context) {
           final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full, off = widget.sheet.reading.value;
           Widget button(IconData icon, String name, VoidCallback? act, {bool on = false}) => Padding(
                 padding: const EdgeInsets.all(1),
@@ -608,7 +697,7 @@ List<(String, Object?)> placesFor(Ark ark, String typed) {
 /// A JW Library note, written in place. Formatting stays in Ark; JW Library
 /// gets the plain words (docs/NOTES.md).
 class NoteForm extends StatefulWidget {
-  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.onColour});
+  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.low = false, this.onColour, this.cursor, this.onWhole});
   final Ark ark;
   final String id;
   final Note? note;
@@ -625,7 +714,18 @@ class NoteForm extends StatefulWidget {
 
   /// On its own page or pane, not between verses.
   final bool big;
+
+  /// With little height, such as a phone on its side: the words come first,
+  /// everything about them after.
+  final bool low;
   final ValueChanged<int>? onColour;
+
+  /// Where the writing goes on.
+  final TextSelection? cursor;
+
+  /// Goes on with it on a page of its own. Told what was saved so far, where a
+  /// new one goes, and where the cursor was.
+  final void Function(Note? now, Put? put, TextSelection cursor)? onWhole;
 
   static Sheet sheetFor(Note? n, {bool reading = false}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading);
   @override
@@ -661,18 +761,21 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
     _sheet
       ..onChange = _typed
       ..onWrite = _write;
-    if (n != null && !_sheet.reading.value) _write(widget.tapped);
+    if ((n != null || widget.cursor != null) && !_sheet.reading.value) _write(widget.tapped);
   }
 
   void _typed() {
-    if (_title.text.trim() != _hadTitle || _sheet.changed) touched();
+    if (_title.text.trim() != _hadTitle || _sheet.touched) touched();
   }
 
   /// The words stay where they are; the cursor goes to where it was tapped.
   void _write([Offset? at]) {
     if (_sheet.reading.value) setState(() => _sheet.reading.value = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && !aimAtTitle(_titleKey, _title, _titleFocus, at)) _sheet.aim(at);
+      if (!mounted || aimAtTitle(_titleKey, _title, _titleFocus, at)) return;
+      _sheet.aim(at);
+      final to = widget.cursor, end = _sheet.control.document.length - 1;
+      if (at == null && to != null && to.start >= 0) _sheet.control.updateSelection(TextSelection(baseOffset: to.baseOffset.clamp(0, end), extentOffset: to.extentOffset.clamp(0, end)), ChangeSource.local);
     });
   }
 
@@ -712,6 +815,14 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
   void _set(VoidCallback f) {
     setState(f);
     touched();
+  }
+
+  Future<void> _whole() async {
+    saveNow();
+    await _last;
+    // Not saved: it stays here, where the words are.
+    if (!mounted || saved.value == 'Not saved') return;
+    widget.onWhole!(ark.study.notes.where((n) => n.id == widget.id).firstOrNull, _put, _sheet.control.selection);
   }
 
   void _delete() {
@@ -781,8 +892,8 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
           ),
         ),
       if (big) const SizedBox(height: 6),
-      if (reading) RichView(_sheet.rich, style: words) else SheetField(sheet: _sheet, style: words, hint: 'Your note', autofocus: note == null && widget.tapped == null, minHeight: note == null ? 84 : 0),
-      ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}')),
+      if (reading) RichView(_sheet.rich, style: words) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Your note', autofocus: note == null && widget.tapped == null, minHeight: note == null ? 84 : 0),
+      ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}')),
       if (_before != null) _changedElsewhere(look),
     ];
 
@@ -794,7 +905,7 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
           ...sheet,
           Arrive(
             unfold: true,
-            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            child: RepaintBoundary(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               const SizedBox(height: 10),
               Divider(height: 1, color: look.ink.withValues(alpha: .14)),
               const SizedBox(height: 10),
@@ -809,10 +920,11 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
                   WidgetsBinding.instance.addPostFrameCallback((_) => _titleFocus.requestFocus());
                 }),
                 IconButton(tooltip: 'Move to another place', icon: const Icon(Icons.drive_file_move_outlined), onPressed: () => setState(() => _placing = !_placing)),
+                if (widget.onWhole != null) IconButton(tooltip: 'Write on the whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
                 delete,
                 done,
               ]),
-            ]),
+            ])),
           ),
         ]),
       );
@@ -834,23 +946,27 @@ class _NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesI
       widget.onDone();
       if (r != null) nav.push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: r))).ignore();
     }), delete, done]);
+    final about = [
+      Row(children: [Expanded(child: state), buttons]),
+      const SizedBox(height: 4),
+      Align(alignment: Alignment.centerLeft, child: _placing ? placing : chip),
+      ?leaves,
+      const SizedBox(height: 8),
+      tags,
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Row(children: [Expanded(child: state), buttons]),
-        const SizedBox(height: 4),
-        Align(alignment: Alignment.centerLeft, child: _placing ? placing : chip),
-        ?leaves,
-        const SizedBox(height: 8),
-        tags,
-        const SizedBox(height: 12),
+        if (!widget.low) ...[...about, const SizedBox(height: 12)],
         GestureDetector(
+          key: const ValueKey('sheet'),
           behavior: HitTestBehavior.opaque,
           onTapUp: (d) => _write(d.globalPosition),
-          child: ConstrainedBox(constraints: const BoxConstraints(minHeight: 240), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sheet)),
+          child: ConstrainedBox(constraints: BoxConstraints(minHeight: widget.low ? 120 : 240), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sheet)),
         ),
         const SizedBox(height: 10),
         dots,
+        if (widget.low) ...[const SizedBox(height: 10), ...about],
       ]),
     );
   }
@@ -1002,7 +1118,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   }
 
   void _typed() {
-    if (_title.text.trim() != _hadTitle || _sheet.changed) touched();
+    if (_title.text.trim() != _hadTitle || _sheet.touched) touched();
   }
 
   void _write([Offset? at]) {
@@ -1164,7 +1280,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _titleField(noteTitle(ark.face, ark.letters, look), false),
         const SizedBox(height: 8),
-        Flexible(child: SingleChildScrollView(child: SheetField(sheet: _sheet, style: words, minHeight: 90))),
+        Flexible(child: SingleChildScrollView(child: SheetField(ark: ark, sheet: _sheet, style: words, minHeight: 90))),
         const SizedBox(height: 10),
         Dots(chosen: _colour, none: true, onPick: (c) => _set(() => _colour = c)),
         Row(children: [
@@ -1228,9 +1344,9 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
-                                  if (reading) RichView(_sheet.rich, style: words, home: _id) else SheetField(sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
-                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.control]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}', top: 14)),
-                                  ListenableBuilder(listenable: Listenable.merge([ark, _sheet.control]), builder: (context, _) => _others(look)),
+                                  if (reading) RichView(_sheet.rich, style: words, home: _id) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
+                                  ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}', top: 14)),
+                                  ListenableBuilder(listenable: Listenable.merge([ark, _sheet.quiet]), builder: (context, _) => _others(look)),
                                 ]),
                               ),
                             ),

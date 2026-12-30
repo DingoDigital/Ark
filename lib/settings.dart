@@ -21,7 +21,7 @@ import 'reading.dart';
 import 'study.dart' show Mark;
 import 'welcome.dart';
 
-const appVersion = '0.8.0';
+const appVersion = '0.9.0';
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
 class SettingsPage extends StatefulWidget {
@@ -49,7 +49,8 @@ class _SettingsPageState extends State<SettingsPage> {
 
   void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
-  Widget _group(int i) => Follow(to: ark, builder: (context, _) => _groups[i].$4(context));
+  late final _news = Listenable.merge([ark, ark.steps, ark.words]);
+  Widget _group(int i) => Follow(to: _news, builder: (context, _) => _groups[i].$4(context));
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
@@ -218,8 +219,23 @@ class _SettingsPageState extends State<SettingsPage> {
           Pick(title: 'Scriptures you cite', under: 'Such as Gen 1:1-5. The same on every device.', chosen: ark.bubbles, all: const [(true, 'Links and bubbles'), (false, 'Links only')], onPick: ark.setBubbles),
           Pick(title: 'Formatting buttons', chosen: ark.toolsBelow, all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
         ]),
+        _panel([
+          _switch('Check spelling', 'A red line. Every English is right: colour and color.', 'spelling', true),
+          _switch('Check grammar', 'A blue line, for a few plain mistakes', 'grammar', true),
+          _switch('Correct spelling by itself', 'Only where there\'s no doubt. Undo puts it back.', 'fix spelling', false),
+          _switch('Correct grammar by itself', 'Such as i to I, and could of to could have', 'fix grammar', false),
+          Line(icon: Icons.spellcheck_rounded, title: 'My dictionary', under: '${ark.words.mine.length == 1 ? '1 word' : '${ark.words.mine.length} words'} of your own, ${ark.words.learned} learned from the Bible and publications', end: Icon(Icons.chevron_right_rounded, color: Look.of(context).quiet), onTap: () => _push(MyWords(ark: ark))),
+        ]),
         Padding(padding: const EdgeInsets.symmetric(horizontal: 30), child: Text('The size and style of the letters follow Reading.', style: TextStyle(fontSize: 14, color: Look.of(context).quiet))),
       ]);
+
+  Widget _switch(String title, String under, String name, bool usual) => SwitchListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+        title: Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.of(context).ink)),
+        subtitle: Text(under, style: TextStyle(fontSize: 14, height: 1.4, color: Look.of(context).quiet)),
+        value: ark.choice(name, usual),
+        onChanged: (v) => ark.choose(name, v),
+      );
 
   Widget _devices(BuildContext context) {
     final look = Look.of(context), mine = ark.primary == ark.vault.device;
@@ -438,4 +454,71 @@ class _KeptState extends State<_Kept> {
       ]),
     ]);
   }
+}
+
+/// Words that are right because he says so, the same on every device.
+class MyWords extends StatefulWidget {
+  const MyWords({super.key, required this.ark});
+  final Ark ark;
+  @override
+  State<MyWords> createState() => _MyWordsState();
+}
+
+class _MyWordsState extends State<MyWords> {
+  final _word = TextEditingController();
+  Ark get ark => widget.ark;
+
+  @override
+  void dispose() {
+    _word.dispose();
+    super.dispose();
+  }
+
+  void _add() {
+    final all = [for (final w in _word.text.split(RegExp(r'[\s,;]+'))) if (RegExp(r"^[\p{L}'’-]{2,}$", unicode: true).hasMatch(w)) w];
+    if (all.isEmpty) return say(context, 'That isn\'t a word.');
+    _word.clear();
+    for (final w in all) {
+      ark.ownWord(w);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('My dictionary')),
+        body: SafeArea(
+          top: false,
+          child: Follow(
+            to: ark.words,
+            builder: (context, _) {
+              final look = Look.of(context), mine = ark.words.mine;
+              return Narrow(children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
+                  child: TextField(
+                    controller: _word,
+                    autocorrect: false,
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) => _add(),
+                    decoration: InputDecoration(hintText: 'Add a word', suffixIcon: IconButton(tooltip: 'Add', icon: const Icon(Icons.add_rounded), onPressed: _add)),
+                  ),
+                ),
+                if (mine.isEmpty)
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 30), child: Text('Nothing here yet. While writing, tap a word with a red line to add it.', style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)))
+                else
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final w in mine)
+                        Pill(w, onClose: () {
+                          ark.ownWord(w, on: false);
+                          say(context, '"$w" taken out.', action: 'Undo', onAction: () => ark.ownWord(w));
+                        }),
+                    ]),
+                  ),
+              ]);
+            },
+          ),
+        ),
+      );
 }

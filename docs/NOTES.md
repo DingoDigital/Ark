@@ -77,6 +77,29 @@ How each area works and why. Read the section before changing it.
 - `flutter test --total-shards 4 --shard-index <0-3> test/app_test.dart`, all
   four at once, is the quick way through the screens.
 
+## Notes beside the text (`lib/beside.dart`)
+- `Beside`: the text is one column without gaps; a note stands at its verse, or
+  lower when the one before is in the way, then with its verse's number.
+- `Fold`: at most eight lines or so, then an arrow. What's unfolded is only
+  remembered while the page is open.
+- "The whole screen" is `Go.whole`: a `NotePage` in the same tab without Ark's bar.
+  Under 480 high everything about the note goes below its words.
+
+## Spelling and grammar (`lib/spell.dart`, `lib/under.dart`)
+- `words/english.gz` is made by `tool/words.py` from SCOWL (licence beside it).
+- Learned words are in `words.json` on the device, only from the English Bible and
+  English publications. Those of his own files are only kept while Ark is open.
+- His dictionary is `setting/word:<word>` records, so it syncs.
+- An unknown word with a capital is a name: only marked if it's nearly a known one.
+- The lines are painted over the editor and are never part of the words.
+
+## Speed while writing
+- Nothing may go through a whole note for each letter. `Sheet.rich` is worked out
+  when asked for; `Sheet.quiet` tells 0.3 s after the last letter.
+- `Passages._keep` uses a drawn row again until something it's made from changes.
+- While writing, syncing waits 20 s instead of 2; `Ark.steps` tells how far it is, so
+  the pages aren't drawn again for it.
+
 ## The icon
 - `icon.svg` is a whole scene that runs on past its edges: Android cuts its own
   shape, Windows gets `icons/app.ico` (small sizes come closer to the boat).

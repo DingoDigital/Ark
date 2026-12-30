@@ -94,6 +94,16 @@ class _ChapterPageState extends State<ChapterPage> {
     return _blocks[(v, text)] ??= Block(BlockKind.text, pid: v, runs: [Run(text)]);
   }
 
+  /// Up to 150 of them, which only change when one gets its first note.
+  (int, String, Widget)? _row;
+  Widget _strip(Set<int> used, Widget Function() make) {
+    final now = (used.toList()..sort()).join(' ');
+    if (_row case (final c, final had, final it) when c == _chapter && had == now) return it;
+    final it = make();
+    _row = (_chapter, now, it);
+    return it;
+  }
+
   Widget _page(BuildContext context) {
     final look = Look.of(context), book = books[_book - 1], ark = widget.ark, study = ark.study;
     final bible = ark.bible, used = study.chaptersIn(book.number), had = bible?.chapter(_book, _chapter), text = had == null || had.isEmpty ? null : had, pages = study.mentions(_book, _chapter);
@@ -103,7 +113,8 @@ class _ChapterPageState extends State<ChapterPage> {
     final words = held.values.expand((v) => v.marks).fold(32, (n, m) => max(n, m.end + 1)), at = Place.verse(_book, _chapter);
     final empty = text == null && held.isEmpty && pages.isEmpty;
     return Scaffold(
-      appBar: AppBar(title: Text(_name), actions: [
+      appBar: AppBar(title: Text(_name), actions: [Tops([
+        NotesButton(ark: ark),
         BibleButton(ark: ark),
         BookmarkButton(ark: ark, here: Put(at), verses: text == null ? 0 : text.keys.fold(0, max)),
         // On a phone the row of chapters under this does the same.
@@ -112,18 +123,17 @@ class _ChapterPageState extends State<ChapterPage> {
         IconButton(tooltip: 'Next chapter', icon: const Icon(Icons.chevron_right_rounded), onPressed: _chapter < book.chapters ? () => _to(_chapter + 1) : null),
         ],
         const SizedBox(width: 10),
-      ]),
+      ])]),
       body: SafeArea(
         top: false,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (book.chapters > 1)
-            SingleChildScrollView(
+          if (book.chapters > 1) _strip(used, () => SingleChildScrollView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
               child: Row(children: [
                 for (var c = 1; c <= book.chapters; c++) _ChapterTab(key: c == _chapter ? _tab : null, number: c, on: c == _chapter, used: used.contains(c), onTap: () => _to(c)),
               ]),
-            ),
+            )),
           Expanded(
             // The next chapter comes in from the side it's on.
             child: AnimatedSwitcher(

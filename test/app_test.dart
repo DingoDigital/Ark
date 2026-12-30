@@ -803,7 +803,7 @@ void main() {
     c.replaceText(0, 0, 'See Rom. 12:2', const TextSelection(baseOffset: 0, extentOffset: 3));
     await t.pump();
     await t.tap(find.byTooltip('Bold'));
-    await t.pump();
+    await t.pump(const Duration(milliseconds: 350));
     expect(find.text('Romans 12:2'), findsOneWidget);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await settle(t, until: () => ark.study.pages.isNotEmpty);

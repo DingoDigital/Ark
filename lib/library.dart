@@ -572,6 +572,7 @@ class _ArticlePageState extends State<ArticlePage> {
         _busy = false;
       });
       widget.ark.reads(_at, _title);
+      if (v.language == 0) widget.ark.learnFrom(_publication, want, [for (final b in a.blocks) b.text]).ignore();
       unawaited(shelf.tidy());
     } catch (e) {
       if (!mounted || want != _document) return;
@@ -613,6 +614,15 @@ class _ArticlePageState extends State<ArticlePage> {
   /// JW Library's own name for this place where it's known, so notes join.
   Place get _at {
     final study = widget.ark.study;
+    // Going through every note is only needed when they've changed.
+    if (_atFor case (final s, final d, final p, final at) when identical(s, study) && d == _document && p == _publication) return at;
+    final at = _find(study);
+    _atFor = (study, _document, _publication, at);
+    return at;
+  }
+
+  (Study, int, String, Place)? _atFor;
+  Place _find(Study study) {
     for (final k in [for (final n in study.notes) ?n.at?.key, ...study.elsewhere.keys, ...study.titles.keys]) {
       final p = Place.parse(k);
       if (p.document == _document) return p;
@@ -643,15 +653,16 @@ class _ArticlePageState extends State<ArticlePage> {
             appBar: AppBar(titleSpacing: 0, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
               if (_meeting != null) Text(_week(_meeting!.monday), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).quiet)),
-            ]), bottom: _busy && a != null ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null, actions: [
+            ]), bottom: _busy && a != null ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null, actions: [Tops([
               if (_can(-1) || _can(1)) ...[
                 IconButton(tooltip: _meeting == null ? 'Part before' : 'Week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _can(-1) ? () => _step(-1) : null),
                 IconButton(tooltip: _meeting == null ? 'Next part' : 'Next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: _can(1) ? () => _step(1) : null),
               ],
+              NotesButton(ark: ark),
               if (!isOwnPlace(at.publication)) BookmarkButton(ark: ark, here: Put(at, title: title)),
               if (jw) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),
               const SizedBox(width: 10),
-            ]),
+            ])]),
             body: a == null && _wrong == null
                 ? const Empty('Opening…')
                 : Passages(

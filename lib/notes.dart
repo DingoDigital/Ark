@@ -493,48 +493,58 @@ class PageText extends StatelessWidget {
 
 /// One JW Library note on its own page or pane.
 class NotePage extends StatefulWidget {
-  const NotePage({super.key, required this.ark, required this.id, this.note, this.onDone});
+  const NotePage({super.key, required this.ark, required this.id, this.note, this.onDone, this.put, this.quote = '', this.cursor});
   final Ark ark;
   final String id;
   final Note? note;
   final VoidCallback? onDone;
+
+  /// Come from between the verses, to go on writing with more room: where a
+  /// new one goes, the words it's about, and where the cursor was.
+  final Put? put;
+  final String quote;
+  final TextSelection? cursor;
   @override
   State<NotePage> createState() => _NotePageState();
 }
 
 class _NotePageState extends State<NotePage> {
-  late int _colour = widget.note?.colour ?? 0;
-  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null);
+  late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0;
+  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null && widget.cursor == null);
 
   @override
   Widget build(BuildContext context) {
     final n = widget.note, at = n?.at, onDone = widget.onDone, ark = widget.ark, back = Look.of(context).wash(_colour), large = MediaQuery.textScalerOf(context).scale(10) > 13;
-    final tools = Tools(sheet: _sheet, below: ark.toolsBelow, inside: true);
+    // A phone on its side: one row for everything, the rest is for the words.
+    final low = onDone == null && MediaQuery.sizeOf(context).height < 480, below = ark.toolsBelow && !low;
+    final tools = Tools(sheet: _sheet, below: below, inside: true);
     return Scaffold(
       backgroundColor: back,
-      appBar: AppBar(backgroundColor: back, automaticallyImplyLeading: onDone == null, title: const Text('Note'), actions: [
-        if (n?.chapter != null) TextButton.icon(onPressed: () => go.Go.of(context).verse(n!.book!, n.chapter!, n.verse), icon: const Icon(Icons.menu_book_rounded, size: 19), label: Text(large ? 'Bible' : 'Open in the Bible')),
-        if (n?.book == null && at?.document != null) TextButton.icon(onPressed: () => go.Go.of(context).document(at!.publication, at.document!, paragraph: n!.paragraph), icon: const Icon(Icons.auto_stories_rounded, size: 19), label: Text(large ? 'Article' : 'Open the article')),
+      appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: onDone == null, title: Text(widget.cursor == null ? 'Note' : n?.where ?? putName(widget.put ?? const Put(null)), maxLines: 1, overflow: TextOverflow.ellipsis), actions: [
+        if (widget.cursor != null) MediaQuery.sizeOf(context).width < 480 ? IconButton(tooltip: 'Back to the text', icon: const Icon(Icons.close_fullscreen_rounded), onPressed: () => Navigator.of(context).maybePop()) : TextButton.icon(onPressed: () => Navigator.of(context).maybePop(), icon: const Icon(Icons.close_fullscreen_rounded, size: 19), label: Text(large ? 'Back' : 'Back to the text'))
+        else if (n?.chapter != null) TextButton.icon(onPressed: () => go.Go.of(context).verse(n!.book!, n.chapter!, n.verse), icon: const Icon(Icons.menu_book_rounded, size: 19), label: Text(large ? 'Bible' : 'Open in the Bible')),
+        if (widget.cursor == null && n?.book == null && at?.document != null) TextButton.icon(onPressed: () => go.Go.of(context).document(at!.publication, at.document!, paragraph: n!.paragraph), icon: const Icon(Icons.auto_stories_rounded, size: 19), label: Text(large ? 'Article' : 'Open the article')),
         const SizedBox(width: 10),
       ]),
       body: SafeArea(
-        top: false,
+        top: low,
         child: Column(children: [
+          if (low) Row(children: [IconButton(tooltip: 'Back', icon: const Icon(Icons.arrow_back_rounded), onPressed: () => Navigator.of(context).maybePop()), Expanded(child: tools), IconButton(tooltip: 'Done', icon: const Icon(Icons.check_rounded), onPressed: () => Navigator.of(context).maybePop()), const SizedBox(width: 6)]),
           Expanded(
             child: CustomScrollView(slivers: [
-              if (!ark.toolsBelow) RibbonTop(sheet: _sheet, child: tools),
+              if (!below && !low) RibbonTop(sheet: _sheet, child: tools),
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
                 sliver: SliverToBoxAdapter(child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: ark.sheet),
-                  child: NoteForm(ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? const Put(null) : null, big: true, onDone: onDone ?? () => Navigator.of(context).pop()),
+                  child: NoteForm(ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? widget.put ?? const Put(null) : null, quote: widget.quote, cursor: widget.cursor, low: low, big: true, onDone: onDone ?? () => Navigator.of(context).pop()),
                 ),
               )),
               ),
             ]),
           ),
-          if (ark.toolsBelow) tools,
+          if (below) tools,
         ]),
       ),
     );

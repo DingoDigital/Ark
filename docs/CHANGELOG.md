@@ -120,3 +120,16 @@
    into the file that's restored.
 33. [~] 2026-12-30. "Verses" is gone from Notes: searching the Bible is the Bible
    tab's own search now. Searching everything still shows the first verses.
+34. [~] 2026-12-30. Stutters and lag while writing, and battery: a long note is no
+   longer gone through for every letter, a save only draws what changed, syncing
+   waits while he writes, the window's place isn't looked at every 4 seconds.
+35. [~] 2026-12-30. A note between the verses can go on with the whole window, also
+   on a phone on its side. A button at the top hides or shows the notes; without
+   them the text is in the middle.
+36. [~] 2026-12-30. Long notes are folded, with an arrow. Notes beside the text move
+   down where they'd overlap; the text never has a gap.
+37. [~] 2026-12-30. Spelling (red) and a little grammar (blue), every English, words
+   learned from the Bible and publications, his own dictionary, correcting by
+   itself separately for each (off until he turns it on).
+38. [~] 2026-12-30. Scriptures are underlined while writing and open with a tap;
+   "12v5", "12.5", "Dt" and two spaces count too.
