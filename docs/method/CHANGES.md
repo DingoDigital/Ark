@@ -2,9 +2,19 @@
 
 Newest first. The bold part is the entry's id: keep it exactly when copying.
 
+- **2026-12-30, Ark, 2** `planner/themes/ark.css`: Ark's look for its planner.
 - **2026-12-30, Ark, 1** `brainstorm/`: a skill (`/brainstorm`). When Luca says
   "brainstorm" about any Dingo product: ten quick rounds of ideas, sifted, and the
   good ones on that product's planner (METHOD). `catch_up.sh` links it like `spar`.
+- **2026-12-30, Dingo Digital, 1** Lesson: how to get 120 Hz on Android, and where
+  to copy it (LESSONS, Flutter).
+- **2026-12-29, Dingo Digital, 2** Send sets the project's scheduled task to the
+  next minute (`update_trigger`). `fire_trigger` from a page opened a new session
+  without the repo. Read `meta/sent` for what was sent.
+- **2026-12-29, Dingo Digital, 1** The planner (Luca asked): open bugs are fixed
+  before a push, with one reminder (METHOD, `planner/README.md`). A Send button
+  wakes the project's session; tabs are For you, For Claude, Ideas, Bugs, Done;
+  news goes once seen; each project has its own look (`planner/themes/`).
 - **2026-12-25, Dingo Digital, 1** Starter: a new site feels like an app from the start
   (opens inside the installed Dingo Digital app, first picture, a common way in
   from the front page), the planner is prepared by `planner/make.mjs`, and

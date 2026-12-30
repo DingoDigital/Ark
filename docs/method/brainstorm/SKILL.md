@@ -40,23 +40,23 @@ Out goes what exists, was refused (unless what stood in the way is gone), breaks
 rule of the project, can't be built, costs money or upkeep nobody asked for, or
 only sounds good. Look it up in the code before writing "exists" or "new". Then:
 - **Join** ideas that are one thing. The same idea from two rounds is a good sign.
-- **Three questions** each: would he use it in the first week, and still in a
-  year? Does it serve one of the main goals? Would he miss it if it went?
+- **Three questions** each: would Luca use it in the first week, and still in a
+  year? Does it serve one of the main goals? Would Luca miss it if it went?
 - Keep 6 to 12, not all of one kind or size: small ones for the next batch
   and one or two big ones. Fewer good ones beat a full list.
 
 ## 4. On the planner
-(`planner/README.md`: read again before writing, his words stay his.)
+(`planner/README.md`: read again before writing, Luca's words stay as they are.)
 - An idea that belongs to an item already there goes **into that item**, with a
   claudeNote. Only what stands by itself becomes a new one: status `idea`, its real
   group and area, a size, and an order beside what it pairs with.
-- Each says in plain words what he would see or do, why it's worth it, its catch
+- Each says in plain words what Luca would see or do, why it's worth it, its catch
   (`limits`), and in `cue` the good moment for it.
 - One `asks` doc on the most useful choice, with a pick. Not one per idea.
 - One parked item "Brainstorm: what fell out", topped up each time: the date, how
   many rounds and ideas, and the scraps worth remembering with why in a few
   words. The next run starts from it.
 
-## 5. Tell him
+## 5. Tell Luca
 A few lines: how many ideas in how many rounds, how many stayed, the three you'd
-do first and why, and the link to the planner. He marks go; nothing starts by itself.
+do first and why, and the link to the planner. Luca marks Go; nothing starts by itself.

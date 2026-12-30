@@ -105,3 +105,5 @@
    about the brainstorm skill (its page is the hub's to make).
 26. [x] 2026-12-30. A portable .zip for Windows next to the installer, with its
    own smaller link.
+27. [x] 2026-12-30. The planner is the new version: Send wakes the Ark session, new
+   tabs, Ark's look. Its data is untouched.
