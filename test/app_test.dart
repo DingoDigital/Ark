@@ -114,7 +114,7 @@ void main() {
         }
         await go('Settings');
         Finder row(String g) => find.byWidgetPredicate((w) => w is Line && w.title == g && w.icon != null);
-        for (final group in ['Appearance', 'Reading', 'Notes and writing', 'Devices', 'Downloads', 'Security', 'About', 'JW Library']) {
+        for (final group in ['Appearance', 'Reading', 'Notes and writing', 'Devices', 'Downloads', 'Safety', 'Updates', 'About', 'JW Library']) {
           final list = find.byType(ListView).hitTestable().first;
           await t.drag(list, const Offset(0, 3000), warnIfMissed: false);
           await settle(t);

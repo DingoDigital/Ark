@@ -46,7 +46,7 @@ How each area works and why. Read the section before changing it.
 - `citesIn` finds every citation: the name, JW Library's short form and the
   publications' ("Gen."), any case, ranges, lists, and ";" within a book.
   "am 5:30" and "is 1:15" aren't Amos and Isaiah.
-- Reading a note links them, or shows bubbles (Settings, Editor). They open
+- Reading a note links them, or shows bubbles (Settings, Notes and writing). They open
   `verse_box.dart`, which sits over the tabs in `home.dart`. The whole chapter
   is laid out from the start and only scrolled into place, so nothing can
   jump: the shape never changes, only the colour of the lines around.
@@ -72,7 +72,7 @@ How each area works and why. Read the section before changing it.
 - `look.dart`: every colour and shape: Lilac (Luca's pick), Plum, Dusk, light
   and dark. Plain text must name its font (`fontFamily`), or Windows uses its
   own. Fonts: Nunito for buttons and words, Gentium Book Plus for reading.
-- `rainbow.dart`: Ark's sign, in the highlighter's six colours. Sparingly.
+- `olive.dart`: an olive branch on Home's main tile (Luca, 2026-12-30). Sparingly.
 - Pictures of every screen: `SHOTS=<folder> flutter test test/shots.dart`.
 - `flutter test --total-shards 4 --shard-index <0-3> test/app_test.dart`, all
   four at once, is the quick way through the screens.
@@ -153,9 +153,9 @@ How each area works and why. Read the section before changing it.
   `Segments` only make something when touched.
 - Only where it answers something: a highlight is drawn, a note unfolds, the
   next chapter comes from its side, a tab fades in, the verse box grows. Once
-  at the start: the rainbow, and the boat on the first screen (`boat.dart`).
+  at the start: the olive branch, and the boat on the first screen (`boat.dart`).
 - Short (under 250 ms, drawings aside), never looping. `still()` before each:
-  Settings, Look, Movement, or the device's own setting turns it all off.
+  Settings, Appearance, Movement, or the device's own setting turns it all off.
 - `flutter test test/shots.dart --name mark-phone` shows highlighting step by step.
 
 ## Folders, sticky notes (`lib/notes.dart`)
@@ -221,6 +221,19 @@ How each area works and why. Read the section before changing it.
   (`RecordingService`). What was recorded before a crash is put in the list
   (`_rescue`).
 
+## Settings (`lib/settings.dart`, `lib/find_setting.dart`)
+- `Room` is the list of pages. A new setting gets a line in `settings`, with other
+  words for it: `test/settings_test.dart` looks each one up and checks it's there.
+- Opened from another tab it starts at its first page (`home()`).
+
+## Evening and screen (`lib/evening.dart`, `lib/awake.dart`)
+- The sun is reckoned from the main city of the time zone (`lib/zones.dart`) or one
+  that's chosen. Ark never asks where the device is. Choices stay on the device.
+- The light fades over 90 minutes before sunset and 45 after sunrise, on a light Ark
+  only. It's one coloured rectangle multiplied over the app: no second picture of it.
+- `KeepsAwake`: pages to read or write hold the screen on, till nothing was touched for
+  10 minutes (Reading).
+
 ## Browse (`lib/browse.dart`)
 - Reads the last backup of each JW Library: favourites and files.
   Shown, not changed. Playlists, typed answers and bookmarks come from the vault,
@@ -237,6 +250,8 @@ How each area works and why. Read the section before changing it.
   40 MB one, or 200 MB together, they stay where they are, and Browse says so.
 - An item whose file isn't here yet is left out of a file to restore and comes with
   the next. What was handed over is remembered, so that's no deletion.
+- `lib/playlist.dart` opens an item: a picture of his own large; what's on jw.org by
+  its share link (`PlaylistItem.link`), in the browser. Ark doesn't play video.
 - `listsWrong` proves the new file: same items, same order, same details.
 
 ## Typed answers (`lib/answer.dart`)

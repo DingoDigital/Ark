@@ -122,6 +122,11 @@ class MainActivity : FlutterFragmentActivity() {
                         result.success(null)
                     }
                     "rate" -> result.success(mapOf("now" to (shown()?.refreshRate?.toDouble() ?: 0.0), "best" to (shown()?.supportedModes?.maxOfOrNull { it.refreshRate }?.toDouble() ?: 0.0), "saver" to getSystemService(PowerManager::class.java).isPowerSaveMode))
+                    "awake" -> {
+                        if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                        result.success(null)
+                    }
+                    "zone" -> result.success(java.util.TimeZone.getDefault().id)
                     "install" -> install(File(call.arguments as String), result)
                     "forget installs" -> { forget(); result.success(null) }
                     "recording" -> {

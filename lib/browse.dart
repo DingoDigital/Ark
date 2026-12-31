@@ -9,6 +9,7 @@ import 'jw/backup.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'playlist.dart';
 import 'study.dart';
 
 /// Everything Ark holds, counted, and what no other screen shows: playlists,
@@ -168,7 +169,7 @@ class _BrowsePageState extends State<BrowsePage> {
                 end: Icon(_open.contains(p.name) || lists.length == 1 ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: look.quiet),
                 onTap: () => setState(() => _open.remove(p.name) ? null : _open.add(p.name)),
               ),
-              if (_open.contains(p.name) || lists.length == 1) for (final i in p.items) _item(context, look, i),
+              if (_open.contains(p.name) || lists.length == 1) for (final i in p.items) _item(context, look, p.items, i),
             ]),
         ];
       case _Part.answers:
@@ -242,8 +243,8 @@ class _BrowsePageState extends State<BrowsePage> {
     }
   }
 
-  Widget _item(BuildContext context, Look look, PlaylistItem i) => InkWell(
-        onTap: i.at?.symbol == null ? null : () => i.at!.isBible ? Go.of(context).verse(i.at!.book!, i.at!.chapter ?? 1) : i.at!.document == null ? Go.of(context).publication(i.at!.publication) : Go.of(context).document(i.at!.publication, i.at!.document!),
+  Widget _item(BuildContext context, Look look, List<PlaylistItem> all, PlaylistItem i) => InkWell(
+        onTap: () => openItem(context, ark, all, i),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 6, 18, 6),
           child: Row(children: [
@@ -253,14 +254,14 @@ class _BrowsePageState extends State<BrowsePage> {
                 width: 74,
                 height: 46,
                 color: look.some,
-                child: i.picture == null ? Icon(i.type.startsWith('audio') ? Icons.audiotrack_rounded : i.type.startsWith('image') ? Icons.image_outlined : Icons.play_arrow_rounded, color: look.accent) : Image.memory(i.picture!, fit: BoxFit.cover, cacheWidth: 222, excludeFromSemantics: true, errorBuilder: (_, _, _) => Icon(Icons.play_arrow_rounded, color: look.accent)),
+                child: i.picture == null ? Icon(i.isAudio ? Icons.audiotrack_rounded : i.isPicture ? Icons.image_outlined : Icons.play_arrow_rounded, color: look.accent) : Image.memory(i.picture!, fit: BoxFit.cover, cacheWidth: 222, excludeFromSemantics: true, errorBuilder: (_, _, _) => Icon(Icons.play_arrow_rounded, color: look.accent)),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(i.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.3, fontWeight: FontWeight.w600, color: look.ink)),
-                if (i.length != null) Text(clock(i.length!), style: TextStyle(fontSize: 13, color: look.quiet)),
+                Text([i.isPicture ? 'Picture' : i.isVideo ? 'Video' : i.isAudio ? 'Audio' : i.at?.symbol != null ? 'Publication' : 'File', if (i.length != null) clock(i.length!)].join(', '), style: TextStyle(fontSize: 13, color: look.quiet)),
                 if (i.trouble != null) Text(i.trouble!, style: TextStyle(fontSize: 13, color: look.quiet)),
               ]),
             ),

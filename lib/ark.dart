@@ -14,6 +14,8 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import 'audio.dart' show megabytes;
+import 'awake.dart';
+import 'evening.dart';
 import 'jw/backup.dart';
 import 'jw/lists.dart';
 import 'jw/folder.dart';
@@ -783,8 +785,9 @@ class Ark extends ChangeNotifier {
       if (m != null && parts == null) trouble = 'Too large to send to your other devices (${megabytes(m['size']! as int)})';
       if (parts != null && !(await Future.wait(parts.map(vault.hasFile))).every((x) => x)) trouble ??= 'Its file is still on its way';
     }
-    return PlaylistItem('${(r['item'] as Map?)?['Label'] ?? ''}', picture is String ? await media(picture) : null, at?['place'] is String ? Place.parse(at!['place']! as String) : null, '${records['media/${file?['hash']}']?['type'] ?? ''}',
-        ticks is int && ticks > 0 ? Duration(microseconds: ticks ~/ 10) : null, trouble);
+    final kept = records['media/${file?['hash']}'], length = ticks is int && ticks > 0 ? Duration(microseconds: ticks ~/ 10) : null;
+    return PlaylistItem('${(r['item'] as Map?)?['Label'] ?? ''}', picture is String ? await media(picture) : null, at?['place'] is String ? Place.parse(at!['place']! as String) : null, '${kept?['type'] ?? ''}', length,
+        trouble: trouble, file: file?['hash'] as String?, fileName: '${kept?['name'] ?? kept?['path'] ?? ''}');
   }
 
   /// A picture or file of a playlist, or null while it isn't here.
@@ -1233,7 +1236,12 @@ class Ark extends ChangeNotifier {
   Study? _countedIn;
   int _countedOf = 0;
 
-  ThemeMode get theme => _vault == null ? ThemeMode.system : ThemeMode.values.asNameMap()[vault.local('theme')] ?? ThemeMode.system;
+  /// Dark after sunset, light after sunrise.
+  bool get sunset => _vault != null && vault.local('theme') == 'sunset';
+  Future<void> followSun() => _keep({'theme': 'sunset'});
+  late final evening = Evening(this);
+  late final awake = Awake(this);
+  ThemeMode get theme => _vault == null ? ThemeMode.system : sunset ? (evening.dark ? ThemeMode.dark : ThemeMode.light) : ThemeMode.values.asNameMap()[vault.local('theme')] ?? ThemeMode.system;
   Future<void> setTheme(ThemeMode m) => _keep({'theme': m.name});
 
   bool locked = false;

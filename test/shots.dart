@@ -27,6 +27,7 @@ import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/tags.dart';
+import 'package:ark/playlist.dart';
 import 'package:ark/vault/vault.dart' show NewerArk;
 import 'package:ark/writing.dart' show PageEditor, SheetField;
 import 'package:ark/update.dart';
@@ -42,6 +43,7 @@ import 'jw/made_up.dart';
 import 'inside_test.dart' show madeUpPicture;
 import 'made_up_pubs.dart' as pubs;
 import 'jw/folder_test.dart' show does, note, running;
+import 'package:image/image.dart' as img;
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -133,6 +135,71 @@ void main() {
       }
 
       await part('home', () => shot(t, '$name-01-home'));
+      // What's in a playlist, opened.
+      await part('playlist', () async {
+        await t.runAsync(() async {
+          final p = img.Image(width: 240, height: 160);
+          for (final at in p) {
+            at.setRgb(210 - at.y ~/ 2, 180 - at.x ~/ 3, 120 + at.y ~/ 2);
+          }
+          final part = await ark.vault.keepFile(img.encodePng(p));
+          await ark.save([
+            for (final id in const ['one', 'two']) (kind: 'media', id: id, fields: {'name': '$id.png', 'path': '$id.png', 'type': 'image/png', 'parts': [part]}),
+            (kind: 'list', id: 'A made-up talk list', fields: {'on': true, 'order': ['a', 'v', 'b']}),
+            for (final (id, label, file) in const [('a', 'A made-up map', 'one'), ('b', 'A made-up chart', 'two')])
+              (kind: 'listed', id: 'A made-up talk list|$id', fields: {'item': {'Label': label}, 'picture': file, 'files': [{'hash': file}], 'at': const <Object>[], 'marks': const <Object>[]}),
+            (kind: 'listed', id: 'A made-up talk list|v', fields: {'item': {'Label': 'A made-up video'}, 'picture': 'one', 'files': const <Object>[], 'at': [{'place': const Place(symbol: 'jwbvod25', track: 13, type: 3, language: 0).key, 'BaseDurationTicks': 1800000000}], 'marks': const <Object>[]}),
+          ]);
+        });
+        await go('Browse');
+        await settle(t, until: () => find.text('A made-up talk list').evaluate().isNotEmpty);
+        if (find.text('A made-up map').evaluate().isEmpty) await tab('A made-up talk list');
+        await settle(t);
+        await shot(t, '$name-60-list');
+        await t.ensureVisible(find.text('A made-up chart'));
+        await settle(t);
+        await t.tap(find.text('A made-up map'));
+        await settle(t, until: () => find.byType(Pictures).evaluate().isNotEmpty && find.byType(CircularProgressIndicator).evaluate().isEmpty);
+        await shot(t, '$name-61-picture');
+        await back();
+        await tab('A made-up video');
+        await shot(t, '$name-62-video');
+        await back();
+      });
+      // Settings: looking for one, the page it's on, the evening, the order of
+      // the buttons; and the olive branch.
+      await part('evening', () async {
+        await shot(t, '$name-70-home');
+        await go('Settings');
+        await shot(t, '$name-71-settings');
+        await t.enterText(find.widgetWithText(TextField, 'Search settings'), 'dark');
+        await shot(t, '$name-72-found');
+        await t.enterText(find.widgetWithText(TextField, 'Search settings'), '');
+        await settle(t);
+        await t.runAsync(() => ark.choose('warm', true));
+        await t.runAsync(() => ark.choose('sun city', 'Europe/Rome'));
+        await t.runAsync(ark.followSun);
+        await tab('Appearance');
+        await shot(t, '$name-73-look');
+        await t.runAsync(() => ark.setTheme(ThemeMode.system));
+        ark.evening.trying = 1;
+        await shot(t, '$name-74-warmest');
+        ark.evening.trying = .6;
+        await shot(t, '$name-75-warm');
+        ark.evening.trying = null;
+        await settle(t);
+        if (!wide) await back();
+        await tab('Safety');
+        await shot(t, '$name-76-safety');
+        if (!wide) await back();
+        await tab('Updates');
+        await shot(t, '$name-77-updates');
+        if (!wide) await back();
+        await tab('Notes and writing');
+        await shot(t, '$name-78-notes');
+        await tab('Order of the buttons');
+        await shot(t, '$name-79-order');
+      });
       // Another device has an Ark this one can't follow; and its own notes were
       // last used by one. (The last picture of its run: Ark is closed after it.)
       await part('behind', () async {
@@ -705,7 +772,7 @@ void main() {
         }
         await go('Settings');
         await shot(t, '$name-16-settings');
-        for (final s in ['JW Library', 'Devices', 'Appearance', 'Reading', 'Writing', 'Downloads', 'Security']) {
+        for (final s in ['JW Library', 'Devices', 'Safety', 'Appearance', 'Reading', 'Notes and writing', 'Downloads', 'Updates']) {
           final line = find.byWidgetPredicate((w) => w is Line && w.title == s && w.icon != null);
           await t.ensureVisible(line.first);
           await settle(t);

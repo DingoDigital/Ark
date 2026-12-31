@@ -396,7 +396,7 @@ class UpdateCard extends StatelessWidget {
       );
 }
 
-/// The line in Settings, About.
+/// The lines in Settings, Updates.
 class UpdateLine extends StatelessWidget {
   const UpdateLine({super.key, required this.updates});
   final Updates updates;

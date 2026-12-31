@@ -9,6 +9,7 @@ import 'package:flutter/services.dart' show PlatformException;
 
 import 'answer.dart';
 import 'ark.dart';
+import 'awake.dart';
 import 'backups.dart';
 import 'bookmarks.dart';
 import 'follow.dart';
@@ -527,7 +528,9 @@ class ArticlePage extends StatefulWidget {
   State<ArticlePage> createState() => _ArticlePageState();
 }
 
-class _ArticlePageState extends State<ArticlePage> {
+class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
+  @override
+  Awake get awake => widget.ark.awake;
   Volume? _volume;
   Article? _article;
   String? _wrong;

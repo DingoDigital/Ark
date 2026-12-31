@@ -1,6 +1,7 @@
 import 'dart:ffi' hide Size;
 import 'dart:io';
 
+import 'package:ffi/ffi.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -90,6 +91,33 @@ class Native {
 
   /// The screen's fastest rate, or 60 a second to spare the battery.
   Future<void> fast(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('fast', on) : null;
+
+  /// Keeps the screen from going dark by itself.
+  Future<void> awake(bool on) async {
+    if (Platform.isAndroid) return _line.invokeMethod<void>('awake', on);
+    if (Platform.isWindows) DynamicLibrary.open('kernel32.dll').lookupFunction<Uint32 Function(Uint32), int Function(int)>('SetThreadExecutionState')(on ? 0x80000002 : 0x80000000);
+  }
+
+  /// This device's time zone, such as `Europe/Rome`.
+  Future<String?> zone() async {
+    if (Platform.isAndroid) return _line.invokeMethod<String>('zone');
+    if (!Platform.isWindows) return null;
+    // Windows has names of its own for them; its own ICU knows the usual one.
+    final get = DynamicLibrary.open('icu.dll').lookupFunction<Int32 Function(Pointer<Uint16>, Int32, Pointer<Int32>), int Function(Pointer<Uint16>, int, Pointer<Int32>)>('ucal_getDefaultTimeZone');
+    final name = calloc<Uint16>(128), wrong = calloc<Int32>();
+    try {
+      final n = get(name, 127, wrong);
+      return wrong.value > 0 || n <= 0 || n > 127 ? null : String.fromCharCodes(name.asTypedList(n));
+    } finally {
+      calloc
+        ..free(name)
+        ..free(wrong);
+    }
+  }
+
+  /// A page of jw.org in the browser. On Android in a tab of it over Ark: the
+  /// plain way would hand it to JW Library.
+  Future<bool> site(Uri page) => launchUrl(page, mode: Platform.isAndroid ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication);
 
   /// What Android says about the screen's rate, and whether it saves battery.
   Future<({double now, double best, bool saver})?> rate() async {

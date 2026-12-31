@@ -23,10 +23,13 @@ String _name(Record? r) {
 String _kind(Record r) => switch (r.kind) { 'page' => r['sticky'] == true ? 'Sticky note' : 'Study', 'audio' => 'Recording', 'mark' => 'Highlight', 'answer' => 'Answer', _ => 'Note' };
 IconData _icon(Record r) => switch (r.kind) { 'page' => Icons.history_edu_rounded, 'audio' => Icons.graphic_eq_rounded, 'mark' => Icons.border_color_rounded, 'answer' => Icons.edit_outlined, _ => Icons.sticky_note_2_outlined };
 
-/// Settings, Backups and history.
+/// Settings, Safety.
 class Safekeeping extends StatelessWidget {
-  const Safekeeping({super.key, required this.ark});
+  const Safekeeping({super.key, required this.ark, this.more = const []});
   final Ark ark;
+
+  /// The lock and the recovery key, under the backups.
+  final List<Widget> more;
 
   @override
   Widget build(BuildContext context) => Follow(
@@ -34,7 +37,7 @@ class Safekeeping extends StatelessWidget {
         builder: (context, _) {
           final look = Look.of(context), c = ark.copies, now = DateTime.now(), arrow = Icon(Icons.chevron_right_rounded, color: look.quiet);
           void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
-          Widget panel(List<Widget> all) => Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: all)));
+          Widget panel(List<Widget> all) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: all)));
           return Narrow(children: [
             panel([
               Line(icon: Icons.undo_rounded, title: 'What was done lately', under: 'Undo it, or look at earlier versions', end: arrow, onTap: () => push(Lately(ark: ark))),
@@ -88,6 +91,7 @@ class Safekeeping extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 30),
               child: Text('To open a backup on a new or empty device, choose "Open a backup file" when Ark starts. It asks for your recovery key, so keep that somewhere safe.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet)),
             ),
+            ...more,
           ]);
         },
       );

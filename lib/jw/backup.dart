@@ -513,7 +513,7 @@ class Extras {
 }
 
 class PlaylistItem {
-  const PlaylistItem(this.name, this.picture, this.at, this.type, this.length, [this.trouble]);
+  const PlaylistItem(this.name, this.picture, this.at, this.type, this.length, {this.trouble, this.file, this.fileName = ''});
   final String name, type;
   final Uint8List? picture;
   final Place? at;
@@ -521,4 +521,21 @@ class PlaylistItem {
 
   /// Why it can't go to every device yet.
   final String? trouble;
+
+  /// The file of his own that it shows or plays, and what that's called.
+  final String? file;
+  final String fileName;
+
+  bool get isPicture => file != null && type.startsWith('image');
+  bool get isVideo => type.startsWith('video') || file == null && at?.type == 3;
+  bool get isAudio => type.startsWith('audio') || file == null && at?.type == 2;
+
+  /// Where jw.org plays it. A file of his own isn't there.
+  Uri? get link {
+    final p = at;
+    if (file != null || p == null || !isVideo && !isAudio) return null;
+    final issue = p.issue == 0 ? '' : '_${p.issue % 100 == 0 ? p.issue ~/ 100 : p.issue}', n = p.track ?? 1;
+    final name = p.document != null && p.document != 0 ? 'docid-${p.document}' : p.symbol == null ? null : 'pub-${p.symbol}$issue';
+    return name == null ? null : Uri.https('www.jw.org', '/finder', {'srcid': 'share', 'wtlocale': 'E', 'lank': '${name}_${n}_${isVideo ? 'VIDEO' : 'AUDIO'}'});
+  }
 }

@@ -425,7 +425,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     }
     // Where in the note it was tapped, wherever the note comes to stand.
     final box = slot.currentContext?.findRenderObject(), tap = n == null || _tap == null || box is! RenderBox || !box.attached ? null : box.globalToLocal(_tap!);
-    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: tap, sheet: NoteForm.sheetFor(n, put: put ?? p.put), key: key));
+    setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: tap, sheet: NoteForm.sheetFor(widget.ark, n, put: put ?? p.put), key: key));
     _tap = null;
     // Another note further up may just have closed.
     WidgetsBinding.instance.addPostFrameCallback((_) {

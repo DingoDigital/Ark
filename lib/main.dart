@@ -9,6 +9,7 @@ import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations
 import 'package:path_provider/path_provider.dart';
 
 import 'ark.dart';
+import 'evening.dart';
 import 'follow.dart';
 import 'home.dart';
 import 'look.dart';
@@ -74,16 +75,23 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _minutes = Timer.periodic(const Duration(minutes: 1), (_) => widget.ark.evening.look());
+    widget.ark.evening.begin();
   }
+
+  late final Timer _minutes;
+  late final _both = Listenable.merge([widget.ark, widget.ark.evening]);
 
   @override
   void dispose() {
+    _minutes.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) widget.ark.evening.begin();
     if (state == AppLifecycleState.hidden) {
       _left = DateTime.now();
       widget.ark.leaving();
@@ -97,7 +105,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Follow(
-        to: widget.ark,
+        to: _both,
         of: () => (widget.ark.palette, widget.ark.tint, widget.ark.theme, widget.ark.moves, widget.ark.appSize, widget.ark.locked, widget.ark.stage),
         builder: (context, _) {
           final ark = widget.ark;
@@ -112,6 +120,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
             builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves, textScaler: _Scaled(MediaQuery.textScalerOf(context), ark.appSize)), child: Stack(children: [
               ExcludeSemantics(excluding: ark.locked, child: ExcludeFocus(excluding: ark.locked, child: child!)),
               if (ark.locked) Positioned.fill(child: Locked(ark: ark)),
+              Positioned.fill(child: Warm(evening: ark.evening, to: _both)),
             ])),
             home: switch (ark.stage) {
               Stage.starting => const Scaffold(),

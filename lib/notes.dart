@@ -567,8 +567,8 @@ class NotePage extends StatefulWidget {
 }
 
 class _NotePageState extends State<NotePage> {
-  late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0;
-  late final Sheet _sheet = NoteForm.sheetFor(widget.note, reading: widget.note != null && widget.cursor == null, put: widget.note == null ? widget.put : null);
+  late int _colour = widget.note?.colour ?? firstColour(widget.ark, widget.put);
+  late final Sheet _sheet = NoteForm.sheetFor(widget.ark, widget.note, reading: widget.note != null && widget.cursor == null, put: widget.note == null ? widget.put : null);
   final _form = GlobalKey<NoteFormState>();
   NoteFormState? get _it => _form.currentState;
   void _close() => widget.onDone == null ? Navigator.of(context).maybePop() : widget.onDone!();

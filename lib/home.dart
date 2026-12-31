@@ -22,12 +22,12 @@ import 'library.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'notes.dart';
+import 'olive.dart';
 import 'parts.dart';
 import 'questions.dart';
 import 'reader/quote.dart';
 import 'rich.dart' show glance;
 import 'settings.dart';
-import 'rainbow.dart';
 import 'scripture.dart';
 import 'study.dart';
 import 'tags.dart';
@@ -137,7 +137,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   final _seen = {Tab.home};
   final _navs = {for (final t in Tab.values) t: GlobalKey<NavigatorState>()};
   final _deep = <Tab, bool>{};
-  final _notes = GlobalKey<NotesPageState>(), _library = GlobalKey<LibraryPageState>(), _body = GlobalKey(), _bible = GlobalKey<BibleTabState>();
+  final _notes = GlobalKey<NotesPageState>(), _library = GlobalKey<LibraryPageState>(), _body = GlobalKey(), _bible = GlobalKey<BibleTabState>(), _settings = GlobalKey<SettingsPageState>();
 
   Ark get ark => widget.ark;
 
@@ -194,6 +194,11 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void _go(Tab t, {bool search = false}) {
     // The tab that's open again: back to its start.
     if (t == _tab && !search) _navs[t]!.currentState?.popUntil((r) => r.isFirst);
+    // Settings always opens on its own first page, not where it was left.
+    if (t == Tab.settings && t != _tab) {
+      _navs[t]!.currentState?.popUntil((r) => r.isFirst);
+      _settings.currentState?.home();
+    }
     if (t != _tab && !still(context)) _come.forward(from: 0);
     setState(() {
       _tab = t;
@@ -358,7 +363,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                             Tab.notes => NotesPage(key: _notes, ark: ark),
                             Tab.audio => AudioPage(ark: ark),
                             Tab.browse => BrowsePage(ark: ark),
-                            Tab.settings => SettingsPage(ark: ark),
+                            Tab.settings => SettingsPage(key: _settings, ark: ark),
                           }),
                         ),
                       ),
@@ -378,6 +383,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
               _notes.currentState!.clear();
             } else if (_tab == Tab.library && (_library.currentState?.deeper ?? false)) {
               _library.currentState!.clear();
+            } else if (_tab == Tab.settings && (_settings.currentState?.deeper ?? false)) {
+              _settings.currentState!.clear();
             } else {
               _go(Tab.home);
             }
@@ -630,8 +637,8 @@ class Dashboard extends StatelessWidget {
           customBorder: shape,
           onTap: tap,
           child: Stack(children: [
-            // The rainbow rises out of the main tile's corner.
-            if (main) const Positioned(right: -46, bottom: 0, child: Rainbow(size: 124, faint: true)),
+            // An olive branch grows in from the main tile's corner.
+            if (main) const Positioned(right: -12, bottom: -5, child: Olive(size: Size(111, 74))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 19),
               child: Row(children: [

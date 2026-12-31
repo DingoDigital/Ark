@@ -10,6 +10,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
 import 'ark.dart';
+import 'awake.dart';
+import 'follow.dart';
 import 'bubble.dart';
 import 'finder.dart';
 import 'go.dart';
@@ -469,6 +471,84 @@ class _Box extends QuillCheckboxBuilder {
       InkResponse(onTap: () => onChanged(!isChecked), radius: 18, child: Padding(padding: EdgeInsets.only(top: size * (tall - 1) / 2), child: Icon(isChecked ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: isChecked ? 'Done' : 'To do')));
 }
 
+/// The colour a new note starts with: its highlight's, or the one chosen for
+/// new ones.
+int firstColour(Ark ark, Put? put) => put?.mark != null || (put?.colour ?? 0) > 0 ? put!.colour : ark.choice('note colour', 0);
+
+/// Every formatting button by a name that's kept, in the order they come in.
+/// The second list is only in studies.
+const _toolNames = <String, (IconData, String)>{
+  'big': (Icons.title_rounded, 'Heading'),
+  'head': (Icons.text_fields_rounded, 'Smaller heading'),
+  'bold': (Icons.format_bold_rounded, 'Bold'),
+  'italic': (Icons.format_italic_rounded, 'Italic'),
+  'under': (Icons.format_underlined_rounded, 'Underline'),
+  'strike': (Icons.format_strikethrough_rounded, 'Strike through'),
+  'mark': (Icons.border_color_rounded, 'Highlight'),
+  'colour': (Icons.format_color_text_rounded, 'Letter colour'),
+  'size': (Icons.format_size_rounded, 'Size and letters'),
+  'list': (Icons.format_list_bulleted_rounded, 'List'),
+  'numbers': (Icons.format_list_numbered_rounded, 'Numbered list'),
+  'todo': (Icons.checklist_rounded, 'To do'),
+  'quote': (Icons.format_quote_rounded, 'Quote'),
+  'less': (Icons.format_indent_decrease_rounded, 'Less indent'),
+  'more': (Icons.format_indent_increase_rounded, 'More indent'),
+  'centre': (Icons.format_align_center_rounded, 'Centre'),
+  'right': (Icons.format_align_right_rounded, 'To the right'),
+  'plain': (Icons.format_clear_rounded, 'Plain again'),
+};
+const _onlyStudies = {'big', 'strike', 'size', 'less', 'more', 'centre', 'right'};
+
+/// As chosen on this device. One that's new since then comes after the rest.
+List<String> toolOrder(Ark? ark) {
+  final own = [for (final n in (ark?.choice('tools order', '') ?? '').split(',')) if (_toolNames.containsKey(n)) n];
+  return [...own, for (final n in _toolNames.keys) if (!own.contains(n)) n];
+}
+
+/// Settings, Notes and writing: which buttons come first.
+class ToolOrder extends StatelessWidget {
+  const ToolOrder({super.key, required this.ark});
+  final Ark ark;
+  @override
+  Widget build(BuildContext context) => Follow(
+        to: ark,
+        builder: (context, _) {
+          final look = Look.of(context), all = toolOrder(ark);
+          return Scaffold(
+            appBar: AppBar(title: const Text('Order of the buttons'), actions: [
+              if (ark.choice('tools order', '').isNotEmpty) TextButton(onPressed: () => ark.choose('tools order', ''), child: const Text('As it was')),
+              const SizedBox(width: 8),
+            ]),
+            body: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: ReorderableListView(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 24),
+                  buildDefaultDragHandles: false,
+                  header: Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 12), child: Text('Drag what you use most to the top. The first ones show without scrolling. Link and add always stay in front.', style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))),
+                  proxyDecorator: (child, _, _) => Material(color: look.some, elevation: 6, shape: Look.bend(18), child: child),
+                  onReorderItem: (from, to) {
+                    final now = [...all]..removeAt(from);
+                    ark.choose('tools order', (now..insert(to, all[from])).join(','));
+                  },
+                  children: [
+                    for (final (i, n) in all.indexed)
+                      Line(
+                        key: ValueKey(n),
+                        icon: _toolNames[n]!.$1,
+                        title: _toolNames[n]!.$2,
+                        under: _onlyStudies.contains(n) ? 'Only in studies' : null,
+                        end: ReorderableDragStartListener(index: i, child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.drag_handle_rounded, color: look.quiet, semanticLabel: 'Move ${_toolNames[n]!.$2}'))),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      );
+}
+
 /// The formatting buttons: a slip of the note's own paper that floats over
 /// it, as wide as its buttons and never wider than the words. Colours take the
 /// buttons' place for as long as one is picked.
@@ -577,28 +657,36 @@ class _ToolsState extends State<Tools> {
     final gap = Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 5), color: look.ink.withValues(alpha: .14));
     List<Widget> row() => [
           if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, sticky note, audio, picture, table or study', 'add'),
-          if (full) set(Icons.title_rounded, 'Heading', Attribute.h1),
-          set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
-          set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
-          set(Icons.format_italic_rounded, 'Italic', Attribute.italic),
-          set(Icons.format_underlined_rounded, 'Underline', Attribute.underline),
-          if (full) set(Icons.format_strikethrough_rounded, 'Strike through', Attribute.strikeThrough),
-          opens(Icons.border_color_rounded, 'Highlight', 'background', on: now.containsKey('background')),
-          opens(Icons.format_color_text_rounded, 'Letter colour', 'color', on: now.containsKey('color')),
-          if (full) opens(Icons.format_size_rounded, 'Size and letters', 'size', on: now.containsKey('size') || now.containsKey('font')),
-          gap,
-          set(Icons.format_list_bulleted_rounded, 'List', Attribute.ul),
-          set(Icons.format_list_numbered_rounded, 'Numbered list', Attribute.ol),
-          set(Icons.checklist_rounded, 'To do', Attribute.unchecked),
-          set(Icons.format_quote_rounded, 'Quote', Attribute.blockQuote),
-          if (full) ...[
-            gap,
-            button(Icons.format_indent_decrease_rounded, 'Less indent', () => c.indentSelection(false)),
-            button(Icons.format_indent_increase_rounded, 'More indent', () => c.indentSelection(true)),
-            set(Icons.format_align_center_rounded, 'Centre', Attribute.centerAlignment),
-            set(Icons.format_align_right_rounded, 'To the right', Attribute.rightAlignment),
-          ],
-          button(Icons.format_clear_rounded, 'Plain again', _clear),
+          ...() {
+            final own = ark?.choice('tools order', '').isNotEmpty ?? false, order = toolOrder(ark);
+            // The thin lines stand between kinds, as long as those are together.
+            return [
+              for (final n in order) ...[
+                if (!own && (n == 'list' || full && n == 'less')) gap,
+                if (full || !_onlyStudies.contains(n))
+                  switch (n) {
+                    'big' => set(Icons.title_rounded, 'Heading', Attribute.h1),
+                    'head' => set(full ? Icons.text_fields_rounded : Icons.title_rounded, full ? 'Smaller heading' : 'Heading', Attribute.h2),
+                    'bold' => set(Icons.format_bold_rounded, 'Bold', Attribute.bold),
+                    'italic' => set(Icons.format_italic_rounded, 'Italic', Attribute.italic),
+                    'under' => set(Icons.format_underlined_rounded, 'Underline', Attribute.underline),
+                    'strike' => set(Icons.format_strikethrough_rounded, 'Strike through', Attribute.strikeThrough),
+                    'mark' => opens(Icons.border_color_rounded, 'Highlight', 'background', on: now.containsKey('background')),
+                    'colour' => opens(Icons.format_color_text_rounded, 'Letter colour', 'color', on: now.containsKey('color')),
+                    'size' => opens(Icons.format_size_rounded, 'Size and letters', 'size', on: now.containsKey('size') || now.containsKey('font')),
+                    'list' => set(Icons.format_list_bulleted_rounded, 'List', Attribute.ul),
+                    'numbers' => set(Icons.format_list_numbered_rounded, 'Numbered list', Attribute.ol),
+                    'todo' => set(Icons.checklist_rounded, 'To do', Attribute.unchecked),
+                    'quote' => set(Icons.format_quote_rounded, 'Quote', Attribute.blockQuote),
+                    'less' => button(Icons.format_indent_decrease_rounded, 'Less indent', () => c.indentSelection(false)),
+                    'more' => button(Icons.format_indent_increase_rounded, 'More indent', () => c.indentSelection(true)),
+                    'centre' => set(Icons.format_align_center_rounded, 'Centre', Attribute.centerAlignment),
+                    'right' => set(Icons.format_align_right_rounded, 'To the right', Attribute.rightAlignment),
+                    _ => button(Icons.format_clear_rounded, 'Plain again', _clear),
+                  },
+              ],
+            ];
+          }(),
         ];
     Widget dot(String key, String? hex, Color show, String name) {
       final on = now[key]?.value == hex;
@@ -907,8 +995,8 @@ class NoteForm extends StatefulWidget {
   /// new one goes, and where the cursor was.
   final void Function(Note? now, Put? put, TextSelection cursor)? onWhole;
 
-  static Sheet sheetFor(Note? n, {bool reading = false, Put? put}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading)
-    ..colour.value = n?.colour ?? put?.colour ?? 0
+  static Sheet sheetFor(Ark ark, Note? n, {bool reading = false, Put? put}) => Sheet(n?.rich.rich ?? Rich.plain(''), reading: reading)
+    ..colour.value = n?.colour ?? firstColour(ark, put)
     ..saved.value = n == null ? '' : 'Saved'
     ..where.value = put != null ? putName(put) : n?.where ?? 'On its own';
   @override
@@ -917,14 +1005,16 @@ class NoteForm extends StatefulWidget {
 
 /// What's done from the bar of its page is done here: [delete], [versions],
 /// [move], [openPlace], [whole] and [read].
-class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesItself {
+class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesItself, KeepsAwake {
+  @override
+  Awake get awake => widget.ark.awake;
   late bool _fresh = widget.note == null;
   late final _title = TextEditingController(text: widget.note?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
-  late final Sheet _sheet = widget.sheet ?? NoteForm.sheetFor(widget.note, put: widget.put);
+  late final Sheet _sheet = widget.sheet ?? NoteForm.sheetFor(widget.ark, widget.note, put: widget.put);
   late String _hadTitle = (widget.note?.title ?? '').trim(), _hadText = widget.note?.text ?? '';
   late Set<String> _tags = {...?widget.note?.tags}, _hadTags = _tags;
-  late int _colour = widget.note?.colour ?? widget.put?.colour ?? 0, _hadColour = _colour;
+  late int _colour = widget.note?.colour ?? firstColour(widget.ark, widget.put), _hadColour = widget.note?.colour ?? widget.put?.colour ?? 0;
   late String? _mark = widget.note?.mark ?? widget.put?.mark;
   late Put? _put = widget.put, _hadPut = widget.put;
   late bool _wasRich = widget.note?.kept != null;
@@ -1310,7 +1400,9 @@ Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folde
       ),
     );
 
-class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, SavesItself {
+class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, SavesItself, KeepsAwake {
+  @override
+  Awake get awake => widget.ark.awake;
   late bool _fresh = widget.page == null;
   late final String _id = widget.page?.id ?? widget.id ?? Ark.newId();
   late final _title = TextEditingController(text: widget.page?.title)..addListener(_typed);
@@ -1320,7 +1412,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     ..onWrite = _write;
   late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = _section;
   late Set<String> _tags = {...?widget.page?.tags}, _hadTags = _tags;
-  late int _colour = widget.page?.colour ?? (widget.sticky ? 1 : 0), _hadColour = _colour;
+  late int _colour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0), _hadColour = _colour;
   late Map<String, int> _knowing = widget.ark.records.seen;
   bool _deleted = false;
 

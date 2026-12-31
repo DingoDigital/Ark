@@ -10,6 +10,7 @@ import 'library.dart' show addFile, dropFile;
 import 'desktop.dart';
 import 'history.dart';
 import 'joining.dart';
+import 'find_setting.dart';
 import 'follow.dart';
 import 'go.dart' show Go;
 import 'look.dart';
@@ -23,7 +24,8 @@ import 'reading.dart';
 import 'study.dart' show Mark;
 import 'version.dart';
 import 'welcome.dart';
-import 'writing.dart' show toolsUnder;
+import 'writing.dart' show ToolOrder, toolsUnder;
+import 'zones.dart';
 
 
 /// Every choice, in groups: a list on a phone, side by side on a wide window.
@@ -31,57 +33,121 @@ class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.ark});
   final Ark ark;
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  State<SettingsPage> createState() => SettingsPageState();
 }
 
-class _SettingsPageState extends State<SettingsPage> {
-  int _at = 0;
+class SettingsPageState extends State<SettingsPage> {
+  Room _at = Room.jw;
+  String? _spot;
+  int _turn = 0;
+  final _words = TextEditingController(), _scroll = ScrollController();
   Ark get ark => widget.ark;
 
-  late final _groups = <(IconData, String, String, Widget Function(BuildContext))>[
-    (Icons.sync_rounded, 'JW Library', 'Bring in backups, make a file to restore', (_) => Backups(ark: ark)),
-    (Icons.devices_rounded, 'Devices', 'Keep them in step, add another', _devices),
-    (Icons.history_rounded, 'Backups and history', 'Undo, go back, a backup every day', (_) => Safekeeping(ark: ark)),
-    (Icons.palette_outlined, 'Appearance', 'Colours, light and dark, app size', _look),
-    (Icons.menu_book_rounded, 'Reading', 'Letters, language, verse boxes', _reading),
-    (Icons.edit_note_rounded, 'Notes and writing', 'Letters, where notes stand, spelling', _editor),
-    (Icons.download_rounded, 'Downloads', 'Bibles and publications on this device', (_) => _Kept(ark: ark)),
-    (Icons.lock_outline_rounded, 'Security', 'Lock, recovery key', _security),
-    (Icons.info_outline_rounded, 'About', 'Version $appVersion', _about),
-  ];
+  /// Something is being looked for.
+  bool get deeper => _words.text.isNotEmpty;
+  void clear() => setState(_words.clear);
+
+  /// As it's found each time Settings is opened: the list, from its top.
+  void home() {
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _words.clear();
+      _at = Room.jw;
+      _spot = null;
+      _turn++;
+    });
+  }
+
+  @override
+  void dispose() {
+    _words.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _page(BuildContext context, Room r) => switch (r) {
+        Room.jw => Backups(ark: ark),
+        Room.devices => _devices(context),
+        Room.safety => Safekeeping(ark: ark, more: _security(context)),
+        Room.look => _look(context),
+        Room.reading => _reading(context),
+        Room.notes => _editor(context),
+        Room.downloads => _Kept(ark: ark),
+        Room.updates => _updates(context),
+        Room.about => _about(context),
+      };
 
   void _push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
 
-  late final _news = Listenable.merge([ark, ark.steps, ark.words]);
-  Widget _group(int i) => Follow(to: _news, builder: (context, _) => _groups[i].$4(context));
+  late final _news = Listenable.merge([ark, ark.steps, ark.words, ark.updates, ark.evening]);
+  Widget _group(Room r, [String? spot]) => Spot(title: spot, child: Follow(to: _news, builder: (context, _) => _page(context, r)));
+
+  void _open(Room r, bool wide, [String? spot]) {
+    if (!wide) return _push(Scaffold(appBar: AppBar(title: Text(r.title)), body: _group(r, spot)));
+    setState(() {
+      _at = r;
+      _spot = spot;
+      _turn++;
+    });
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final look = Look.of(context), wide = box.maxWidth >= 800, cramped = box.maxWidth < 420 && MediaQuery.textScalerOf(context).scale(10) > 14;
+        final look = Look.of(context), wide = box.maxWidth >= 800, cramped = box.maxWidth < 420 && MediaQuery.textScalerOf(context).scale(10) > 14, right = wide ? 4.0 : 14.0;
         final list = Scaffold(
           appBar: AppBar(title: const Big('Settings')),
-          body: ListView(padding: const EdgeInsets.fromLTRB(0, 6, 0, 24), children: [
-            for (final part in const [[0, 1, 2], [3, 4, 5], [6, 7, 8]])
-              Group(indent: 64, margin: EdgeInsets.fromLTRB(14, 0, wide ? 4 : 14, 16), children: [
-                for (final i in part)
-                  ColoredBox(
-                    color: wide && _at == i ? look.some : look.some.withValues(alpha: 0),
-                    child: Line(
-                      icon: _groups[i].$1,
-                      tone: const [1, 4, 5, 0, 3, 2, 5, 1, 2][i],
-                      title: _groups[i].$2,
-                      under: cramped ? null : _groups[i].$3,
-                      end: wide ? null : Icon(Icons.chevron_right_rounded, color: look.quiet.withValues(alpha: .7)),
-                      onTap: () => wide ? setState(() => _at = i) : _push(Scaffold(appBar: AppBar(title: Text(_groups[i].$2)), body: _group(i))),
-                    ),
+          body: ListenableBuilder(
+            listenable: ark.updates,
+            builder: (context, _) => ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(0, 2, 0, 24), keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
+              Padding(
+                padding: EdgeInsets.fromLTRB(14, 0, right, 14),
+                child: TextField(
+                  controller: _words,
+                  onChanged: (_) => setState(() {}),
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (t) => switch (findSettings(t).firstOrNull) { final s? => _open(s.room, wide, s.title), _ => null },
+                  style: TextStyle(fontSize: 16, color: look.ink),
+                  decoration: InputDecoration(
+                    hintText: 'Search settings',
+                    filled: true,
+                    fillColor: look.card,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                    prefixIcon: Icon(Icons.search_rounded, color: look.quiet),
+                    suffixIcon: _words.text.isEmpty ? null : IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded, size: 20), onPressed: clear),
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: look.edged ? BorderSide(color: look.line) : BorderSide.none),
+                    enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: look.edged ? BorderSide(color: look.line) : BorderSide.none),
+                    focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide(color: look.accent, width: 1.5)),
                   ),
-              ]),
-          ]),
+                ),
+              ),
+              if (_words.text.trim().isNotEmpty)
+                FoundSettings(typed: _words.text, margin: EdgeInsets.fromLTRB(14, 0, right, 16), onOpen: (s) => _open(s.room, wide, s.title))
+              else ...[
+                if (ark.updates.newer != null || ark.updates.behind != null) Padding(padding: EdgeInsets.fromLTRB(14, 0, right, 14), child: UpdateCard(updates: ark.updates)),
+                for (final part in const [[Room.jw, Room.devices, Room.safety], [Room.look, Room.reading, Room.notes], [Room.downloads, Room.updates, Room.about]])
+                  Group(indent: 64, margin: EdgeInsets.fromLTRB(14, 0, right, 14), children: [
+                    for (final r in part)
+                      ColoredBox(
+                        color: wide && _at == r ? look.some : look.some.withValues(alpha: 0),
+                        child: Line(
+                          icon: r.icon,
+                          tone: r.tone,
+                          title: r.title,
+                          under: cramped ? null : r != Room.updates ? r.under : ark.updates.newer != null ? '${ark.updates.newer!.name} is out' : 'You have Ark $appVersion',
+                          end: wide ? null : Icon(Icons.chevron_right_rounded, color: look.quiet.withValues(alpha: .7)),
+                          onTap: () => _open(r, wide),
+                        ),
+                      ),
+                  ]),
+              ],
+            ]),
+          ),
         );
         if (!wide) return list;
         return Row(children: [
           SizedBox(width: 330, child: list),
-          Expanded(child: Scaffold(appBar: AppBar(title: Text(_groups[_at].$2)), body: Swap(from: .985, align: Alignment.topCenter, child: KeyedSubtree(key: ValueKey(_at), child: _group(_at))))),
+          Expanded(child: Scaffold(appBar: AppBar(title: Text(_at.title)), body: Swap(from: .985, align: Alignment.topCenter, child: KeyedSubtree(key: ValueKey((_at, _turn)), child: _group(_at, _spot))))),
         ]);
       });
 
@@ -91,10 +157,17 @@ class _SettingsPageState extends State<SettingsPage> {
     final look = Look.of(context), now = ark.choice('palette', 'Lilac');
     return Narrow(children: [
       _panel([
-        Pick(title: 'Light or dark', chosen: ark.theme, all: const [(ThemeMode.system, 'Automatic'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')], onPick: ark.setTheme),
+        Pick<ThemeMode?>(title: 'Light or dark', under: ark.sunset ? _sun() : 'Automatic does what this device does', chosen: ark.sunset ? null : ark.theme, all: const [(ThemeMode.system, 'Automatic'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark'), (null, 'Sunset')], onPick: (m) => m == null ? ark.followSun() : ark.setTheme(m)),
+        _switch('Evening light', 'Less blue. It grows slowly warmer before sunset and goes after sunrise. Only while Ark is light.', 'warm', false),
+        if (ark.evening.warms) _Sized(title: 'How warm', under: ark.sunset ? 'At its warmest' : 'At its warmest. ${_sun()}', value: ark.evening.strength, min: .2, max: 1, steps: 8, show: (v) => '${(v * 100).round()}%', onMove: (v) => ark.evening.trying = v, onEnd: (v) async {
+          await ark.choose('warmth', v);
+          ark.evening.trying = null;
+        }),
+        if (ark.sunset || ark.evening.warms) Line(icon: Icons.location_city_rounded, title: 'Sunset in', under: ark.evening.city == null || !zones.containsKey(ark.evening.city) ? 'Choose a city near you' : ark.choice('sun city', '').isEmpty ? '${cityName(ark.evening.city!)}, from this device\'s time zone' : cityName(ark.evening.city!), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => _push(_Cities(ark: ark))),
         _Sized(title: 'Size of the app', under: 'Menus and buttons. The text you read has its own size, in Reading.', value: ark.appSize, min: .85, max: 1.4, steps: 11, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('app size', v)),
         Pick(title: 'Movement', chosen: ark.moves, all: const [(true, 'On'), (false, 'Off')], onPick: (v) => ark.choose('moves', v)),
         if (Platform.isAndroid) Pick(title: 'Smoothness', under: '60 spares the battery', chosen: ark.fast, all: const [(true, 'Fastest'), (false, '60 Hz')], onPick: ark.setFast),
+        if (Platform.isAndroid) SpeedLine(ark: ark),
       ]),
       _panel([
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -185,6 +258,14 @@ class _SettingsPageState extends State<SettingsPage> {
     ]);
   }
 
+  /// When the sun sets today where he is.
+  String _sun() {
+    final t = ark.evening.today;
+    if (t == null) return ark.evening.city == null ? 'From seven to seven, until a city is chosen.' : 'The sun doesn\'t rise or set there today.';
+    String at(DateTime d) => MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(d), alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context));
+    return 'Sunset today at ${at(t.set)}, sunrise at ${at(t.rise)}.';
+  }
+
   /// How it will look, right above what changes it.
   Widget _sample(String words, TextStyle style, {List<Mark> marks = const [], Color? colour}) => Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
@@ -200,6 +281,7 @@ class _SettingsPageState extends State<SettingsPage> {
         Pick(title: 'Space between lines', chosen: ark.spacing, all: const [(1.35, 'Snug'), (1.5, 'Normal'), (1.75, 'Airy')], onPick: (v) => ark.choose('spacing', v)),
         Pick(title: 'Letters', chosen: ark.face, all: const [(serif, 'Gentium'), (sans, 'Noto'), (round, 'Nunito')], onPick: (v) => ark.choose('face', v)),
         Line(icon: Icons.translate_rounded, title: 'Read the Bible in', under: ark.bibleName(ark.bibleCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark)),
+        Pick(title: 'Keep the screen on', under: 'While you read or write, after the last touch', chosen: ark.awake.minutes, all: const [(0, 'No'), (10, '10 minutes'), (30, '30 minutes'), (120, '2 hours')], onPick: (v) => ark.choose('awake', v).then((_) => ark.awake.look())),
         if (c.of > 0)
           Line(
             icon: Icons.border_color_rounded,
@@ -225,8 +307,14 @@ class _SettingsPageState extends State<SettingsPage> {
         Pick(title: 'Letters of notes', chosen: own, all: const [('', 'As I read'), (serif, 'Gentium'), (sans, 'Noto'), (round, 'Nunito')], onPick: (v) => ark.choose('note face', v)),
         _Sized(title: 'Size of notes', under: 'Next to the size of the text you read', value: ark.choice('note size', 1.0), min: .8, max: 1.4, steps: 12, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('note size', (v * 20).round() / 20)),
       ]),
+      const Heading('New ones'),
+      _panel([
+        _colour('Colour of a new note', 'On highlighted words it has the highlight\'s', 'note colour', 0),
+        _colour('Colour of a new sticky note', 'Each can still be changed', 'sticky colour', 1),
+      ]),
       const Heading('Where things stand'),
       _panel([
+        Line(title: 'Order of the buttons', under: 'Which come first over the keyboard', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => _push(ToolOrder(ark: ark))),
         Pick(title: 'Notes on a verse', under: 'On a wide window', chosen: ark.notesBeside, all: const [(true, 'Beside the text'), (false, 'Under it')], onPick: (v) => ark.choose('beside', v)),
         Pick(title: 'Formatting buttons', chosen: toolsUnder(context, ark), all: const [(false, 'Above'), (true, 'Below')], onPick: (v) => ark.choose('tools below', v)),
         Pick(title: 'Width of a study', under: 'How much of a wide window it takes', chosen: ark.choice('sheet', 'Full'), all: const [('Full', 'Full'), ('Medium', 'Medium'), ('Narrow', 'Narrow')], onPick: (v) => ark.choose('sheet', v)),
@@ -248,6 +336,17 @@ class _SettingsPageState extends State<SettingsPage> {
       ]),
     ]);
   }
+
+  Widget _colour(String title, String under, String name, int usual) => Padding(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 8),
+        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 16, runSpacing: 6, children: [
+          Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: Look.of(context).ink)),
+            Text(under, style: TextStyle(fontSize: 14, color: Look.of(context).quiet)),
+          ]),
+          Dots(chosen: ark.choice(name, usual), none: true, onPick: (c) => ark.choose(name, c)),
+        ]),
+      );
 
   Widget _switch(String title, String under, String name, bool usual) => SwitchListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 18),
@@ -286,9 +385,10 @@ class _SettingsPageState extends State<SettingsPage> {
     ]);
   }
 
-  Widget _security(BuildContext context) {
+  List<Widget> _security(BuildContext context) {
     final look = Look.of(context);
-    return Narrow(children: [
+    return [
+      const Heading('Lock and key'),
       _panel([
         SwitchListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 18),
@@ -311,20 +411,58 @@ class _SettingsPageState extends State<SettingsPage> {
         padding: const EdgeInsets.symmetric(horizontal: 30),
         child: Text('Everything in Ark is encrypted on this device and on its way to your others. The files you make for JW Library are not: JW Library couldn\'t read them. Delete them once they\'re restored.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet)),
       ),
-    ]);
+    ];
   }
 
-  Widget _about(BuildContext context) => Narrow(children: [
-        ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: UpdateCard(updates: ark.updates))),
+  Widget _updates(BuildContext context) => Narrow(children: [
+        if (ark.updates.newer != null || ark.updates.behind != null) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: UpdateCard(updates: ark.updates)),
         _panel([
-          Line(title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
+          Line(icon: Icons.sailing_rounded, title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
           UpdateLine(updates: ark.updates),
-          SpeedLine(ark: ark),
-          if (Platform.isWindows) Line(title: 'What the keyboard does', under: 'Also with F1', end: const Icon(Icons.chevron_right_rounded), onTap: () => showKeys(context)),
+        ]),
+      ]);
+
+  Widget _about(BuildContext context) => Narrow(children: [
+        _panel([
           Line(title: 'Not made by or connected with Jehovah\'s Witnesses', under: 'Bible and publication text comes straight from jw.org to this device, for you to read. Ark never passes it on.'),
+          if (Platform.isWindows) Line(title: 'What the keyboard does', under: 'Also with F1', end: const Icon(Icons.chevron_right_rounded), onTap: () => showKeys(context)),
           Line(title: 'Licences', end: const Icon(Icons.chevron_right_rounded), onTap: () => showLicensePage(context: context, applicationName: 'Ark', applicationVersion: appVersion)),
         ]),
       ]);
+}
+
+/// The city whose sunset Ark goes by.
+class _Cities extends StatefulWidget {
+  const _Cities({required this.ark});
+  final Ark ark;
+  @override
+  State<_Cities> createState() => _CitiesState();
+}
+
+class _CitiesState extends State<_Cities> {
+  String _typed = '';
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), e = widget.ark.evening, now = widget.ark.choice('sun city', '');
+    final all = [for (final c in cities) if (c.toLowerCase().replaceAll('_', ' ').contains(_typed.trim().toLowerCase())) c];
+    void pick(String c) => widget.ark.choose('sun city', c).then((_) => context.mounted ? Navigator.of(context).pop() : null);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Sunset in')),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: ListView.builder(
+            itemCount: all.length + 2,
+            itemBuilder: (context, i) => i == 0
+                ? Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: TextField(onChanged: (t) => setState(() => _typed = t), decoration: const InputDecoration(hintText: 'A large city near you', prefixIcon: Icon(Icons.search_rounded))))
+                : i == 1
+                    ? Line(icon: now.isEmpty ? Icons.check_rounded : Icons.schedule_rounded, title: 'As this device\'s time zone', under: e.zone == null ? null : cityName(e.zone!), onTap: () => pick(''))
+                    : Line(title: cityName(all[i - 2]), under: all[i - 2].split('/').first, end: all[i - 2] == now ? Icon(Icons.check_rounded, color: look.accent) : null, onTap: () => pick(all[i - 2])),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// One choice out of a few, on a line of its own.
@@ -353,12 +491,13 @@ class Pick<T> extends StatelessWidget {
 
 /// A size, chosen by sliding.
 class _Sized extends StatefulWidget {
-  const _Sized({required this.title, required this.under, required this.value, required this.min, required this.max, required this.steps, required this.show, required this.onEnd});
+  const _Sized({required this.title, required this.under, required this.value, required this.min, required this.max, required this.steps, required this.show, required this.onEnd, this.onMove});
   final String title, under;
   final double value, min, max;
   final int steps;
   final String Function(double) show;
   final ValueChanged<double> onEnd;
+  final ValueChanged<double>? onMove;
   @override
   State<_Sized> createState() => _SizedState();
 }
@@ -373,7 +512,10 @@ class _SizedState extends State<_Sized> {
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [Expanded(child: Text(widget.title, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink))), Text(widget.show(_now), style: TextStyle(fontWeight: FontWeight.w700, color: look.accent))]),
         Text(widget.under, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
-        Slider(padding: const EdgeInsets.symmetric(vertical: 14), min: widget.min, max: widget.max, divisions: widget.steps, label: widget.show(_now), semanticFormatterCallback: widget.show, value: _now.clamp(widget.min, widget.max), onChanged: (v) => setState(() => _now = v), onChangeEnd: widget.onEnd),
+        Slider(padding: const EdgeInsets.symmetric(vertical: 14), min: widget.min, max: widget.max, divisions: widget.steps, label: widget.show(_now), semanticFormatterCallback: widget.show, value: _now.clamp(widget.min, widget.max), onChanged: (v) {
+          setState(() => _now = v);
+          widget.onMove?.call(v);
+        }, onChangeEnd: widget.onEnd),
       ]),
     );
   }
@@ -446,19 +588,19 @@ class _KeptState extends State<_Kept> {
     final ark = widget.ark, look = Look.of(context);
     return Narrow(children: [
       const Heading('Bibles'),
-      _SettingsPageState._panel([
+      SettingsPageState._panel([
         for (final c in ark.keptBibles) Line(icon: Icons.menu_book_rounded, title: ark.bibleName(c), under: c == ark.bibleCode ? 'You read in this one' : c == ark.boxCode ? 'In the verse box' : 'On this device', end: TextButton(onPressed: () => ark.dropBible(c), child: const Text('Remove'))),
         if (ark.keptBibles.isEmpty) Line(title: 'None yet', under: 'About 16 MB each, from jw.org'),
         Line(icon: Icons.add_rounded, title: 'Get another', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark)),
       ]),
       const Heading('My files'),
-      _SettingsPageState._panel([
+      SettingsPageState._panel([
         for (final f in ark.own) Line(icon: Icons.description_outlined, title: f.name, under: megabytes(f.size), end: TextButton(onPressed: () => dropFile(context, ark, f), child: const Text('Remove'))),
         if (ark.own.isEmpty) const Line(title: 'None yet', under: 'What jw.org doesn\'t offer. Encrypted, only on this device, and never cleared.'),
         Line(icon: Icons.upload_file_rounded, title: 'Add a file', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => addFile(context, ark)),
       ]),
       const Heading('Publications'),
-      _SettingsPageState._panel([
+      SettingsPageState._panel([
         Line(
           title: _bytes == null ? 'Looking…' : '${(_bytes! / 1e6).toStringAsFixed(1)} MB kept',
           under: 'What you open is kept, so it opens again without a connection.',

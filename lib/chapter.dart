@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'awake.dart';
 import 'bookmarks.dart';
 import 'follow.dart';
 import 'go.dart';
@@ -40,7 +41,9 @@ class ChapterPage extends StatefulWidget {
   State<ChapterPage> createState() => _ChapterPageState();
 }
 
-class _ChapterPageState extends State<ChapterPage> {
+class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
+  @override
+  Awake get awake => widget.ark.awake;
   late int _chapter = widget.start.chapter;
   final _tab = GlobalKey(), _fold = ValueNotifier(0.0);
   Timer? _reading;

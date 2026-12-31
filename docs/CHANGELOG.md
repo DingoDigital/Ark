@@ -178,7 +178,16 @@
 58. [x] 2026-12-30. Settings regrouped: letters and size of notes, size of the boxes
    (75 to 200 %), buttons above or below. The box of a quote shows its article, with the
    quoted words marked.
-59. [~] 2026-12-30. Versions: the third number goes up each time, the middle one only when an
+59. [x] 2026-12-30. Versions: the third number goes up each time, the middle one only when an
    older Ark can't live with the newer. Ark holds to it: an older one leaves a newer
    file, backup or mailbox alone, waits, and asks for the update; what's written
    meanwhile goes across after. A part of a study it doesn't know stays in it.
+60. [~] 2026-12-30. Settings: a search field as Android has, going to the setting and lighting it
+   up; fewer things to look through (Safety holds backups, lock and key; Updates has its
+   own line, and a newer Ark shows on top). It always opens on its first page.
+61. [~] 2026-12-30. Chosen: the colour of new notes and sticky notes, the order of the formatting
+   buttons, dark from sunset to sunrise, an evening light that grows slowly warmer, how
+   long the screen stays on while reading or writing.
+62. [~] 2026-12-30. An olive branch on Home's Bible button, for the rainbow.
+63. [~] 2026-12-30. Playlists: pictures open large, one after the other; a video says so and
+   opens on jw.org.
