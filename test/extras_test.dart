@@ -10,6 +10,7 @@ import 'package:ark/update.dart';
 import 'package:ark/verse_box.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -130,6 +131,17 @@ void main() {
     await t.pumpAndSettle();
     expect(find.descendant(of: box, matching: words('A Made-up Article')).hitTestable(), findsWidgets);
     expect(coloured, findsOneWidget, reason: 'still told apart');
+    // A see-through layer for each paragraph is what a phone can't keep up with.
+    var clear = 0;
+    void layers(Layer? l) {
+      for (; l != null; l = l.nextSibling) {
+        if (l is OpacityLayer && l.alpha! > 0 && l.alpha! < 255) clear++;
+        if (l is ContainerLayer) layers(l.firstChild);
+      }
+    }
+
+    layers(t.binding.renderViews.first.debugLayer);
+    expect(clear, 0);
     final r = t.getRect(cited.first);
     await copy(r.topLeft + const Offset(1, 5), r.topLeft + const Offset(90, 5));
     expect(copied, startsWith('SOME'));

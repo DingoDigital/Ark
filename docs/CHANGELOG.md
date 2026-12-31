@@ -219,3 +219,5 @@
 76. [~] 2026-12-31. Before the push: a right click (or holding, on Android) opens what can be done, on notes
    and studies in the lists and wherever else it helps; every menu, also the one for copying
    text, in Ark's own look.
+77. [~] 2026-12-31. Android: scrolling in the box of an older Watchtower is at 30 to 40 frames a
+   second (bug): each greyed paragraph was a see-through layer on every frame.

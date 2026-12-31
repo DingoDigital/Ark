@@ -231,7 +231,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: side),
                     physics: const ClampingScrollPhysics(),
-                    child: SelectionArea(contextMenuBuilder: areaMenu, child: CustomPaint(painter: _Behind(_cited, look.some), child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(selectionRegistrar: SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .3), textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value))))))),
+                    child: SelectionArea(contextMenuBuilder: areaMenu, child: RepaintBoundary(child: CustomPaint(painter: _Behind(_cited, look.some), child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(selectionRegistrar: SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .3), textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value)))))))),
                   ),
                 ),
               ),
@@ -257,6 +257,23 @@ class _Behind extends CustomPainter {
 
   @override
   bool shouldRepaint(_Behind old) => old.lines != lines || old.colour != colour;
+}
+
+/// Greys what's under it, by less once it's scrolled to: the colour of the
+/// box over the words. It looks the same as see-through words, which a phone
+/// is slow with: each paragraph was a layer of its own, on every frame.
+class _Veil extends CustomPainter {
+  _Veil(this.light, this.card) : super(repaint: light);
+  final Animation<double> light;
+  final Color card;
+  @override
+  void paint(Canvas canvas, Size size) =>
+      canvas.drawRect(Rect.fromLTRB(-3, 0, size.width + 3, size.height), Paint()..color = card.withValues(alpha: .55 - .35 * Curves.easeOut.transform(light.value)));
+
+  @override
+  bool shouldRepaint(_Veil old) => old.card != card || old.light != light;
+  @override
+  bool hitTest(Offset position) => false;
 }
 
 /// The same colour behind some letters of the text in [child], line by line.
@@ -399,12 +416,29 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
     try {
       final q = await widget.ark.shelf.find(widget.cite);
       if (mounted) setState(() => _got = q);
+      unawaited(_ahead(q));
     } on ShelfError catch (e) {
       // What the reference brought along still says it.
       if (widget.cite.words.isNotEmpty) return;
       if (mounted) setState(() => _wrong = e is NotOffered ? 'jw.org has no file of ${publicationName(widget.cite.publication)} that Ark can read. Its website may have it.' : e.message);
     } catch (_) {
       if (mounted && widget.cite.words.isEmpty) setState(() => _wrong = 'That couldn\'t be opened.');
+    }
+  }
+
+  /// What the paragraphs refer to is found before they're scrolled to, a few at
+  /// a time between frames: in a long one that takes most of a frame.
+  Future<void> _ahead(Quote q) async {
+    final all = q.article.blocks, from = max(0, all.indexWhere((b) => q.blocks.any((x) => identical(x, b)))), w = Stopwatch()..start();
+    for (var i = 0; i < min(all.length, 300); i++) {
+      // Outwards from where the box is opened.
+      for (final k in {from + i, from - i}) {
+        if (k >= 0 && k < all.length) widget.ark.refs(all[k].text);
+      }
+      if (w.elapsedMilliseconds < 3) continue;
+      await Future<void>.delayed(const Duration(milliseconds: 12));
+      if (!mounted) return;
+      w.reset();
     }
   }
 
@@ -458,8 +492,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
       _height = min(widget.most, max(h + (before.isEmpty ? 0 : line + 9) + (after.isEmpty ? 0 : line * 1.4), after.length > 3 ? line * 8 : 0));
       _scroll = ScrollController(initialScrollOffset: before.isEmpty ? 0 : -line - 9);
     }
-    final faint = _light.drive(Tween(begin: .45, end: .8).chain(CurveTween(curve: Curves.easeOut)));
-    Widget rest(List<Block> of, int i) => Padding(padding: const EdgeInsets.symmetric(horizontal: BoxFrame.side), child: FadeTransition(opacity: faint, child: words(context, of[i])));
+    Widget rest(List<Block> of, int i) => Padding(padding: const EdgeInsets.symmetric(horizontal: BoxFrame.side), child: CustomPaint(foregroundPainter: _Veil(_light, look.card), child: RepaintBoundary(child: words(context, of[i]))));
     return SizedBox(
       height: _height,
       child: NotificationListener<ScrollStartNotification>(
@@ -475,13 +508,14 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
             SliverList.builder(itemCount: before.length, itemBuilder: (_, i) => rest(before, before.length - 1 - i)),
             SliverToBoxAdapter(
               key: _cited,
-              child: Padding(
+              // Scrolling moves it; it isn't drawn again.
+              child: RepaintBoundary(child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: BoxFrame.side),
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   for (final b in here)
                     if (some || meant.values.any((m) => m.$1 > 0) || meant.length < here.length) _Marked(on: meant[b], colour: look.some, child: words(context, b)) else words(context, b),
                 ]),
-              ),
+              )),
             ),
             if (after.isNotEmpty) SliverPadding(padding: const EdgeInsets.only(top: 9), sliver: SliverList.builder(itemCount: after.length, itemBuilder: (_, i) => rest(after, i))),
             const SliverToBoxAdapter(child: SizedBox(height: 10)),

@@ -5,7 +5,7 @@
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
 **0.13.3**: search, Library filter, Browse, Windows title bar and installer
-(CHANGELOG 64 to 76). Not in it yet, next: 71 (marking and noting text in a floating box)
+(CHANGELOG 64 to 77). Not in it yet, next: 71 (marking and noting text in a floating box)
 and 72 (linking and bubbles in one window; bubbles, pictures and tables placed freely).
 
 **0.13.2** (build 33) is on `main`: settings search, evening light, olive branch, playlist pictures
