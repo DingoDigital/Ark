@@ -436,29 +436,29 @@ class Ark extends ChangeNotifier {
   /// Highlights made before Ark counted words just as JW Library does are put
   /// on the words that were chosen (recount.dart). One article after another,
   /// quietly; what can't be read now is tried again another time.
-  Future<void> recount() async {
-    if (_recounting || _vault == null) return;
-    _recounting = true;
-    try {
-      final old = OldWords(records);
-      for (final at in old.places.keys) {
-        if (_closed || !_recounted.add(at)) continue;
-        final place = Place.parse(at);
-        if (place.document == null) continue;
-        try {
-          final a = await shelf.article(await shelf.open(place.publication), place.document!);
-          await _write(old.edits(at, {for (final b in a.blocks) if (b.pid case final n? when b.runs.isNotEmpty) n: (text: b.text, skip: b.skip)}, counting.count), null);
-        } catch (_) {
-          // No connection, or a file that's on another device.
-          _recounted.remove(at);
-        }
+  Future<void> recount({bool again = false}) {
+    if (again) _recounted.clear();
+    return _recounting ??= _recount().whenComplete(() => _recounting = null);
+  }
+
+  Future<void> _recount() async {
+    if (_vault == null) return;
+    final old = OldWords(records);
+    for (final MapEntry(key: at, value: marks) in old.places.entries) {
+      if (_closed || !_recounted.add('$at ${marks.map((m) => m.id).join(' ')}')) continue;
+      final place = Place.parse(at);
+      if (place.document == null) continue;
+      try {
+        final a = await shelf.article(await shelf.open(place.publication), place.document!);
+        await _write(old.edits(at, {for (final b in a.blocks) if (b.pid case final n? when b.runs.isNotEmpty) n: (text: b.text, skip: b.skip)}, counting.count), null);
+      } catch (_) {
+        // No connection, or a file that's on another device: the next start,
+        // or when it's asked for.
       }
-    } finally {
-      _recounting = false;
     }
   }
 
-  bool _recounting = false;
+  Future<void>? _recounting;
   final _recounted = <String>{};
 
   /// The colour used last.

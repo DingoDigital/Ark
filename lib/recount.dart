@@ -40,6 +40,13 @@ class OldWords {
   /// In a highlight's `count`: it was made counting the way JW Library does.
   static const newCount = 2;
 
+  /// What a JW Library says of the mark [id], less words that Ark has put right
+  /// since: one that restored Ark's file before that still has the old ones.
+  static Map<String, Object?> Function(String key, Map<String, Object?> now) sift(Records all) {
+    OldWords? old;
+    return (key, now) => key.startsWith('mark/') && all[key]?['count'] == newCount && ((old ??= OldWords(all))._ark[key.substring(5)]?.contains(canonical(now['words'])) ?? false) ? ({...now}..remove('words')) : now;
+  }
+
   final places = <String, List<Record>>{};
   final _ark = <String, Set<String>>{}, _jw = <String, List<List<Object?>>>{}, _cut = <String, List<List<Object?>>>{};
 

@@ -372,6 +372,18 @@ void main() {
       expect((third.added, third.notes, third.changed, third.same), (1, 1, 1, 2));
     });
 
+    test('a JW Library that still has a highlight\'s old words doesn\'t bring them back', () async {
+      Map<String, Object?> mark(List<int> w) => {'colour': 1, 'place': 'w|0|0|||101||0', 'words': [[1, 7, ...w]]};
+      final id = 'm', old = mark([12, 14]);
+      await phone.write([(kind: 'mark', id: id, fields: old), (kind: 'mark', id: id, fields: {'words': [[1, 7, 10, 12]], 'resized': true, 'count': 2})]);
+      await takeIn(phone, source: 'jw', made: day(1), holding: {'mark/m': {...old, 'colour': 3}});
+      expect(phone.records['mark/m']!['words'], [[1, 7, 10, 12]]);
+      expect(phone.records.conflicts.where((c) => c.field == 'words'), isEmpty);
+      // Words that were really changed there do come in.
+      await takeIn(phone, source: 'jw', made: day(2), holding: {'mark/m': mark([2, 4])});
+      expect(phone.records.conflicts.any((c) => c.field == 'words') || canonical(phone.records['mark/m']!['words']) == '[[1,7,2,4]]', isTrue);
+    });
+
     test('a note edited in Ark is not undone by an unchanged backup', () async {
       await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}));
       await phone.write([note('a', {'text': 'ark'})]);

@@ -129,7 +129,7 @@ class _ProofPageState extends State<ProofPage> {
       _stop = _done = false;
       _far = 0;
     });
-    await widget.ark.recount();
+    await widget.ark.recount(again: true);
     if (!mounted) return;
     final p = await prove(widget.ark, (far, p) {
       if (mounted) {

@@ -345,6 +345,9 @@ class _BackupsState extends State<Backups> {
   }
 
   Future<void> _make(Source s) => _while(() async {
+        ScaffoldMessenger.of(context).hideCurrentSnackBar();
+        // So that what goes back to JW Library sits on the right words there too.
+        await ark.recount(again: true).timeout(const Duration(seconds: 20)).onError((_, _) {});
         final file = await ark.make(s);
         if (!mounted) return;
         final way = await _hand(s, file.name, file.bytes);
