@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import 'steady.dart';
 
 /// Whether things should stand still: the device's own setting, or Ark's.
 bool still(BuildContext context) => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
@@ -240,7 +243,7 @@ Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builde
 
 /// A page that grows out of what it was opened from, and goes back into it.
 /// It has its full size from the start, so no word in it moves to another line.
-class Grow extends PageRouteBuilder<void> {
+class Grow extends PageRouteBuilder<void> with Lone<void> {
   Grow(Widget page, Rect from, BuildContext nav)
       : super(
           transitionDuration: takes(nav, 340),
@@ -248,7 +251,7 @@ class Grow extends PageRouteBuilder<void> {
           pageBuilder: (_, _, _) => page,
           transitionsBuilder: (context, a, _, child) {
             final box = nav.findRenderObject(), at = box is RenderBox && box.hasSize ? from.shift(-box.localToGlobal(Offset.zero)) : from;
-            return _Growing(CurvedAnimation(parent: a, curve: Curves.easeInOutCubic), at, child);
+            return _Growing(a, at, child);
           },
         );
 
@@ -257,24 +260,102 @@ class Grow extends PageRouteBuilder<void> {
   static void leave(BuildContext context) => from = switch (context.findRenderObject()) { final RenderBox b when b.hasSize => b.localToGlobal(Offset.zero) & b.size, _ => null };
 }
 
-class _Growing extends AnimatedWidget {
-  const _Growing(Animation<double> a, this.from, this.child) : super(listenable: a);
+class _Growing extends StatefulWidget {
+  const _Growing(this.a, this.from, this.child);
+  final Animation<double> a;
   final Rect from;
   final Widget child;
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final v = (listenable as Animation<double>).value, all = Offset.zero & box.biggest, now = Rect.lerp(from, all, v)!;
-        return Stack(clipBehavior: Clip.none, children: [
-          Positioned.fromRect(
-            rect: now,
-            child: DecoratedBox(
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(22 * (1 - v)), boxShadow: v == 1 ? null : [BoxShadow(color: Colors.black.withValues(alpha: .22 * (1 - v)), blurRadius: 30)]),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(22 * (1 - v)),
-                child: OverflowBox(alignment: Alignment.topCenter, minWidth: all.width, maxWidth: all.width, minHeight: all.height, maxHeight: all.height, child: child),
-              ),
-            ),
-          ),
-        ]);
-      });
+  State<_Growing> createState() => _GrowingState();
+}
+
+class _GrowingState extends State<_Growing> {
+  late final _size = CurvedAnimation(parent: widget.a, curve: Curves.easeInOutCubic);
+  // What's under it shows through at first, so one becomes the other.
+  late final _seen = CurvedAnimation(parent: widget.a, curve: const Interval(0, .4, curve: Curves.easeOut));
+  @override
+  void dispose() {
+    _size.dispose();
+    _seen.dispose();
+    super.dispose();
+  }
+
+  // Laid out and drawn once; from then on only the window on it opens.
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+        opacity: _seen,
+        child: Opening(at: _size, from: widget.from, child: RepaintBoundary(child: widget.child)),
+      );
+}
+
+/// Shows its child through a window that goes from [from] to all of it. The
+/// child has its full size all along, and moves along with the window's top.
+class Opening extends SingleChildRenderObjectWidget {
+  const Opening({super.key, required this.at, required this.from, super.child});
+  final Animation<double> at;
+  final Rect from;
+  @override
+  RenderOpening createRenderObject(BuildContext context) => RenderOpening(at, from);
+  @override
+  void updateRenderObject(BuildContext context, RenderOpening renderObject) => renderObject
+    ..at = at
+    ..from = from;
+}
+
+class RenderOpening extends RenderProxyBox {
+  RenderOpening(this._at, this.from);
+  Rect from;
+  Animation<double> _at;
+  set at(Animation<double> a) {
+    if (a == _at) return;
+    if (attached) _at.removeListener(markNeedsPaint);
+    _at = a;
+    if (attached) _at.addListener(markNeedsPaint);
+  }
+
+  @override
+  void attach(PipelineOwner owner) {
+    super.attach(owner);
+    _at.addListener(markNeedsPaint);
+  }
+
+  @override
+  void detach() {
+    _at.removeListener(markNeedsPaint);
+    super.detach();
+  }
+
+  Rect get _now => Rect.lerp(from, Offset.zero & size, _at.value)!;
+  Offset _shift(Rect now) => Offset(now.center.dx - size.width / 2, now.top);
+  final _clip = LayerHandle<ClipRRectLayer>();
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final v = _at.value;
+    if (v == 1) {
+      _clip.layer = null;
+      return super.paint(context, offset);
+    }
+    final now = _now, round = RRect.fromRectAndRadius(now, Radius.circular(22 * (1 - v)));
+    // A few thin rings instead of a blur: that's dear on an older screen.
+    for (var i = 3; i > 0; i--) {
+      context.canvas.drawRRect(round.shift(offset).inflate(i * 3), Paint()..color = Colors.black.withValues(alpha: .035 * (1 - v)));
+    }
+    _clip.layer = context.pushClipRRect(needsCompositing, offset, now, round, (context, o) => context.paintChild(child!, o + _shift(now)), oldLayer: _clip.layer);
+  }
+
+  @override
+  void applyPaintTransform(RenderObject child, Matrix4 transform) {
+    final s = _shift(_now);
+    transform.translateByDouble(s.dx, s.dy, 0, 1);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) => result.addWithPaintOffset(offset: _shift(_now), position: position, hitTest: (r, p) => child!.hitTest(r, position: p));
+
+  @override
+  void dispose() {
+    _clip.layer = null;
+    super.dispose();
+  }
 }

@@ -2,6 +2,7 @@ import 'package:ark/ark.dart';
 import 'package:ark/beside.dart';
 import 'package:ark/go.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/notes.dart';
 import 'package:ark/passages.dart';
 import 'package:ark/under.dart';
 import 'package:ark/writing.dart';
@@ -151,8 +152,10 @@ void main() {
       await t.pump();
       await press(t, find.byTooltip('Write on the whole screen'));
       await settle(t);
-      expect(find.byKey(const ValueKey('tab Bible')), findsNothing);
-      expect(find.byType(NavigationBar), findsNothing);
+      // Ark's own bar stays where it is, under the page: nothing behind it moves.
+      expect(find.byKey(const ValueKey('tab Bible')).hitTestable(), findsNothing);
+      expect(find.byType(NavigationBar).hitTestable(), findsNothing);
+      expect(find.bySemanticsLabel('Library'), findsNothing);
       q = t.widget<SheetField>(find.byType(SheetField).hitTestable()).sheet.control;
       expect((q.document.toPlainText(), q.selection.baseOffset), ('More. Line 0 of it\n', 6));
       expect(t.getSize(find.byType(SheetField).hitTestable()).width, greaterThan(size.width - 60));
@@ -163,6 +166,43 @@ void main() {
       expect(ark.study.notes.firstWhere((n) => n.id == 'n2').text, 'More. And more. Line 0 of it');
       expect(find.byType(size.width >= 720 ? InkWell : NavigationBar), findsWidgets);
       expect(find.byType(Passages), findsOneWidget);
+    });
+
+    testWidgets('and nothing behind it is laid out again on $name', (t) async {
+      final ark = await chapter(t, size);
+      await press(t, words('Note on 2'));
+      await settle(t);
+      final page = t.renderObject<RenderBox>(find.byType(Passages)), was = t.getRect(find.byType(Passages));
+      // Every frame of the way: the same size, the same place.
+      Future<void> goes() async {
+        for (var i = 0; i < 40; i++) {
+          await t.pump(const Duration(milliseconds: 16));
+          expect((page.size, page.localToGlobal(Offset.zero)), (was.size, was.topLeft), reason: 'frame $i');
+        }
+      }
+
+      t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.open_in_full_rounded).hitTestable().first).onPressed!();
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await goes();
+      expect(find.byType(NotePage), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await goes();
+      await settle(t);
+      // Turned while it's open: the page behind it has the new room when it's back.
+      await press(t, words('Note on 2'));
+      await settle(t);
+      await press(t, find.byTooltip('Write on the whole screen'));
+      await settle(t);
+      t.view.physicalSize = Size(size.height, size.width) * t.view.devicePixelRatio;
+      await settle(t);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      final now = t.getRect(find.byType(Passages));
+      expect(now.right, lessThanOrEqualTo(size.height + .1));
+      expect(now.width, greaterThan(size.height * .4));
+      expect(find.byType(NotePage), findsNothing);
+      expect(t.takeException(), isNull);
+      expect(ark.study.notes, hasLength(3));
     });
   }
 

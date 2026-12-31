@@ -2,6 +2,7 @@ import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 
 import 'motion.dart';
+import 'steady.dart';
 
 /// Gentium for reading and writing, Nunito for everything that's a control.
 const serif = 'Gentium Book Plus', sans = 'Noto Sans', round = 'Nunito';
@@ -193,7 +194,7 @@ class _QuickPages extends PredictiveBackPageTransitionsBuilder {
   Duration get reverseTransitionDuration => const Duration(milliseconds: 220);
   @override
   Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
-      still(context) ? child : super.buildTransitions(route, context, animation, secondaryAnimation, child);
+      still(context) ? Under(route: route, child: child) : super.buildTransitions(route, context, animation, secondaryAnimation, Under(route: route, child: child));
 }
 
 /// On Windows a page fades in and settles, without crossing the screen.
@@ -205,9 +206,9 @@ class _SoftPages extends PageTransitionsBuilder {
   Duration get reverseTransitionDuration => const Duration(milliseconds: 160);
   @override
   Widget buildTransitions<T>(PageRoute<T> route, BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) => still(context)
-      ? child
+      ? Under(route: route, child: child)
       : FadeTransition(
           opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
-          child: SlideTransition(position: animation.drive(Tween(begin: const Offset(0, .018), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic))), child: child),
+          child: SlideTransition(position: animation.drive(Tween(begin: const Offset(0, .018), end: Offset.zero).chain(CurveTween(curve: Curves.easeOutCubic))), child: Under(route: route, child: child)),
         );
 }

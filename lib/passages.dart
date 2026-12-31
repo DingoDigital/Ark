@@ -338,8 +338,9 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     final o = _open;
     if (o == null) return;
     final page = NotePage(ark: widget.ark, id: o.id, note: now, put: put, quote: o.quote, cursor: cursor), go = Go.of(context);
-    _done();
     go.whole == null ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)).ignore() : go.whole!(page);
+    // Here it closes once it's covered: nothing under the page that opens moves.
+    Timer(takes(context, 420), () => mounted && _open?.id == o.id && identical(_open?.sheet, o.sheet) ? _done() : null);
   }
 
   void _done() {

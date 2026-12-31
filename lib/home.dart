@@ -36,6 +36,7 @@ import 'rich.dart' show glance;
 import 'settings.dart';
 import 'scripture.dart';
 import 'safe.dart';
+import 'steady.dart';
 import 'study.dart';
 import 'tags.dart';
 import 'update.dart';
@@ -196,12 +197,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   /// Anything else, also from a page that's alone, has Ark's bar again.
   void _push(Widget page) => _goes(page, null);
   Future<void> _goes(Widget page, Tab? alone) async {
-    final t = _tab, was = _alone;
-    if (alone != was) setState(() => _alone = alone);
-    final nav = _navs[t]!.currentState!, from = Grow.from;
+    final t = _tab, was = _alone, nav = _navs[t]!.currentState!, from = Grow.from;
     Grow.from = null;
-    await nav.push(alone != null && from != null ? Grow(page, from, nav.context) : MaterialPageRoute<void>(builder: (_) => page));
-    if (mounted && _alone != was) setState(() => _alone = was);
+    final PageRoute<void> to = alone == null ? MaterialPageRoute<void>(builder: (_) => page) : from != null ? Grow(page, from, nav.context) : LonePage(builder: (_) => page);
+    if (alone != was) {
+      setState(() => _alone = alone);
+      // Only once it's all gone: the page under it hasn't moved meanwhile.
+      to.completed.then((_) => mounted && _alone != was ? setState(() => _alone = was) : null).ignore();
+    }
+    await nav.push(to);
   }
 
   /// Something to write: on a phone it has all of the screen.
@@ -363,7 +367,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             for (final t in Tab.values)
               !_seen.contains(t)
                   ? const SizedBox.shrink()
-                  : TickerMode(enabled: _tab == t, child: NotificationListener<NavigationNotification>(
+                  : TickerMode(enabled: _tab == t, child: Steady(hold: _tab != t, child: NotificationListener<NavigationNotification>(
                       onNotification: (n) {
                         if (_deep[t] != n.canHandlePop) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _deep[t] = n.canHandlePop) : null);
                         return true;
@@ -383,10 +387,44 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                           }),
                         ),
                       ),
-                    )),
+                    ))),
           ])),
         );
         final alone = _alone == _tab, one = MediaQuery.textScalerOf(context).scale(10) > 15;
+        final rail = (tight ? 92.0 : 116.0) + MediaQuery.paddingOf(context).left, bar = !wide ? 0.0 : rail + (look.rail == look.page && look.edged ? 1 : 0);
+        Widget under() => MediaQuery(
+                    // Not the room for the clock: that would push the icons down, away from the mark.
+                    data: MediaQuery.of(context).copyWith(padding: MediaQuery.viewPaddingOf(context).copyWith(top: 0)),
+                    child: Material(
+                    color: look.card,
+                    child: Stack(children: [
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        top: one ? 17 : 5,
+                        child: AnimatedAlign(
+                          duration: takes(context, 300),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment(_tab.index.clamp(0, 4) / 2 - 1, 0),
+                          child: FractionallySizedBox(widthFactor: .2, child: Center(child: Container(width: 60, height: 32, decoration: BoxDecoration(color: look.railOn, borderRadius: BorderRadius.circular(16))))),
+                        ),
+                      ),
+                      NavigationBar(
+                    height: 66,
+                    backgroundColor: Colors.transparent,
+                    indicatorColor: Colors.transparent,
+                    elevation: 0,
+                    labelBehavior: one ? NavigationDestinationLabelBehavior.alwaysHide : null,
+                    selectedIndex: _tab.index.clamp(0, 4),
+                    onDestinationSelected: (i) => i == 4 ? _more() : _go(Tab.values[i]),
+                    labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: look.ink)),
+                    destinations: [
+                      for (final (i, (off, on, name)) in [...tabs.take(4), (Icons.more_horiz_rounded, Icons.more_horiz_rounded, 'More')].indexed)
+                        NavigationDestination(icon: taping(i == 4 ? null : Tab.values[i], icon(off, look.quiet)), selectedIcon: taping(i == 4 ? null : Tab.values[i], icon(on, look.dark || look.railOnInk != Colors.white ? look.railOnInk : Colors.white)), label: name),
+                    ],
+                  ),
+                    ]),
+                  ));
         return PopScope(
           canPop: _tab == Tab.home && !_boxed && !(_deep[_tab] ?? false),
           onPopInvokedWithResult: (popped, _) {
@@ -406,8 +444,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             }
           },
           child: Scaffold(
-            body: Row(children: [
-              if (wide) _Aside(
+            body: Stack(children: [
+              if (wide) Positioned(left: 0, top: 0, bottom: 0, width: rail, child: _Aside(
                 gone: alone,
                 child: Material(
                   color: look.rail,
@@ -461,9 +499,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     ),
                   ),
                   ),
-                )),
-              if (wide && !alone && look.rail == look.page && look.edged) Container(width: 1, color: look.line),
-              Expanded(key: const ValueKey('pages'), child: Stack(children: [Positioned.fill(child: body), for (final b in _boxes)
+                ))),
+              if (wide && look.rail == look.page && look.edged) Positioned(left: rail, top: 0, bottom: 0, width: 1, child: ColoredBox(color: look.line)),
+              // It stays where it is until it's covered.
+              if (!wide && alone) Positioned(left: 0, right: 0, bottom: 0, child: ExcludeFocus(child: ExcludeSemantics(child: IgnorePointer(child: under())))),
+              Positioned(left: alone ? 0 : bar, top: 0, right: 0, bottom: 0, key: const ValueKey('pages'), child: Room(alone: alone, bar: EdgeInsets.only(left: bar), child: body)),
+              _Boxes(left: alone ? 0 : bar, children: [for (final b in _boxes)
                   Positioned.fill(
                     key: ObjectKey(b.place),
                     // Never under the buttons at the foot of a tablet.
@@ -476,62 +517,37 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                       child: Go.pass(_body.currentContext!, _box(b.what, b.place), open: (what) => _open(what, b.place)),
                     )),
                   ),
-                ])),
+                ]),
             ]),
             // The keyboard comes up over it: were it taken away, the page would
             // go down first and then up.
-            bottomNavigationBar: wide || alone
-                ? null
-                : MediaQuery(
-                    // Not the room for the clock: that would push the icons down, away from the mark.
-                    data: MediaQuery.of(context).copyWith(padding: MediaQuery.viewPaddingOf(context).copyWith(top: 0)),
-                    child: Material(
-                    color: look.card,
-                    child: Stack(children: [
-                      Positioned(
-                        left: 0,
-                        right: 0,
-                        top: one ? 17 : 5,
-                        child: AnimatedAlign(
-                          duration: takes(context, 300),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment(_tab.index.clamp(0, 4) / 2 - 1, 0),
-                          child: FractionallySizedBox(widthFactor: .2, child: Center(child: Container(width: 60, height: 32, decoration: BoxDecoration(color: look.railOn, borderRadius: BorderRadius.circular(16))))),
-                        ),
-                      ),
-                      NavigationBar(
-                    height: 66,
-                    backgroundColor: Colors.transparent,
-                    indicatorColor: Colors.transparent,
-                    elevation: 0,
-                    labelBehavior: one ? NavigationDestinationLabelBehavior.alwaysHide : null,
-                    selectedIndex: _tab.index.clamp(0, 4),
-                    onDestinationSelected: (i) => i == 4 ? _more() : _go(Tab.values[i]),
-                    labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: look.ink)),
-                    destinations: [
-                      for (final (i, (off, on, name)) in [...tabs.take(4), (Icons.more_horiz_rounded, Icons.more_horiz_rounded, 'More')].indexed)
-                        NavigationDestination(icon: taping(i == 4 ? null : Tab.values[i], icon(off, look.quiet)), selectedIcon: taping(i == 4 ? null : Tab.values[i], icon(on, look.dark || look.railOnInk != Colors.white ? look.railOnInk : Colors.white)), label: name),
-                    ],
-                  ),
-                    ]),
-                  )),
+            bottomNavigationBar: wide || alone ? null : under(),
           ),
         );
       });
 }
 
-/// Ark's own bar at the side, which slides away for a page that's alone.
+/// Ark's own bar at the side. It never moves: a page that's alone comes over it.
 class _Aside extends StatelessWidget {
   const _Aside({required this.gone, required this.child});
   final bool gone;
   final Widget child;
   @override
+  Widget build(BuildContext context) => IgnorePointer(ignoring: gone, child: ExcludeFocus(excluding: gone, child: ExcludeSemantics(excluding: gone, child: child)));
+}
+
+/// The floating boxes, over the pages. They glide along when Ark's bar goes.
+class _Boxes extends StatelessWidget {
+  const _Boxes({required this.left, required this.children});
+  final double left;
+  final List<Widget> children;
+  @override
   Widget build(BuildContext context) => TweenAnimationBuilder(
-        tween: Tween(end: gone ? 0.0 : 1.0),
+        tween: Tween(end: left),
         duration: takes(context, 320),
         curve: Curves.easeInOutCubic,
-        child: child,
-        builder: (context, v, child) => v == 0 ? const SizedBox.shrink() : ClipRect(child: Align(alignment: Alignment.centerRight, widthFactor: v, child: IgnorePointer(ignoring: gone, child: ExcludeFocus(excluding: gone, child: ExcludeSemantics(excluding: gone, child: child))))),
+        child: Stack(children: children),
+        builder: (context, v, child) => Positioned(left: v, top: 0, right: 0, bottom: 0, child: child!),
       );
 }
 
