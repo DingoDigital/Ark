@@ -116,7 +116,9 @@ class Rich {
   static ({Rich rich, bool changed}) on(String text, Object? kept, {bool signs = false}) {
     final r = parse(kept);
     if (r == null) return (rich: Rich.plain(text, signs: signs), changed: false);
-    if (_same(r.text, text)) return (rich: r, changed: false);
+    // Before 0.15 lines further in were counted on with the others: still the
+    // same words, so nothing changes by itself.
+    if (_same(r.text, text) || _same(r._signs(Numbers(flat: true)).join('\n'), text)) return (rich: r, changed: false);
     return (rich: r._carried(text), changed: true);
   }
 
@@ -127,15 +129,9 @@ class Rich {
   bool get isPlain => lines.every((l) => l.part == null && l.block.isEmpty && l.pieces.every((p) => p.style.isEmpty && p.part == null));
 
   /// The words JW Library gets.
-  String get text {
-    final out = <String>[];
-    var n = 0;
-    for (final l in lines) {
-      n = l.block['list'] == 'ordered' ? n + 1 : 0;
-      out.add('${l.sign(n)}${l.words}');
-    }
-    return _tidy(out.join('\n'));
-  }
+  String get text => _tidy(_signs(Numbers()).join('\n'));
+
+  List<String> _signs(Numbers numbers) => [for (final l in lines) '${l.sign(numbers.next(l.block))}${l.words}'];
 
   List<Map<String, Object?>> get ops => [
         for (final l in lines) ...[
@@ -156,12 +152,7 @@ class Rich {
   String get written => [for (final l in lines) l.part?.words ?? [for (final p in l.pieces) if (p.part == null) p.text else ' '].join()].join('\n');
 
   Rich _carried(String text) {
-    final now = _tidy(text).split('\n'), was = <String>[];
-    var n = 0;
-    for (final l in lines) {
-      n = l.block['list'] == 'ordered' ? n + 1 : 0;
-      was.add('${l.sign(n)}${l.words}');
-    }
+    final now = _tidy(text).split('\n'), was = _signs(Numbers());
     final out = <RichLine>[], same = _common(was, now);
     var i = 0, j = 0;
     void between(int toI, int toJ) {
@@ -300,6 +291,27 @@ class Rich {
       }
     }
     return out..addAll(end.reversed);
+  }
+}
+
+/// Counts the lines of numbered lists, each depth by itself.
+class Numbers {
+  Numbers({this.flat = false});
+  final bool flat;
+  final _at = <int>[];
+
+  /// The number of a line with [block]; 0 if it has none.
+  int next(Map<String, Object?> block) {
+    if (block['list'] != 'ordered') {
+      _at.clear();
+      return 0;
+    }
+    final deep = flat ? 0 : (block['indent'] as int?) ?? 0;
+    if (_at.length > deep + 1) _at.length = deep + 1;
+    while (_at.length <= deep) {
+      _at.add(0);
+    }
+    return ++_at[deep];
   }
 }
 

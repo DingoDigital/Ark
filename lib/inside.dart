@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -355,6 +356,23 @@ class _TableSheetState extends State<_TableSheet> {
   late final _cells = [for (final r in widget.t.rows) [for (final c in r) TextEditingController(text: c)]];
   late bool _head = widget.t.head;
   final _gone = <TextEditingController>[];
+  TablePart get _now => TablePart([for (final r in _cells) [for (final c in r) c.text.trim()]], head: _head);
+  late final _was = jsonEncode(_now.op);
+
+  @override
+  void initState() {
+    super.initState();
+    _was;
+  }
+
+  /// Back can be a slip, or meant for the keyboard: not all of it is thrown
+  /// away for that.
+  Future<void> _back(bool gone, Object? _) async {
+    if (gone) return;
+    if (jsonEncode(_now.op) == _was || await ask(context, 'Leave the table as it was?', 'What you typed in it just now goes.', yes: 'Leave it', no: 'Go on typing')) {
+      if (mounted) Navigator.pop(context);
+    }
+  }
 
   @override
   void dispose() {
@@ -376,7 +394,7 @@ class _TableSheetState extends State<_TableSheet> {
   Widget build(BuildContext context) {
     final look = Look.of(context), big = MediaQuery.textScalerOf(context).scale(10) / 10, cell = 132.0 * big;
     Widget menu(String name, List<(String, VoidCallback?)> all) => OptButton(tooltip: name, size: 18, colour: look.quiet, all: () => [for (final (n, f) in all) if (f != null) Opt(null, n, f)]);
-    return Dialog(
+    return PopScope<Object>(canPop: false, onPopInvokedWithResult: _back, child: Dialog(
       insetPadding: const EdgeInsets.all(14),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 900, maxHeight: 720),
@@ -433,12 +451,12 @@ class _TableSheetState extends State<_TableSheet> {
                 TextButton.icon(onPressed: _cells.first.length < 12 ? () => _column(null) : null, icon: const Icon(Icons.view_column_outlined, size: 18), label: const Text('Add a column')),
                 TextButton.icon(onPressed: () => setState(() => _head = !_head), icon: Icon(_head ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, size: 18), label: const Text('Names on top')),
               ]),
-              FilledButton(onPressed: () => Navigator.pop(context, TablePart([for (final r in _cells) [for (final c in r) c.text.trim()]], head: _head)), child: const Text('Done')),
+              FilledButton(onPressed: () => Navigator.pop(context, _now), child: const Text('Done')),
             ]),
           ),
         ]),
       ),
-    );
+    ));
   }
 }
 

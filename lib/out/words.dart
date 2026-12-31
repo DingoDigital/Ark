@@ -133,7 +133,7 @@ String _x(String s) => s.replaceAll(RegExp('[\u0000-\u0008\u000b\u000c\u000e-\u0
 /// words around them.
 Uint8List asWord(Given g) {
   const width = 9026; // twentieths of a point between the margins of A4
-  final body = StringBuffer(), links = <String>[], pictures = <GPicture>[], starts = <int>[];
+  final body = StringBuffer(), links = <String>[], pictures = <GPicture>[], starts = <int>[], within = <int, int>{};
   var id = 0;
   String run(String text, String how) => '<w:r>${how.isEmpty ? '' : '<w:rPr>$how</w:rPr>'}${text.split('\n').map((t) => '<w:t xml:space="preserve">${_x(t)}</w:t>').join('<w:br/>')}</w:r>';
   String bits(List<Bit> all, {double size = 12}) => [
@@ -183,7 +183,10 @@ Uint8List asWord(Given g) {
       }
       continue;
     }
-    if (l.list == 'ordered' && (l.n == 1 || starts.isEmpty)) starts.add(l.n);
+    if (l.list == 'ordered' && (l.n == 1 || !within.containsKey(l.indent))) {
+      starts.add(l.n);
+      within[l.indent] = starts.length;
+    }
     final free = StringBuffer();
     for (final b in l.beside) {
       switch (b.part) {
@@ -199,7 +202,7 @@ Uint8List asWord(Given g) {
     line(
       [
         if (l.head > 0) '<w:pStyle w:val="Heading${l.head}"/>' else if (l.quote) '<w:pStyle w:val="Quote"/>',
-        if (l.list == 'bullet') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' else if (l.list == 'ordered') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${starts.length + 1}"/></w:numPr>',
+        if (l.list == 'bullet') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' else if (l.list == 'ordered') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${within[l.indent]! + 1}"/></w:numPr>',
         if (l.list.isNotEmpty) '<w:ind w:left="${360 + step}" w:hanging="360"/>' else if (step > 0) '<w:ind w:left="$step"/>',
         if (l.align != 'left') '<w:jc w:val="${l.align == 'justify' ? 'both' : l.align}"/>',
       ].join(),

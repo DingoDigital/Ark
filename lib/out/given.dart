@@ -131,9 +131,9 @@ Future<Given> give(Ark ark, String title, Rich rich, {List<String> about = const
   }
 
   final out = <GLine>[];
-  var n = 0;
+  final numbers = Numbers();
   for (final l in rich.lines) {
-    n = l.block['list'] == 'ordered' ? n + 1 : 0;
+    final n = numbers.next(l.block);
     if (l.part case final p?) {
       final g = await part(p);
       if (g is GWords) {

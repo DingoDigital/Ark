@@ -53,6 +53,21 @@ void main() {
     }
   });
 
+  testWidgets('a slider that comes in above another keeps its own value', (t) async {
+    final ark = await open(t, const Size(800, 2400), samples: false);
+    await settingsTab(t);
+    await t.tap(find.text('Appearance').hitTestable().last);
+    await settle(t);
+    String at(String title) => t.widget<Slider>(find.descendant(of: find.ancestor(of: find.text(title), matching: find.byType(Column)).first, matching: find.byType(Slider))).value.toStringAsFixed(2);
+    final size = at('Size of the app');
+    await t.tap(find.text('Evening light').hitTestable().last);
+    await settle(t);
+    expect((at('How warm'), at('Size of the app')), (ark.evening.strength.toStringAsFixed(2), size));
+    await t.tap(find.text('Evening light').hitTestable().last);
+    await settle(t);
+    expect(at('Size of the app'), size);
+  });
+
   test('settings are found by other words too, the closest name first', () {
     String first(String t) => findSettings(t).first.title;
     expect(first('blue li'), 'Evening light');

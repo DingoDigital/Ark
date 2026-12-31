@@ -229,8 +229,10 @@ class _LinkFinderState extends State<LinkFinder> {
     return _index == null ? const [] : bestIn(_index!, a.words, most: 40, where: a.fits);
   }
 
-  final _asking = <String>{};
+  final _asking = <String>{}, _failed = <String, DateTime>{};
   Future<void> _year(String s, int y) async {
+    // Not again and again without a connection.
+    if (DateTime.now().difference(_failed['$s|$y'] ?? DateTime(2000)).inSeconds < 20) return;
     if (!_asking.add('$s|$y')) return;
     setState(() => _busy = 'Looking through $y');
     try {
@@ -239,11 +241,12 @@ class _LinkFinderState extends State<LinkFinder> {
       _years['$s|$y'] = got;
       await _sort();
     } on ShelfError catch (e) {
-      _asking.remove('$s|$y');
+      _failed['$s|$y'] = DateTime.now();
       if (!_closed) _wrong = e.message;
     } catch (_) {
-      _asking.remove('$s|$y');
+      _failed['$s|$y'] = DateTime.now();
     }
+    _asking.remove('$s|$y');
     if (_closed) return;
     _busy = '';
     _look();

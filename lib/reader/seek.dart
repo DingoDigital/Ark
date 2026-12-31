@@ -149,7 +149,7 @@ class Asked {
         }
       }
     }
-    final counted = no == null ? out : [for (final s in {for (final k in out) k.split('|').first}) ...[...out.where((k) => k.startsWith('$s|'))].reversed.skip(no! - 1).take(1)];
+    final counted = no == null || no! < 1 ? out : [for (final s in {for (final k in out) k.split('|').first}) ...[...out.where((k) => k.startsWith('$s|'))].reversed.skip(no! - 1).take(1)];
     return counted.toSet().toList()..sort((a, b) => int.parse(b.split('|')[1]).compareTo(int.parse(a.split('|')[1])));
   }
 

@@ -73,6 +73,12 @@ void main() {
       await t.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)).first, 'Who');
       await t.tap(find.text('Add a row'));
       await settle(t);
+      // Back asks first, once there's something in it.
+      await t.binding.handlePopRoute();
+      await settle(t);
+      await t.tap(find.text('Go on typing'));
+      await settle(t);
+      expect(find.descendant(of: find.byType(Dialog), matching: find.text('Who')), findsOneWidget);
       await t.tap(find.text('Done'));
       await settle(t);
       // A study in a study isn't offered any more; those from before still work.

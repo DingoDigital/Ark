@@ -382,22 +382,12 @@ class _RichViewState extends State<RichView> {
     Widget hung(Widget sign, Widget words) => flows
         ? FlowHung(room: size * 1.5, sign: sign, words: words)
         : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: size * 1.5, child: sign), Expanded(child: words)]);
-    final counted = <int>[];
+    final numbers = Numbers();
     final lines = [
       for (final l in widget.rich.lines)
         () {
           final head = l.block['header'], list = l.block['list'], done = list == 'checked';
-          final deep = (l.block['indent'] as int?) ?? 0;
-          var number = 0;
-          if (list == 'ordered') {
-            if (counted.length > deep + 1) counted.length = deep + 1;
-            while (counted.length <= deep) {
-              counted.add(0);
-            }
-            number = ++counted[deep];
-          } else {
-            counted.clear();
-          }
+          final deep = (l.block['indent'] as int?) ?? 0, number = numbers.next(l.block);
           if (l.part case final p?) {
             final view = PartView(p, style: style, home: widget.home);
             return flows ? FlowBelow(child: view) : view;

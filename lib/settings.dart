@@ -153,7 +153,7 @@ class SettingsPageState extends State<SettingsPage> {
         ]);
       });
 
-  static Widget _panel(List<Widget> children) => Group(margin: const EdgeInsets.fromLTRB(12, 0, 12, 14), children: [for (final c in children) Padding(padding: const EdgeInsets.symmetric(vertical: 3), child: c)]);
+  static Widget _panel(List<Widget> children) => Group(margin: const EdgeInsets.fromLTRB(12, 0, 12, 14), children: [for (final c in children) Padding(key: c.key, padding: const EdgeInsets.symmetric(vertical: 3), child: c)]);
 
   Widget _look(BuildContext context) {
     final look = Look.of(context), now = ark.choice('palette', 'Lilac');
@@ -494,7 +494,8 @@ class Pick<T> extends StatelessWidget {
 
 /// A size, chosen by sliding.
 class _Sized extends StatefulWidget {
-  const _Sized({required this.title, required this.under, required this.value, required this.min, required this.max, required this.steps, required this.show, required this.onEnd, this.onMove});
+  // Its own key: it holds a value, and one may come in above another.
+  _Sized({required this.title, required this.under, required this.value, required this.min, required this.max, required this.steps, required this.show, required this.onEnd, this.onMove}) : super(key: ValueKey(title));
   final String title, under;
   final double value, min, max;
   final int steps;

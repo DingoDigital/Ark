@@ -29,6 +29,7 @@ void main() {
     expect(Asked.read('w91 12/15').issues(now), ['w|19911215']);
     expect(Asked.read('watchtower 2017').issues(now).length, 12);
     expect(Asked.read('awake no 3 2018').issues(now), ['g|20180300']);
+    expect(Asked.read('awake 2018 no 0').issues(now), hasLength(greaterThan(1))); // on the way to "no 01"
     expect(Asked.read('love').issues(now), isEmpty);
   });
 

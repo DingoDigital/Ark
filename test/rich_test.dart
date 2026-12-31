@@ -43,6 +43,18 @@ void main() {
     expect(bold(r.rich), '');
   });
 
+  test('numbered lines are counted at each depth, and what was kept before stays as it is', () {
+    Map<String, Object?> end([int? deep]) => {'insert': '\n', 'attributes': {'list': 'ordered', 'indent': ?deep}};
+    final r = Rich.ops([{'insert': 'A'}, end(), {'insert': 'B', 'attributes': const {'bold': true}}, end(1), {'insert': 'C'}, end(1), {'insert': 'D'}, end()]);
+    expect(r.text, '1. A\n1. B\n2. C\n2. D');
+    // Older Arks counted on: no change by itself, and nothing lost.
+    final old = Rich.on('1. A\n2. B\n3. C\n4. D', r.kept);
+    expect((old.changed, old.rich.kept == r.kept, bold(old.rich)), (false, true, 'B'));
+    final edited = Rich.on('1. A\n2. B\n3. C more\n4. D', r.kept);
+    expect(edited.changed, isTrue);
+    expect(edited.rich.text, contains('C more'));
+  });
+
   test('damaged formatting never hides the words', () {
     for (final bad in ['{', '[]', '[{"insert": 5}]', '5', null]) {
       expect(Rich.on('Still here', bad).rich.text, 'Still here');

@@ -50,16 +50,44 @@ class _ThisWeekState extends State<ThisWeek> {
     return DateTime(m.year, m.month, m.day + 7 * _by);
   }
 
+  // The week it's of, and when it was looked for. Ark can stay open for days,
+  // and the connection may come back.
+  DateTime? _of, _asked;
+  late final _life = AppLifecycleListener(onResume: _again);
+
   @override
   void initState() {
     super.initState();
+    _life;
+    _get();
+  }
+
+  @override
+  void didUpdateWidget(ThisWeek old) {
+    super.didUpdateWidget(old);
+    _again();
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    super.dispose();
+  }
+
+  void _again() {
+    if (_of != _monday) {
+      _all = null;
+    } else if (_all?.isNotEmpty != false || DateTime.now().difference(_asked!).inSeconds < 60) {
+      return;
+    }
     _get();
   }
 
   Future<void> _get() async {
-    final by = _by;
-    final all = await widget.ark.shelf.week(_monday).onError((_, _) => const []);
-    if (mounted && by == _by) setState(() => _all = all);
+    final of = _of = _monday;
+    _asked = DateTime.now();
+    final all = await widget.ark.shelf.week(of).onError((_, _) => const []);
+    if (mounted && of == _of) setState(() => _all = all);
   }
 
   void _go(int by) {
