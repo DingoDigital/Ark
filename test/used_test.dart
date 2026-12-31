@@ -11,7 +11,7 @@ import 'try_ark.dart';
 /// that were only ticked.
 void main() {
   Future<Ark> with3(WidgetTester t, Size size) async {
-    laterNames.clear();
+    laterNames = {};
     final ark = await open(t, size, samples: false);
     await t.runAsync(() async {
       await ark.saveNote('n', title: 'Mine', text: 'x', put: const Put(Place(symbol: 'w', issue: 20261200, document: 101), title: 'A Made-up Article', block: [1, 3]));
