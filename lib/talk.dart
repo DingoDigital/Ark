@@ -74,6 +74,10 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
   late final _keys = [for (final _ in _points) GlobalKey()];
   late final List<double> _spent = List.filled(_points.length, 0);
   final _scroll = ScrollController(), _view = GlobalKey(), _keysIn = FocusNode();
+  // The clock runs through the bar only: the words stay as they are, also under
+  // a finger.
+  final _beat = ValueNotifier(0);
+  Future<void>? _doing;
   int _at = 0;
 
   /// The clock goes by the time of day: it doesn't stand still if the device
@@ -107,6 +111,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).ignore();
     _tick?.cancel();
     if (_recording && ark.tape.going) ark.tape.stop().ignore();
+    _beat.dispose();
     _scroll.dispose();
     _keysIn.dispose();
     super.dispose();
@@ -140,10 +145,13 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
     }
     if (at == _at) return;
     _count();
-    setState(() => _at = at);
+    _at = at;
+    _beat.value++;
   }
 
-  Future<void> _start() async {
+  // One tap at a time: the microphone can take a moment.
+  Future<void> _start() => _doing ??= _clock().whenComplete(() => _doing = null);
+  Future<void> _clock() async {
     if (_on) {
       _count();
       setState(() {
@@ -156,7 +164,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
     }
     if (_record && !_started) {
       final wrong = ark.tape.going ? 'Another recording is still going.' : await ark.tape.start(of: widget.page.name);
-      if (!mounted) return;
+      if (!mounted) return wrong == null ? ark.tape.stop().ignore() : null;
       if (wrong != null) return say(context, wrong);
       _recording = true;
     } else if (_recording && ark.tape.now == Taping.paused) {
@@ -170,7 +178,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
     });
     _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
       _count();
-      setState(() {});
+      _beat.value++;
     });
   }
 
@@ -209,6 +217,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
 
   /// Ends it: what took how long, beside the last time.
   Future<void> _end() async {
+    await _doing;
     if (_on) await _start();
     if (!mounted) return;
     final took = [for (final s in _spent) s.round()], had = _had, before = had.lastOrNull, recorded = _recording;
@@ -272,6 +281,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
 
   Future<void> _leave() async {
     if (_on && !await ask(context, 'Stop the clock and leave?', _recording ? 'What was recorded so far is kept.' : 'The clock starts again from nothing next time.', yes: 'Leave', no: 'Stay')) return;
+    await _doing;
     if (_on) await _start();
     if (mounted) Navigator.of(context).pop();
   }
@@ -310,7 +320,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake {
                         ),
                       ),
               ),
-              _bar(look, wide),
+              ListenableBuilder(listenable: _beat, builder: (context, _) => _bar(look, wide)),
             ]),
           ),
         ),

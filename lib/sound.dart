@@ -52,11 +52,14 @@ enum Taping { idle, on, paused, saving }
 
 /// The recording that's being made. It goes on whatever screen is open.
 class Tape extends ChangeNotifier {
-  Tape(this.sound, this.path, this.keep, {this.awake});
+  Tape(this.sound, this.folder, this.keep, {this.awake});
   final Sound sound;
 
-  /// Where it's written meanwhile; gone as soon as it's kept, encrypted.
-  final String path;
+  /// Where it's written meanwhile, each in a file of its own; gone as soon as
+  /// it's kept, encrypted. One that couldn't be kept waits there.
+  final String folder;
+  String path = '';
+  static final file = RegExp(r'^recording.*\.m4a$');
   final Future<void> Function(Uint8List bytes, Duration length, String wave) keep;
 
   /// Android stops a recording once the screen is off, unless told of it.
@@ -66,6 +69,7 @@ class Tape extends ChangeNotifier {
 
   /// What it's a recording of, such as a talk; goes into its name.
   String of = '';
+  bool _starting = false;
   final _clock = Stopwatch();
   final levels = <double>[], _all = <double>[];
 
@@ -82,8 +86,10 @@ class Tape extends ChangeNotifier {
 
   /// Says what's wrong, or null.
   Future<String?> start({String of = ''}) async {
-    if (going) return null;
+    if (going || _starting) return null;
+    _starting = true;
     this.of = of;
+    path = '$folder/recording-${DateTime.now().millisecondsSinceEpoch}.m4a';
     try {
       if (!await sound.allowed()) return Platform.isWindows ? 'Windows doesn\'t let Ark use the microphone. Turn it on in Settings, Privacy, Microphone.' : 'Ark may not use the microphone. Allow it in the phone\'s settings for Ark.';
       await awake?.call(true).onError((_, _) {});
@@ -91,6 +97,8 @@ class Tape extends ChangeNotifier {
     } catch (_) {
       await awake?.call(false).onError((_, _) {});
       return 'The recording couldn\'t start. Is a microphone connected?';
+    } finally {
+      _starting = false;
     }
     levels.clear();
     _all.clear();

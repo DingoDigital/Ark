@@ -289,7 +289,8 @@ class _JoinPageState extends State<JoinPage> {
 
   Future<void> _enter(JoinCode code) async {
     _j?.stop();
-    final j = _j = Joining(code, widget.ark.rooms);
+    final j = Joining(code, widget.ark.rooms);
+    _scans ? setState(() => _j = j) : _j = j;
     try {
       final key = await j.enter(Platform.isWindows ? 'A Windows PC' : 'A phone', (n) => mounted && _j == j ? setState(() => _number = n) : null);
       if (key == null || _j != j) return;
@@ -307,7 +308,13 @@ class _JoinPageState extends State<JoinPage> {
   Widget build(BuildContext context) {
     final look = Look.of(context), type = TextButton(onPressed: widget.onType, child: const Text('Type the key instead'));
     if (_wrong.isNotEmpty) {
-      return _Steps(at: 'wrong', title: 'Not joined', words: _wrong, below: [type], child: FilledButton(onPressed: () => _scans ? setState(() => _wrong = _number = '') : _show(), child: const Text('Start again')));
+      return _Steps(at: 'wrong', title: 'Not joined', words: _wrong, below: [type], child: FilledButton(onPressed: () => _scans
+              ? setState(() {
+                  _j?.stop();
+                  _j = null;
+                  _wrong = _number = '';
+                })
+              : _show(), child: const Text('Start again')));
     }
     final number = _number.isEmpty ? null : Column(children: [_Number(_number), const SizedBox(height: 10), Text('Your other device asks for this number.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, color: look.ink))]);
     if (!_scans) {

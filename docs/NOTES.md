@@ -267,7 +267,7 @@ How each area works and why. Read the section before changing it.
 - Files lie sealed in the vault, on this device only for now; just the title and
   length travel. While recording, Android shows a notice and keeps going
   (`RecordingService`). What was recorded before a crash is put in the list
-  (`_rescue`).
+  (`_rescue`): each has a file of its own, so a new one never lands on it.
 
 ## Settings (`lib/settings.dart`, `lib/find_setting.dart`)
 - `Room` is the list of pages. A new setting gets a line in `settings`, with other

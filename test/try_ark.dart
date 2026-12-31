@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -110,15 +111,30 @@ class TestNative extends Native {
 class TestSound extends Sound {
   String? _path;
   bool may = true;
+
+  /// A microphone that takes its time.
+  Completer<void>? slow;
   final did = <String>[];
   @override
   Future<bool> allowed() async => may;
   @override
-  Future<void> start(String path) async => _path = path;
+  Future<void> start(String path) async {
+    await slow?.future;
+    _path = path;
+  }
+
   @override
-  Future<void> pause() async => did.add('pause');
+  Future<void> pause() async {
+    await slow?.future;
+    did.add('pause');
+  }
+
   @override
-  Future<void> resume() async => did.add('resume');
+  Future<void> resume() async {
+    await slow?.future;
+    did.add('resume');
+  }
+
   @override
   Future<void> stop() async => File(_path!).writeAsBytesSync([1, 2, 3, 4]);
   @override

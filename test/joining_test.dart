@@ -73,6 +73,29 @@ void main() {
     });
   }
 
+  testWidgets('a phone that couldn\'t join can scan again', (t) async {
+    ScanCode.camera = (_) => const Text('The camera');
+    addTearDown(() => ScanCode.camera = null);
+    final rooms = TestRooms(), ark = await open(t, phone, rooms: rooms);
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: JoinPage(ark: ark, onType: () {}, scans: true)))).ignore();
+    await rest(t);
+    final code = JoinCode.make(fresh: false), has = Joining(code, rooms, every: const Duration(milliseconds: 10));
+    t.widget<ScanCode>(find.byType(ScanCode)).onCode(code);
+    await rest(t);
+    expect(find.text('Now say yes there'), findsOneWidget);
+    await until(t, () => find.byType(ScanCode).evaluate().isEmpty);
+    await t.runAsync(() async {
+      await has.knock();
+      await has.refuse();
+    });
+    await until(t, () => find.text('Start again').evaluate().isNotEmpty);
+    await t.tap(find.text('Start again'));
+    await rest(t);
+    await rest(t);
+    expect(find.text('The camera'), findsOneWidget);
+    expect(find.text('Now say yes there'), findsNothing);
+  });
+
   testWidgets('the new device\'s own page: its code, the number, and a no', (t) async {
     final rooms = TestRooms(), ark = await open(t, surface, rooms: rooms);
     t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: JoinPage(ark: ark, onType: () {}, scans: false))));

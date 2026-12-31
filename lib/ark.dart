@@ -1060,7 +1060,7 @@ class Ark extends ChangeNotifier {
       final r = records['audio/$id'];
       if (r != null && (r['ms'] as int? ?? 0) == 0) unawaited(save([(kind: 'audio', id: id, fields: {'ms': d.inMilliseconds})]));
     };
-  late final Tape tape = Tape(sound, '$folder/recording.m4a', (bytes, length, wave) => addAudio(bytes, [if (tape.of.isNotEmpty) tape.of, _recordingName(DateTime.now())].join(', '), 'm4a', length: length, wave: wave), awake: native.recording);
+  late final Tape tape = Tape(sound, folder!, (bytes, length, wave) => addAudio(bytes, [if (tape.of.isNotEmpty) tape.of, _recordingName(DateTime.now())].join(', '), 'm4a', length: length, wave: wave), awake: native.recording);
 
   List<Recorded> get clips => [
         for (final r in records.of('audio'))
@@ -1104,20 +1104,28 @@ class Ark extends ChangeNotifier {
     if (file.isNotEmpty && r['on'] == vault.device && !records.all.any((o) => o.kind == 'audio' && o.id != r.id && o['file'] == file && o['erased'] != true)) await vault.dropFile(file);
   }
 
-  /// A recording Ark was closed in the middle of, if it's whole enough to play.
+  /// Recordings that couldn't be kept, or that Ark was closed in the middle of.
   Future<void> _rescue() async {
-    final f = File('$folder/recording.m4a');
-    if (!await f.exists()) return;
-    final b = await f.readAsBytes();
-    var whole = false;
-    for (var i = 0; i + 8 <= b.length;) {
-      final size = b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3];
-      if (String.fromCharCodes(b.sublist(i + 4, i + 8)) == 'moov') whole = true;
-      if (size < 8) break;
-      i += size;
+    await for (final f in Directory(folder!).list()) {
+      if (f is! File || !Tape.file.hasMatch(f.uri.pathSegments.last) || f.path == tape.path) continue;
+      try {
+        final b = await f.readAsBytes(), made = await f.lastModified();
+        var whole = false;
+        for (var i = 0; i + 8 <= b.length;) {
+          final size = b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3];
+          if (String.fromCharCodes(b.sublist(i + 4, i + 8)) == 'moov') whole = true;
+          if (size < 8) break;
+          i += size;
+        }
+        // Without its end nothing can play it. It goes, but not at once.
+        if (whole) {
+          await addAudio(b, _recordingName(made), 'm4a');
+        } else if (DateTime.now().difference(made).inDays < 30) {
+          continue;
+        }
+        await f.delete();
+      } catch (_) {} // the others all the same; this one waits for the next time
     }
-    if (whole) await addAudio(b, _recordingName(await f.lastModified()), 'm4a');
-    await f.delete();
   }
 
   // Devices in step

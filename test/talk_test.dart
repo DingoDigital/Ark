@@ -1,5 +1,11 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:ark/ark.dart';
 import 'package:ark/parts.dart';
+import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
+import 'package:ark/sound.dart';
 import 'package:ark/talk.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'inside_test.dart' show madeUpPicture;
 import 'try_ark.dart';
+import 'vault/join_test.dart' show TestRooms;
 
 Rich talk() => Rich.ops([
       {'insert': 'Welcome, made-up friends.\n'}, {'insert': 'Introduction (1 min)'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Some made-up words. See Romans 12:2. ' * 12}, {'insert': '\n'}, //
@@ -88,6 +95,73 @@ void main() {
     await t.tap(find.byTooltip('Finish'));
     await settle(t, until: () => find.text('The recording is in Audio.').evaluate().isNotEmpty);
     expect(ark.clips.single.title, startsWith('A made-up talk, Recording'));
+  });
+
+  testWidgets('tapped twice, the clock and the recording still go together, and the words are left alone', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false);
+    await t.runAsync(() => ark.savePage('talk', title: 'A made-up talk', text: talk().text, rich: talk().kept));
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => TalkPage(ark: ark, page: ark.study.page('talk')!))).ignore();
+    await settle(t);
+    await t.tap(find.byTooltip('Letters, time and recording'));
+    await settle(t);
+    await t.tap(find.text('Record it'));
+    await settle(t);
+    await t.tapAt(const Offset(200, 60));
+    await settle(t);
+    Future<void> twice(String button) async {
+      final at = t.getCenter(find.byTooltip(button)), wait = (ark.sound as TestSound).slow = Completer();
+      await t.tapAt(at);
+      await t.tapAt(at);
+      wait.complete();
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    await twice('Start the clock');
+    expect((ark.tape.now, find.byTooltip('Stop the clock').evaluate().length), (Taping.on, 1));
+    // The clock goes on; what's read isn't made anew under a finger.
+    final words = t.element(find.byType(RichView).first).widget;
+    var drawn = 0;
+    debugOnRebuildDirtyWidget = (e, _) => e.widget is RichView ? drawn++ : null;
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(milliseconds: 600));
+    debugOnRebuildDirtyWidget = null;
+    expect((drawn, identical(words, t.element(find.byType(RichView).first).widget)), (0, true));
+    await twice('Stop the clock');
+    expect((ark.tape.now, find.byTooltip('Start the clock').evaluate().length), (Taping.paused, 1));
+    await twice('Start the clock');
+    expect((ark.tape.now, find.byTooltip('Stop the clock').evaluate().length), (Taping.on, 1));
+    await t.runAsync(ark.tape.drop);
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+  });
+
+  test('a recording that couldn\'t be kept waits, also when another is made', () async {
+    final dir = Directory.systemTemp.createTempSync('ark');
+    addTearDown(() => clear(dir));
+    // A box of the kind a sound file ends with, so it counts as whole.
+    final whole = Uint8List.fromList([0, 0, 0, 9, ...'moov'.codeUnits, 1]);
+    var room = false;
+    final kept = <int>[], sound = TestSound(), tape = Tape(sound, dir.path, (b, _, _) async => room ? kept.add(b.length) : throw const FileSystemException('full'));
+    expect(await tape.start(), isNull);
+    expect(await tape.start(), isNull);
+    expect(await tape.stop(), contains('tries again'));
+    final first = File(tape.path)..writeAsBytesSync(whole);
+    room = true;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    expect(await tape.start(), isNull);
+    expect(tape.path, isNot(first.path));
+    expect(await tape.stop(), isNull);
+    expect((kept.length, first.existsSync()), (1, true));
+    File('${dir.path}/recording.m4a').writeAsBytesSync([1, 2, 3]); // cut off, of an older Ark
+    final ark = Ark(folder: dir.path, keys: TestKeys(), native: TestNative(), sound: sound, rooms: TestRooms());
+    await ark.start();
+    await ark.create();
+    for (var i = 0; i < 100 && first.existsSync(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect((ark.clips.length, first.existsSync(), File('${dir.path}/recording.m4a').existsSync()), (1, false, true));
+    await ark.close();
   });
 
   testWidgets('a study is printed, saved and shared; a photo comes from the camera', (t) async {
