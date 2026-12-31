@@ -88,7 +88,7 @@ void main() {
     });
   }
 
-  for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('small', Size(360, 640), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark), ('tablet', Size(820, 1180), Brightness.light), ('landscape', Size(844, 390), Brightness.light)]) {
+  for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('small', Size(360, 640), Brightness.light), ('tab', Size(600, 960), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark), ('tablet', Size(820, 1180), Brightness.light), ('landscape', Size(844, 390), Brightness.light)]) {
     testWidgets(name, (t) async {
       // small: an old phone, with big letters.
       debugDisableShadows = false;
