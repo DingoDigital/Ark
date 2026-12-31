@@ -86,6 +86,8 @@ class Sync {
     var boxed = (vault.local('sync files') as List?)?.cast<String>().toSet();
     if (boxed == null) upTo = 0;
     boxed ??= {};
+    // When each device last said it was in step.
+    final heard = {...?(vault.local('heard') as Map?)?.cast<String, int>()};
     Map<String, Object?> save() {
       // Never move past a letter whose changes aren't in yet: they are only
       // in memory, and must be fetched again if Ark closes now.
@@ -93,6 +95,7 @@ class Sync {
       if (held.isNotEmpty && gap != null) held.add(gap);
       return {
         'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has, if (format > firstFormat) 'by': format, if (level > firstFormat) 'level': level},
+        if (heard.isNotEmpty) 'heard': heard,
         // Often hundreds of names, and seldom one more.
         if (!setEquals((vault.local('sync files') as List?)?.toSet(), boxed)) 'sync files': [...boxed!],
       };
@@ -145,6 +148,7 @@ class Sync {
           round.files++;
         }
         if (body['check'] case final Map<String, Object?> check) {
+          if (check case {'by': final String by, 'at': final int at}) heard[by] = max(heard[by] ?? 0, at);
           round.received += (await _receive(changes, save, () => has)).length;
           changes.clear();
           // Another format may count differently.
@@ -194,7 +198,7 @@ class Sync {
     final today = now().toUtc().toIso8601String().substring(0, 10);
     if (vault.local('checked') != '$epoch $today' && vault.records.seen.isNotEmpty) {
       final seen = vault.records.seen, digest = await vault.records.digestBeside();
-      await mailbox.post([await _seal({'check': {'seen': seen, 'digest': digest, if (format > firstFormat) 'n': format}}, key, format)]);
+      await mailbox.post([await _seal({'check': {'seen': seen, 'digest': digest, 'by': vault.device, 'at': now().millisecondsSinceEpoch, if (format > firstFormat) 'n': format}}, key, format)]);
       await vault.receive(const [], local: () => {'checked': '$epoch $today'});
     }
     round.waiting = vault.records.waiting.length;

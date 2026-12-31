@@ -186,7 +186,7 @@ String _pale(String hex) => [for (var i = 1; i < 7; i += 2) ((int.parse(hex.subs
 String fileName(String name, {int most = 80}) {
   var s = name.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
   if (s.length > most) s = String.fromCharCodes(s.runes.take(most)).trim();
-  s = s.replaceAll(RegExp(r'^\.+|[. ]+$'), '');
+  s = s.replaceAll(RegExp(r'^[. ]+|[. ]+$'), '');
   if (RegExp(r'^(con|prn|aux|nul|com\d|lpt\d)$', caseSensitive: false).hasMatch(s)) s = '${s}_';
   return s.isEmpty ? 'No title' : s;
 }

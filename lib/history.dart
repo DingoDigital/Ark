@@ -8,9 +8,11 @@ import 'follow.dart';
 import 'go.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'safe.dart';
 import 'reading.dart';
 import 'rich.dart';
 import 'study.dart' show books;
+import 'taking_out.dart';
 import 'vault/change.dart';
 import 'vault/vault.dart' show Edit;
 
@@ -39,6 +41,12 @@ class Safekeeping extends StatelessWidget {
           void push(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
           Widget panel(List<Widget> all) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: Panel(padding: const EdgeInsets.symmetric(vertical: 6), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: all)));
           return Narrow(children: [
+            panel([
+              () {
+                final s = Safe.of(ark), n = s.cares.where((c) => !c.soft).length;
+                return Line(icon: s.well ? Icons.verified_user_outlined : Icons.shield_outlined, title: 'Is everything safe?', under: s.well ? 'Yes. Your devices, JW Library and the last backup' : n == 1 ? 'One thing to look at' : '$n things to look at', end: arrow, onTap: () => push(SafePage(ark: ark)));
+              }(),
+            ]),
             panel([
               Line(icon: Icons.undo_rounded, title: 'What was done lately', under: 'Undo it, or look at earlier versions', end: arrow, onTap: () => push(Lately(ark: ark))),
               Line(icon: Icons.event_repeat_rounded, title: 'Go back to a day', under: 'See what was different then, and pick what comes back', end: arrow, onTap: () => push(GoBack(ark: ark))),
@@ -86,6 +94,9 @@ class Safekeeping extends StatelessWidget {
                   }
                 },
               ),
+            ]),
+            panel([
+              Line(icon: Icons.folder_zip_outlined, title: 'Take everything out', under: 'As ordinary web pages, to read without Ark', end: arrow, onTap: () => push(TakeOutPage(ark: ark))),
             ]),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 30),

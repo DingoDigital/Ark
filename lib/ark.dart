@@ -36,6 +36,7 @@ import 'sound.dart';
 import 'spell.dart';
 import 'copies.dart';
 import 'study.dart';
+import 'taking_out.dart' show clearTakenOut;
 import 'update.dart';
 import 'vault/change.dart';
 import 'vault/intake.dart';
@@ -316,6 +317,7 @@ class Ark extends ChangeNotifier {
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
+    unawaited(clearTakenOut(this));
     unawaited(_answers = _oldAnswers().onError((_, _) {}));
     unawaited(native.private(lock).onError((_, _) {}));
     unawaited(native.fast(fast).onError((_, _) {}));
@@ -1122,6 +1124,8 @@ class Ark extends ChangeNotifier {
       offline = false;
       await keepBoth();
       syncTrouble = r.disagree || r.unreadable > 0 || records.clashes.isNotEmpty;
+      // By the hour is enough: each time is a piece more in the file.
+      if (r.newer == null && (lastSync == null || DateTime.now().difference(lastSync!).inMinutes >= 60)) await _keep({'synced': DateTime.now().millisecondsSinceEpoch});
       final now = DateTime.now(), at = '${now.hour}:${'${now.minute}'.padLeft(2, '0')}';
       updates.behind = r.newer;
       syncState = r.newer != null
@@ -1162,6 +1166,32 @@ class Ark extends ChangeNotifier {
   }
 
   // Settings
+
+  // Is everything safe? (`safe.dart`)
+
+  List<int> get secretBytes => _secret!.bytes;
+
+  /// When this device was last in step.
+  DateTime? get lastSync => switch (vault.local('synced')) { final int at => DateTime.fromMillisecondsSinceEpoch(at), _ => null };
+
+  /// When each other device last said so, or last wrote something.
+  Map<String, DateTime> heard() {
+    if (_heardAt != '${records.seen}') {
+      _wrote.clear();
+      for (final c in records.since(const {})) {
+        if (!c.device.contains('.') && c.at > (_wrote[c.device] ?? 0)) _wrote[c.device] = c.at;
+      }
+      _heardAt = '${records.seen}';
+    }
+    final said = (vault.local('heard') as Map?)?.cast<String, int>() ?? const <String, int>{};
+    return {for (final d in {..._wrote.keys, ...said.keys}) d: DateTime.fromMillisecondsSinceEpoch(max(_wrote[d] ?? 0, said[d] ?? 0))};
+  }
+
+  String _heardAt = '';
+  final _wrote = <String, int>{};
+
+  /// A device or a JW Library that isn't used any more: nothing is asked about it.
+  Future<void> leaveOut(String id, {bool library = false}) => library ? choose('libraries left', [...?(choice<Object?>('libraries left', null) as List?), id]) : save([(kind: 'setting', id: 'from:$id', fields: {'retired': DateTime.now().millisecondsSinceEpoch})]);
 
   String get deviceName => nameOf(vault.device);
   String nameOf(String writer) => '${records['setting/from:$writer']?['name'] ?? 'another device'}';

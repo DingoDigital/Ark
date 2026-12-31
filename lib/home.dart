@@ -33,6 +33,7 @@ import 'reader/quote.dart';
 import 'rich.dart' show glance;
 import 'settings.dart';
 import 'scripture.dart';
+import 'safe.dart';
 import 'study.dart';
 import 'tags.dart';
 import 'update.dart';
@@ -628,6 +629,7 @@ class Dashboard extends StatelessWidget {
                   gap,
                   ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
                   FolderCard(ark: ark),
+                  SafeCard(ark: ark),
                   if (questions > 0) ...[
                     Panel(
                       padding: const EdgeInsets.symmetric(vertical: 6),

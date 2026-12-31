@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
@@ -62,6 +63,7 @@ class Copies extends ChangeNotifier {
   Future<void> daily() async {
     final now = DateTime.now();
     if (on && !busy && (all.isEmpty || all.first.day != DateTime(now.year, now.month, now.day) || wrong.isNotEmpty)) await make();
+    if (on && (proved == null || now.difference(proved!).inDays >= 7)) await prove();
   }
 
   Future<void> make() async {
@@ -85,6 +87,49 @@ class Copies extends ChangeNotifier {
     busy = false;
     notifyListeners();
   }
+
+  /// When the newest one was last opened and found right.
+  DateTime? get proved => switch (ark.choice('copy proved', 0)) { 0 => null, final at => DateTime.fromMillisecondsSinceEpoch(at) };
+  bool proving = false;
+
+  /// Opens the newest backup with the key, as a new device would, and compares
+  /// every change in it with what's here. One that isn't right is made again.
+  Future<void> prove() async {
+    if (proving || busy || all.isEmpty) return;
+    proving = true;
+    notifyListeners();
+    try {
+      for (var again = false;; again = true) {
+        final right = await _right(all.first.file.path, ark.secretBytes, ark.records.since(const {}));
+        if (right) {
+          if (wrong == _bad) wrong = '';
+          await ark.choose('copy proved', DateTime.now().millisecondsSinceEpoch);
+          break;
+        }
+        if (again) {
+          wrong = _bad;
+          break;
+        }
+        await make();
+        if (wrong.isNotEmpty) break;
+      }
+    } finally {
+      proving = false;
+      notifyListeners();
+    }
+  }
+
+  static const _bad = 'It was made, but doesn\'t open as it should. Is there room left on this device?';
+
+  static Future<bool> _right(String path, List<int> key, List<Change> mine) => Isolate.run(() async {
+        try {
+          final held = await Vault.readCopy(await File(path).readAsBytes(), Secret(key)), seen = held.seen;
+          final here = {for (final c in mine) if (c.seq <= (seen[c.device] ?? 0)) (c.device, c.seq): canonical(c.toJson())}, there = held.since(const {});
+          return there.isNotEmpty == mine.isNotEmpty && there.length == here.length && there.every((c) => here[(c.device, c.seq)] == canonical(c.toJson()));
+        } catch (_) {
+          return false;
+        }
+      });
 
   static Future<void> _put(Directory dir, Uint8List bytes) async {
     await dir.create(recursive: true);
