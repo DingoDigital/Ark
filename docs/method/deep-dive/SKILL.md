@@ -66,6 +66,7 @@ finds nothing, and that proves nothing. Change the glasses each time, for exampl
 - a layer down: the framework, the package, the build, the system it runs on
 - fresh eyes: one agent that gets the goal and the map but **not** your findings or
   conclusions. Check what it says before believing it. One or two in a dive, not a crowd.
+- a monkey: a throwaway test that taps, types, drags, turns and goes back at random, with a seed
 - the other way round: assume that it's still bad, and prove it
 
 ## 5. When to stop

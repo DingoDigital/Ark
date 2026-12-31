@@ -300,7 +300,7 @@ class _GoBackState extends State<GoBack> {
           ? null
           : Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-            child: FilledButton(
+            child: Center(heightFactor: 1, child: ConstrainedBox(constraints: const BoxConstraints(minWidth: 712, maxWidth: 712), child: FilledButton(
               onPressed: chosen.isEmpty ? null : () async {
                 await saveAll();
                 if (!context.mounted) return;
@@ -308,7 +308,7 @@ class _GoBackState extends State<GoBack> {
                 if (mounted) _pick(_day!);
               },
               child: Text(chosen.length == _all.length ? 'Take all of it back' : 'Take back ${chosen.length} of ${_all.length}'),
-            ),
+            ))),
           ),
     );
   }

@@ -296,9 +296,23 @@ class Sheet {
     control.compose(d, const TextSelection.collapsed(offset: 0), ChangeSource.local);
   }
 
+  /// The buttons can be on their way out a moment longer than the note: what
+  /// they look at stays until they're gone too.
+  int _held = 0;
+  bool _done = false;
+  void hold() => _held++;
+  void let() {
+    if (--_held == 0 && _done) _free();
+  }
+
   void dispose() {
     _news.cancel();
     _pause?.cancel();
+    _done = true;
+    if (_held == 0) _free();
+  }
+
+  void _free() {
     quiet.dispose();
     control.dispose();
     focus.dispose();
@@ -729,6 +743,7 @@ class _ToolsState extends State<Tools> {
   }
 
   void _hear(Sheet s) {
+    s.hold();
     s.control.addListener(_look);
     s.reading.addListener(_look);
     s.colour.addListener(_look);
@@ -738,6 +753,7 @@ class _ToolsState extends State<Tools> {
     s.control.removeListener(_look);
     s.reading.removeListener(_look);
     s.colour.removeListener(_look);
+    s.let();
   }
 
   @override

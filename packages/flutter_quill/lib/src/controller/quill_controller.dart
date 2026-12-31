@@ -275,6 +275,16 @@ class QuillController extends ChangeNotifier {
   }) {
     assert(data is String || data is Embeddable || data is Delta);
 
+    // Ark: a document always ends with a line break of its own. A keyboard that
+    // replaces everything (after "Select all") takes that with it, and what was
+    // typed then landed behind the end and was lost.
+    if (len > 0 && data != '' && index + len >= document.length) {
+      len = math.max(0, document.length - 1 - index);
+      if (data is String && data.endsWith('\n')) {
+        data = data.substring(0, data.length - 1);
+      }
+    }
+
     if (onReplaceText != null && !onReplaceText!(index, len, data)) {
       return;
     }

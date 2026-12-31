@@ -1,25 +1,24 @@
 # Where Ark stands (2026-12-31)
 
-**0.8.0** pushed to `main` on his word. New: CHANGELOG 28 to 33.
+**0.15.0** goes to `main` on his word of 2026-12-31 (CHANGELOG 94 to 97): daily reading and the deep dive.
+A new format (15): every device needs it. Before it: 0.14.0 (build 45), 0.13.3 (37), all on `main`.
+He wants finished versions on `main` so Ark offers them, a word when they're there, and no files sent.
 
-**0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
-
-**0.13.3** (build 37) is on `main`: search, Library filter, Browse, Windows title bar and installer
-(CHANGELOG 64 to 77).
-
-**0.14.0** is on the working branch, not pushed to `main`: he wants to see pictures first. CHANGELOG 71, 72 and
-78 to 93. A new format (14): every device needs it. `a1894b3` is 0.13.4 by itself (71, 72, 78 to 81).
+## The deep dive of 2026-12-31, in short
+Measured before and after, with made-up data (debug builds on the build machine, so only the difference counts):
+- An hour of writing: 2.4 to 16 MB for good, now 7 to 32 KB. The mailbox: 5 MB of its 500; the busiest day 3 % of the free requests.
+- Note to the whole screen (tablet): 65 ms a picture, now 3; closing 110, now 16. Cause: the sliding side bar changed the
+  width of everything below at each picture.
+- Opening Ark (17,000 changes) 380 ms, now 200, off the screen's thread. A joining device (14,000 changes) 1,031, now 67.
+- After a save (7,000 notes) 10 ms, now 1.6. The daily check froze the screen for 89 ms, now under 7.
+Ways of looking: numbers, every screen in seven sizes and themes, the code from below, two readers with fresh eyes (40 findings),
+and random taps: about 9,000 steps in 25 runs, the last 2,400 without a find.
+Left, and why: the first opening of Library and Bible takes one long picture (only once); undo with nothing in it does
+nothing for one press; the caret on a line with a card is drawn at its right edge; a first picture of a large note (~200 ms
+in debug) is the layout itself.
 
 **iPhone** (90): `tool/native.mjs ios` has no permission texts and there's no native part like `MainActivity.kt`;
 `lib/native.dart` falls back to Windows' ways there. The build job is ready, never run.
-
-**0.13.2** (build 33): settings search, evening light, olive branch, playlist pictures
-(CHANGELOG 60 to 63).
-
-**0.13.1** (build 32): version rules and their guards (CHANGELOG 59, `docs/SYNC.md` "Versions").
-
-**0.13.0** (build 31) was there before (with 0.10.1, 0.11 and 0.12): CHANGELOG 46 to 58. He wants finished versions
-on `main` so Ark offers them, a word when they're there, and no files sent (2026-12-30).
 
 Waits for him:
 0. On the phone: is scrolling in the box of that older Watchtower smooth now (77)?

@@ -66,6 +66,26 @@ void main() {
     await b.close();
   });
 
+  test('what 0.15.0 kept is read the very same: words being written, and daily reading', () async {
+    final kept = jsonDecode(File('test/vault/kept_0_15.json').readAsStringSync()) as Map<String, Object?>;
+    File('${dir.path}/a').writeAsBytesSync(base64Decode(kept['vault']! as String));
+    File('${dir.path}/a.now').writeAsBytesSync(base64Decode(kept['now']! as String));
+    final a = await open('a'), box = TestBox()..box.addAll([for (final l in kept['letters']! as List) base64Decode(l as String)]), b = await open('b');
+    expect([a.records.digest, a.records.seen], [kept['digest'], kept['seen']]);
+    expect((text(a, 'n'), a.tail?.id), ('Being written', 'n'));
+    expect((await Vault.readCopy(base64Decode(kept['copy']! as String), secret)).digest, kept['digest']);
+    for (final v in [b, a, b]) {
+      final r = await sync(v, box);
+      expect((r.unreadable, r.newer, r.disagree), (0, null, false));
+    }
+    for (final v in [a, b]) {
+      expect(text(v, 'n'), 'Being written');
+      expect([for (final f in ['0', '1', '2']) v.records['setting/read 2026-12-30']![f]], [true, true, true]);
+      expect((v.records['setting/reading']!['amount'], v.records.digest), (3, kept['digest']));
+      await v.close();
+    }
+  });
+
   test('who decides about what is as it was in 0.13', () {
     // Another rule here gives two versions two results: raise the middle number.
     expect({for (final e in rules.entries) e.key: e.value.name}, {

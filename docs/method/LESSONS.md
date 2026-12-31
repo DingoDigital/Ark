@@ -216,6 +216,18 @@ The rest is in `METHOD.md`, "Talking with Luca".
   phones as soon as the form grows: pin it under the scroll. A test that
   taps it without scrolling keeps it there.
 
+- An animated side bar or panel lays out everything beside it at every picture. Keep the
+  size of what's covered, and move or fade a picture of it. A Navigator that's given a new
+  widget draws every page in it anew: keep the widget. (Ark.)
+- Text follows a phone's "bold text" setting, an editor may not: then reading and editing
+  differ. Compare the two pixel by pixel in a test. (Ark.)
+- **A monkey**: a throwaway test that taps, types, drags, turns and goes back at random with
+  a seed, and reports each new exception with the last steps. An hour of it found lost
+  typing and a crash that 300 tests and two careful readings had missed. (Ark.)
+- A return type that changes isn't caught where it's compared as `Object?`: search the `==`.
+- "The Dart compiler exited unexpectedly" with all memory gone: a broken
+  `build/test_cache` after a run was cut off. Move it away. (Ark.)
+
 ## Docs as memory
 - Keep CLAUDE.md and the lessons current and lean as you go, not at the
   end: a new strategy, a gotcha, a changed rule goes in the same session

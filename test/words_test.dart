@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:ark/ark.dart';
 import 'package:ark/go.dart';
@@ -12,7 +11,8 @@ import 'package:ark/vault/keys.dart';
 import 'package:ark/vault/vault.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_quill/flutter_quill.dart' show QuillController;
+import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' show ChangeSource, QuillController;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'try_ark.dart';
@@ -164,6 +164,39 @@ void main() {
     v = await open();
     expect((v.records['note/n']!['text'], v.records['note/m']!['text'], v.local('far'), v.cutShort), ('three', 'theirs', 1, 0));
     await v.close();
+  });
+
+  test('whatever replaces everything is there, with the last line break or without', () {
+    for (final was in [Rich.plain('Old words'), Rich.plain('One\nTwo\nThree'), Rich([RichLine([const Piece('A point', {})], const {'list': 'bullet'})])]) {
+      for (final (now, then) in [('x', 'x'), ('x\n', 'x'), ('', ''), ('a\nb', 'a\nb')]) {
+        final sheet = Sheet(was), c = sheet.control, all = c.document.length;
+        c.updateSelection(TextSelection(baseOffset: 0, extentOffset: all), ChangeSource.local);
+        c.replaceText(0, all, now, TextSelection.collapsed(offset: now.length));
+        expect(c.document.toPlainText(), '$then\n');
+        c.undo();
+        expect(c.document.toPlainText().trim(), was.lines.map((l) => l.words).join('\n'));
+        sheet.dispose();
+      }
+    }
+  });
+
+  testWidgets('Select all, and then typing: the new words are there and kept', (t) async {
+    final ark = await study(t);
+    await t.tapAt(t.getTopLeft(find.byType(SheetField).last) + const Offset(20, 14));
+    await t.pump();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    // As a keyboard says it: everything that was marked is gone, the end too.
+    t.testTextInput.updateEditingValue(const TextEditingValue(text: 'N', selection: TextSelection.collapsed(offset: 1)));
+    await t.pump();
+    t.testTextInput.updateEditingValue(const TextEditingValue(text: 'New\n', selection: TextSelection.collapsed(offset: 3)));
+    await t.pump(const Duration(seconds: 2));
+    await settle(t);
+    expect(words(t), 'New');
+    expect(ark.study.pages.single.plain, 'New');
+    expect(t.takeException(), isNull);
   });
 }
 

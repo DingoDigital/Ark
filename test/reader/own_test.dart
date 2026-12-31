@@ -72,6 +72,12 @@ void main() {
     expect((words.number, words.text), ('1', 'SOME words* stand here. (Rom. 12:2, 3) Another'));
     expect([for (final r in words.runs) if (r.link != null) a.asides[r.link]], ['A footnote.', 'Romans 12:2-3', 'Quoted words.']);
     expect(p.part(a.blocks.last.picture!), isNotNull);
+    // A large one is unpacked on another thread, and is the same.
+    final q = await OwnPages.open('jwpub', b, large: 0), c = await q.article(1011, '');
+    expect([for (final b in c.blocks) (b.pid, b.text, b.picture)], [for (final b in a.blocks) (b.pid, b.text, b.picture)]);
+    expect(q.part(a.blocks.last.picture!), p.part(a.blocks.last.picture!));
+    expect(q.places.length, p.places.length);
+    await expectLater(OwnPages.open('jwpub', Uint8List(9), large: 0), throwsA(isA<ShelfError>()));
     JwPub.mix = '';
     await expectLater(p.article(1011, ''), throwsA(isA<ShelfError>()));
   });

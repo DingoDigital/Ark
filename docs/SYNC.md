@@ -102,7 +102,7 @@ ones passing. Write in `whatsnew.txt` that every device needs it.
 
 **Raised so far:** 14 (0.14.0): a note that was moved can hang on a new highlight. An older
 Ark took it as standing on none, and refused to make a file for JW Library.
-15 (0.15.0): `ark.vault.now`. An older Ark put back on the device wouldn't see the last
+15 (0.15.0): `ark.vault.now`, and the chapters a new plan leaves out (`had`). An older Ark put back on the device wouldn't see the last
 words in it, and would write another change under the same number.
 
 **What an older Ark does with what's newer** (from 0.13.1):

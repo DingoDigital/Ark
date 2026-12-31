@@ -610,15 +610,18 @@ class _NotePageState extends State<NotePage> {
   void _close() => widget.onDone == null ? Navigator.of(context).maybePop() : widget.onDone!();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => _page(context, box.maxWidth));
+
+  Widget _page(BuildContext context, double wide) {
     final n = widget.note, pane = widget.onDone != null, ark = widget.ark, back = Look.of(context).wash(_colour);
     // A phone on its side: one row for everything, the rest is for the words.
     final low = !pane && MediaQuery.sizeOf(context).height < 480, below = toolsUnder(context, ark) && !low;
     _sheet.under = below ? Tools.height : low ? 0 : 40;
-    // A very narrow phone has no room for another button at the top.
-    final slim = MediaQuery.sizeOf(context).width < 350;
+    // Where it's narrow the place comes first: some buttons go in the menu.
+    final closes = pane || widget.cursor != null, slim = wide < (closes && widget.onWhole != null ? 420 : 350);
     final tools = Tools(sheet: _sheet, inside: true, most: ark.sheet, ark: below || low ? ark : null), more = More([
       if (slim) (Icons.palette_outlined, 'Colour', () => showOptions(context, Offset(MediaQuery.sizeOf(context).width, 60), [OptColours(_colour, (c) => _it?.paint(c), none: _it?.plain ?? n?.mark == null)]).ignore()),
+      if (slim && widget.onWhole != null) (Icons.open_in_full_rounded, 'The whole screen', () => _it?.whole()),
       (Icons.drive_file_move_outlined, 'Move to another place', () => _it?.move()),
       (Icons.history_rounded, 'Earlier versions', () => _it?.versions()),
       (Icons.delete_outline_rounded, 'Delete note', () => _it?.delete()),
@@ -645,7 +648,7 @@ class _NotePageState extends State<NotePage> {
         turn,
         Tops([
           if (!slim) PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)),
-          if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: () => _it?.whole()),
+          if (!slim && widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: () => _it?.whole()),
           more,
           if (pane || widget.cursor != null) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close),
         ]),

@@ -157,7 +157,7 @@ class OwnPages {
   }
 
   /// Unpacked beside the screen: such a file can be a hundred MB.
-  static Future<OwnPages> open(String type, Uint8List bytes) async => type == 'pdf' || bytes.length < 400000 ? OwnPages(type, bytes) : Isolate.run(() => OwnPages(type, bytes));
+  static Future<OwnPages> open(String type, Uint8List bytes, {int large = 400000}) async => type == 'pdf' || bytes.length < large ? OwnPages(type, bytes) : Isolate.run(() => OwnPages(type, bytes));
 
   /// A publication whose words are kept, and its pictures elsewhere.
   OwnPages.pack(JwPub this._pub)
