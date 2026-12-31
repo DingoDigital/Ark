@@ -18,7 +18,8 @@ nothing for one press; the caret on a line with a card is drawn at its right edg
 in debug) is the layout itself.
 
 **Next: 0.15.1**, on the working branch, waits for "push" (CHANGELOG 98 to 100): the midweek meeting plan, the reminder, and the
-iPhone's part (`docs/IPHONE.md`).
+iPhone's part (`docs/IPHONE.md`). Build 50 on the branch is good for all four: Android, Windows, iPhone, iPad (start pictures looked at).
+The push needs `[ios]` in its commit message for TestFlight. He's asked about France (the encryption form).
 
 Waits for him:
 0. On the phone: is scrolling in the box of that older Watchtower smooth now (77)?
