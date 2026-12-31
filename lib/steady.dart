@@ -27,14 +27,21 @@ class LonePage extends MaterialPageRoute<void> with Lone<void> {
 
 /// Around every page (look.dart): it keeps its size while another has the
 /// window, or while it had the window itself and Ark's bar is back.
-class Under extends StatelessWidget {
+class Under extends StatefulWidget {
   const Under({super.key, required this.route, required this.child});
   final PageRoute<Object?> route;
   final Widget child;
   @override
+  State<Under> createState() => _UnderState();
+}
+
+class _UnderState extends State<Under> {
+  // One opened from a lone page in the ordinary way has its room too.
+  bool? _lone;
+  @override
   Widget build(BuildContext context) {
-    final room = context.dependOnInheritedWidgetOfExactType<Room>(), lone = route is Lone;
-    return Steady(hold: room != null && room.alone != lone && (room.alone || route.isActive && !route.isCurrent), shift: room == null ? Offset.zero : lone ? -room.bar.topLeft : room.bar.topLeft, child: child);
+    final room = context.dependOnInheritedWidgetOfExactType<Room>(), lone = _lone ??= widget.route is Lone || (room?.alone ?? false);
+    return Steady(hold: room != null && room.alone != lone, shift: room == null ? Offset.zero : lone ? -room.bar.topLeft : room.bar.topLeft, child: widget.child);
   }
 }
 

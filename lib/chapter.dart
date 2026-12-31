@@ -34,9 +34,15 @@ class Spot {
 
 /// One chapter of the Bible with its highlights and notes.
 class ChapterPage extends StatefulWidget {
-  const ChapterPage({super.key, required this.ark, required this.start});
+  const ChapterPage({super.key, required this.ark, required this.start, this.onLeaf, this.onBack});
   final Ark ark;
   final Spot start;
+
+  /// Another chapter was gone to.
+  final VoidCallback? onLeaf;
+
+  /// It isn't a page of its own, but there's something to go back to.
+  final VoidCallback? onBack;
   @override
   State<ChapterPage> createState() => _ChapterPageState();
 }
@@ -78,6 +84,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
   int _way = 1;
 
   void _to(int c) {
+    widget.onLeaf?.call();
     setState(() {
       _way = c < _chapter ? -1 : 1;
       _chapter = c;
@@ -117,7 +124,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
     final empty = text == null && held.isEmpty && pages.isEmpty;
     return Headed(
       fold: _fold,
-      bar: AppBar(title: Text(_name), actions: [Tops([
+      bar: AppBar(leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack), title: Text(_name), actions: [Tops([
         NotesButton(ark: ark),
         BibleButton(ark: ark),
         BookmarkButton(ark: ark, here: Put(at), verses: text == null ? 0 : text.keys.fold(0, max)),

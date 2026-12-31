@@ -271,12 +271,31 @@ class Ark extends ChangeNotifier {
     return _daily = Daily.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), bible: bible, now: now);
   }
 
+  DateTime _shownOn = dayOf(DateTime.now());
+
+  /// Past midnight with Ark open: today's reading is another one.
+  void newDay() {
+    final now = dayOf(DateTime.now());
+    if (now == _shownOn) return;
+    _shownOn = now;
+    notifyListeners();
+  }
+
+  /// Two devices each read a part of today: together it's all of it.
+  Future<void> _lightUp() async {
+    final d = daily;
+    if (d.doneToday && !d.kept(d.today)) await save([(kind: 'setting', id: 'read ${dayKey(d.today)}', fields: {'whole': true})]);
+  }
+
   Future<void> setPlan(Plan? p) => save([(kind: 'setting', id: 'reading', fields: p?.fields ?? const {'off': true})]);
 
   /// [some] chapters were read on [day], or not after all.
   Future<void> markRead(Iterable<int> some, {DateTime? day, bool on = true, bool whole = false}) {
-    final d = daily, at = day ?? d.today;
-    return save([(kind: 'setting', id: 'read ${dayKey(at)}', fields: d.mark(at, some, on: on, whole: whole))]);
+    final d = daily, at = day ?? d.today, p = d.plan;
+    return save([
+      (kind: 'setting', id: 'read ${dayKey(at)}', fields: d.mark(at, some, on: on, whole: whole)),
+      if (on && p != null && some.any(p.had.contains) && dayKey(at) == dayKey(p.begun)) (kind: 'setting', id: 'reading', fields: p.again(some).fields),
+    ]);
   }
 
   List<Conflict>? _questions;
@@ -1141,12 +1160,14 @@ class Ark extends ChangeNotifier {
   }
 
   Future<void> _hangUp() async {
-    final n = _news;
+    // Let go of at once: closing can take a while on a dead line, and a round
+    // that begins meanwhile makes a line of its own.
+    final n = _news, relay = _relay;
     _news = null;
-    _came?.cancel();
-    await n?.cancel();
-    _relay?.close();
     _relay = null;
+    _came?.cancel();
+    relay?.close();
+    await n?.cancel();
   }
 
   /// What's written goes across once the writing has stopped for a moment:
@@ -1185,6 +1206,7 @@ class Ark extends ChangeNotifier {
 
   /// It's looked at again.
   void back() {
+    newDay();
     _away = false;
     _misses = _drops = 0;
     unawaited(syncNow());
@@ -1251,6 +1273,7 @@ class Ark extends ChangeNotifier {
         if ('${records.seen}' != before || came) {
           _changed();
           unawaited(recount().onError((_, _) {}));
+          unawaited(_lightUp().onError((_, _) {}));
         }
         steps.tell();
       }

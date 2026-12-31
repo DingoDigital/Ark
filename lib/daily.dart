@@ -55,7 +55,10 @@ int daysTo(DateTime from, DateTime to) => (DateTime.utc(to.year, to.month, to.da
 enum Much { minutes, chapters, until }
 
 class Plan {
-  const Plan({required this.from, required this.to, required this.start, required this.begun, this.much = Much.chapters, this.amount = 3, this.until, this.days = everyDay});
+  const Plan({required this.from, required this.to, required this.start, required this.begun, this.much = Much.chapters, this.amount = 3, this.until, this.days = everyDay, this.had = const {}});
+
+  /// Read on the day it began, but before that: of the time before.
+  final Set<int> had;
 
   /// The first and last chapter of it, and where it began: what's before that was read earlier.
   final int from, to, start;
@@ -85,10 +88,13 @@ class Plan {
     final from = v['from'], to = v['to'], start = v['start'], begun = DateTime.tryParse('${v['begun']}');
     if (from is! int || to is! int || start is! int || begun == null || v['off'] == true || from < 0 || to >= Chapters.all.length || from > to) return null;
     final until = DateTime.tryParse('${v['until']}'), much = Much.values.asNameMap()['${v['much']}'] ?? Much.chapters, days = v['days'] is int ? (v['days']! as int) & everyDay : everyDay;
-    return Plan(from: from, to: to, start: start.clamp(from, to), begun: begun, much: much == Much.until && until == null ? Much.chapters : much, amount: max(1, v['amount'] is int ? v['amount']! as int : 3), until: until, days: days == 0 ? everyDay : days);
+    return Plan(from: from, to: to, start: start.clamp(from, to), begun: begun, much: much == Much.until && until == null ? Much.chapters : much, amount: max(1, v['amount'] is int ? v['amount']! as int : 3), until: until, days: days == 0 ? everyDay : days, had: {if (v['had'] case final List<Object?> l) for (final c in l) if (c is int) c});
   }
 
-  Map<String, Object?> get fields => {'from': from, 'to': to, 'start': start, 'begun': dayKey(begun), 'much': much.name, 'amount': amount, 'until': until == null ? null : dayKey(until!), 'days': days, 'off': false};
+  Map<String, Object?> get fields => {'from': from, 'to': to, 'start': start, 'begun': dayKey(begun), 'much': much.name, 'amount': amount, 'until': until == null ? null : dayKey(until!), 'days': days, 'had': had.toList()..sort(), 'off': false};
+
+  /// [some] are read in this round after all.
+  Plan again(Iterable<int> some) => Plan(from: from, to: to, start: start, begun: begun, much: much, amount: amount, until: until, days: days, had: had.difference(some.toSet()));
 }
 
 enum Lit { none, some, whole }
@@ -117,7 +123,13 @@ class Daily {
   final DateTime today;
   late final _words = Chapters.words(bible);
 
-  Lit lit(DateTime d) => _whole.contains(dayKey(d)) ? Lit.whole : read.containsKey(dayKey(d)) ? Lit.some : Lit.none;
+  /// What counts of [day] for this round.
+  Set<int> _of(String day) => plan != null && plan!.had.isNotEmpty && day == dayKey(plan!.begun) ? {...?read[day]}.difference(plan!.had) : read[day] ?? const {};
+
+  /// Whether it's written down that [d] was a whole day.
+  bool kept(DateTime d) => _whole.contains(dayKey(d));
+
+  Lit lit(DateTime d) => kept(d) || dayKey(d) == dayKey(today) && doneToday ? Lit.whole : read.containsKey(dayKey(d)) ? Lit.some : Lit.none;
   List<int> on(DateTime d) => [...?read[dayKey(d)]]..sort();
 
   int minutes(Iterable<int> some) => max(1, (some.fold(0.0, (n, c) => n + _words[c]) / wordsAMinute).round());
@@ -127,7 +139,7 @@ class Daily {
     final p = plan!, from = dayKey(p.begun), to = before == null ? null : dayKey(before);
     return {
       for (var i = p.from; i < p.start; i++) i,
-      for (final e in read.entries) if (e.key.compareTo(from) >= 0 && (to == null || e.key.compareTo(to) < 0)) ...e.value.where((c) => c >= p.from && c <= p.to),
+      for (final e in read.entries) if (e.key.compareTo(from) >= 0 && (to == null || e.key.compareTo(to) < 0)) ..._of(e.key).where((c) => c >= p.from && c <= p.to),
     };
   }
 
@@ -150,6 +162,9 @@ class Daily {
     final p = plan!;
     if (p.much == Much.chapters) return min(p.amount, queue.length - at);
     var aim = p.amount * wordsAMinute.toDouble();
+    // The day it was to be done by is past: at an ordinary pace from there on,
+    // not all that's left at once.
+    if (p.much == Much.until && daysTo(day, p.until!) < 0) return min(3, queue.length - at);
     if (p.much == Much.until) {
       final gone = _sums[queue] ??= () {
         final s = <double>[0];
@@ -176,7 +191,7 @@ class Daily {
     final before = _done(today), queue = [for (var i = plan!.from; i <= plan!.to; i++) if (!before.contains(i)) i];
     return queue.sublist(0, _portion(queue, 0, today));
   }();
-  late final Set<int> _now = read[dayKey(today)] ?? const {};
+  late final Set<int> _now = _of(dayKey(today));
   bool isRead(int c) => _now.contains(c);
   List<int> get open => [for (final c in portion) if (!_now.contains(c)) c];
   bool get doneToday => plan != null && portion.isNotEmpty && open.isEmpty;
@@ -250,8 +265,8 @@ class Daily {
 
   /// The most there ever were.
   int get longest {
-    if (_whole.isEmpty) return 0;
-    final days = _whole.toList()..sort();
+    final days = {..._whole, if (doneToday) dayKey(today)}.toList()..sort();
+    if (days.isEmpty) return 0;
     var best = 0, n = 0;
     for (var d = DateTime.parse(days.first); daysTo(d, today) >= 0; d = dayAfter(d)) {
       if (lit(d) == Lit.whole) {
@@ -263,13 +278,15 @@ class Daily {
     return best;
   }
 
-  int inMonth(DateTime m) => _whole.where((d) => d.startsWith(dayKey(m).substring(0, 7))).length;
+  int inMonth(DateTime m) => {..._whole, if (doneToday) dayKey(today)}.where((d) => d.startsWith(dayKey(m).substring(0, 7))).length;
 
   /// What to write down when [some] are read on [day], or not after all.
   Map<String, Object?> mark(DateTime day, Iterable<int> some, {bool on = true, bool whole = false}) {
-    final now = {...?read[dayKey(day)]};
+    final now = {..._of(dayKey(day))};
     on ? now.addAll(some) : now.removeAll(some);
-    final all = now.isNotEmpty && (whole || (dayKey(day) == dayKey(today) ? plan != null && portion.isNotEmpty && portion.every(now.contains) : lit(day) == Lit.whole && on));
-    return {for (final c in some) 'c$c': on, 'whole': all};
+    final all = whole || dayKey(day) == dayKey(today) && plan != null && portion.isNotEmpty && portion.every(now.contains);
+    // Only said when it's so, or when it's taken back: another device may have
+    // read the rest, and the last word would put its light out.
+    return {for (final c in some) 'c$c': on, if (all && on) 'whole': true else if (!on && (now.isEmpty || dayKey(day) == dayKey(today)) && kept(day)) 'whole': false};
   }
 }

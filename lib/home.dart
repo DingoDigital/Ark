@@ -190,21 +190,28 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     }
   }
 
-  /// The tab with a page that has the window to itself.
-  Tab? _alone;
-  Future<void> _wide(Widget page) => _goes(page, _tab);
+  /// What was opened on each tab, the last on top. A [Lone] one there has the
+  /// window to itself. Worked out from what's there, so Ark's bar can't stay
+  /// away after it, in whatever order pages go.
+  final _went = <Tab, List<PageRoute<void>>>{};
+  bool get _alone => (_went[_tab] ?? const []).lastOrNull is Lone;
+  Future<void> _wide(Widget page) => _goes(page, alone: true);
 
   /// Anything else, also from a page that's alone, has Ark's bar again.
-  void _push(Widget page) => _goes(page, null);
-  Future<void> _goes(Widget page, Tab? alone) async {
-    final t = _tab, was = _alone, nav = _navs[t]!.currentState!, from = Grow.from;
+  void _push(Widget page) => _goes(page);
+  Future<void> _goes(Widget page, {bool alone = false}) async {
+    final here = _went[_tab] ??= [], nav = _navs[_tab]!.currentState!, from = Grow.from;
     Grow.from = null;
-    final PageRoute<void> to = alone == null ? MaterialPageRoute<void>(builder: (_) => page) : from != null ? Grow(page, from, nav.context) : LonePage(builder: (_) => page);
-    if (alone != was) {
-      setState(() => _alone = alone);
-      // Only once it's all gone: the page under it hasn't moved meanwhile.
-      to.completed.then((_) => mounted && _alone != was ? setState(() => _alone = was) : null).ignore();
-    }
+    final PageRoute<void> to = !alone ? MaterialPageRoute<void>(builder: (_) => page) : from != null ? Grow(page, from, nav.context) : LonePage(builder: (_) => page);
+    final was = _alone;
+    here.add(to);
+    if (_alone != was) setState(() {});
+    // Only once it's all gone: the page under it hasn't moved meanwhile.
+    to.completed.then((_) {
+      final was = _alone;
+      here.remove(to);
+      if (mounted && _alone != was) setState(() {});
+    }).ignore();
     await nav.push(to);
   }
 
@@ -390,7 +397,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     ))),
           ])),
         );
-        final alone = _alone == _tab, one = MediaQuery.textScalerOf(context).scale(10) > 15;
+        final alone = _alone, one = MediaQuery.textScalerOf(context).scale(10) > 15;
         final rail = (tight ? 92.0 : 116.0) + MediaQuery.paddingOf(context).left, bar = !wide ? 0.0 : rail + (look.rail == look.page && look.edged ? 1 : 0);
         Widget under() => MediaQuery(
                     // Not the room for the clock: that would push the icons down, away from the mark.
@@ -434,6 +441,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             if (nav.canPop()) {
               // Asked, not told: a talk that runs wants to hear it first.
               nav.maybePop();
+            } else if (_tab == Tab.bible && (_bible.currentState?.deeper ?? false)) {
+              _bible.currentState!.clear();
             } else if (_tab == Tab.notes && (_notes.currentState?.deeper ?? false)) {
               _notes.currentState!.clear();
             } else if (_tab == Tab.library && (_library.currentState?.deeper ?? false)) {
@@ -564,9 +573,25 @@ class BibleTabState extends State<BibleTab> {
   Spot? _at;
   bool _wide = false;
 
+  /// The chapter beside the books, a new one for each that's opened: he may
+  /// have leafed on since, and wants to go back to where it began.
+  var _pane = GlobalKey();
+
+  /// It was picked or leafed in: then it's still there when the tablet is
+  /// turned upright, by itself.
+  bool _reads = false;
+  bool get deeper => _reads && !_wide;
+  void clear() => setState(() => _reads = false);
+
   /// Shows [at] beside the books. False on a narrow window.
   bool show(Spot at) {
-    if (_wide) setState(() => _at = at);
+    if (_wide) {
+      setState(() {
+        _at = at;
+        _pane = GlobalKey();
+        _reads = true;
+      });
+    }
     return _wide;
   }
 
@@ -596,10 +621,12 @@ class BibleTabState extends State<BibleTab> {
                   ),
               ]),
             );
-            if (!_wide) return books;
+            if (!_wide && (!_reads || at == null)) return books;
+            final chapter = ChapterPage(key: _pane, ark: ark, start: at!, onLeaf: () => _reads = true, onBack: _wide ? null : clear);
+            if (!_wide) return chapter;
             return Row(children: [
               SizedBox(width: (box.maxWidth * .3).clamp(300, 400), child: books),
-              Expanded(child: ChapterPage(key: ValueKey(at), ark: ark, start: at!)),
+              Expanded(child: chapter),
             ]);
           },
         );

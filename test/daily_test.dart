@@ -1,5 +1,6 @@
 import 'package:ark/daily.dart';
 import 'package:ark/daily_page.dart';
+import 'package:ark/go.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,7 +29,7 @@ void main() {
     d = at(plan(), {1: {0, 1, 2}, 0: {3}}, {1});
     expect(d.portion, [3, 4, 5]);
     expect(d.open, [4, 5]);
-    expect(d.mark(now, [4])['whole'], false);
+    expect(d.mark(now, [4]), {'c4': true}, reason: 'another device may have read the rest');
     expect(d.mark(now, [4, 5])['whole'], true);
     d = at(plan(), {1: {0, 1, 2}, 0: {3, 4, 5}}, {0, 1});
     expect(d.doneToday, true);
@@ -36,6 +37,24 @@ void main() {
     // A missed day piles nothing up.
     expect(at(plan(), {1: {0, 1, 2}}, {1}, dayAfter(now, 4)).portion, [3, 4, 5]);
     expect(d.mark(now, [5], on: false), {'c5': false, 'whole': false});
+  });
+
+  test('two devices on one day light it up together', () {
+    // Each marked its own part, and neither knew of the other.
+    final d = at(plan(), {0: {0, 1, 2}});
+    expect((d.doneToday, d.lit(now), d.kept(now), d.run), (true, Lit.whole, false, 1));
+    // A part marked later doesn't put a light out.
+    expect(at(plan(), {0: {0, 1, 2}}, {0}).mark(now, [7]).containsKey('whole') && at(plan(), {0: {0, 1, 2}}, {0}).mark(now, [7])['whole'] == false, false);
+  });
+
+  test('begun again on the day it was finished: nothing counts yet, until it\'s read again', () {
+    final p = Plan(from: 0, to: 4, start: 0, begun: now, had: const {0, 1, 2, 3, 4});
+    final d = at(p, {0: {0, 1, 2, 3, 4}}, {0});
+    expect(d.finished, false);
+    expect(d.portion, [0, 1, 2]);
+    expect(d.open, [0, 1, 2]);
+    expect(Plan.of(p.again(const [0]).fields)!.had, {1, 2, 3, 4});
+    expect(at(p.again(const [0]), {0: {0, 1, 2, 3, 4}}, {0}).open, [1, 2]);
   });
 
   test('read out of order, or read before the plan', () {
@@ -52,7 +71,7 @@ void main() {
         }
       }
     }
-    expect(at(plan(much: Much.until, until: dayAfter(now, -3))).portion, hasLength(1189)); // the day has passed: all that's left
+    expect(at(plan(much: Much.until, until: dayAfter(now, -3))).portion, [0, 1, 2]); // the day has passed: on at an ordinary pace
   });
 
   test('days off are left out, and don\'t break a row', () {
@@ -139,6 +158,22 @@ void main() {
     await settle(t, until: () => !ark.daily.doneToday);
     expect(ark.daily.open, [1]);
     expect(ark.daily.lit(ark.daily.today), Lit.some);
+  });
+
+  testWidgets('reading ahead can be marked too', (t) async {
+    final ark = await open(t, phone, samples: false, bible: true), today = dayOf(DateTime.now());
+    await t.runAsync(() async {
+      await ark.setPlan(Plan(from: 0, to: last, start: 0, begun: today, amount: 1));
+      await ark.markRead(const [0]);
+    });
+    await settle(t);
+    Go.of(t.element(find.byType(Scaffold).last)).verse(1, 2);
+    await settle(t);
+    await t.scrollUntilVisible(find.byKey(const ValueKey('daily foot')), 400, scrollable: find.byType(Scrollable).hitTestable().last);
+    await settle(t);
+    await t.tap(find.text('Mark as read'));
+    await settle(t, until: () => ark.daily.isRead(1));
+    expect((ark.daily.doneToday, ark.daily.left.first), (true, 2));
   });
 
   testWidgets('nothing runs over, with large letters on a narrow phone', (t) async {

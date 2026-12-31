@@ -126,7 +126,9 @@ class DailyFoot extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final d = ark.daily, me = Chapters.at(book, chapter), look = Look.of(context), at = d.portion.indexOf(me);
-    if (at < 0) return const SizedBox.shrink();
+    // Reading ahead, once today's is done.
+    final ahead = at < 0 && d.doneToday && d.next.contains(me);
+    if (at < 0 && !ahead) return const SizedBox.shrink();
     final read = d.isRead(me), rest = [for (final c in d.open) if (c != me) c], next = rest.where((c) => c > me).firstOrNull ?? rest.firstOrNull;
     void on() => Go.of(context).verse(Chapters.all[next!].$1, Chapters.all[next].$2);
     return Padding(
@@ -136,10 +138,12 @@ class DailyFoot extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 14, 14, 14),
         child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, spacing: 12, runSpacing: 10, children: [
           Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(d.doneToday ? 'Done for today' : 'Today\'s reading', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
-            Text(d.doneToday ? 'Next time: ${Chapters.names(d.next, d.bible)}' : d.portion.length == 1 ? 'Only this chapter' : 'Chapter ${at + 1} of ${d.portion.length}', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
+            Text(ahead ? 'Reading ahead' : d.doneToday ? 'Done for today' : 'Today\'s reading', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
+            Text(ahead ? 'Then it\'s done for next time' : d.doneToday ? 'Next time: ${Chapters.names(d.next, d.bible)}' : d.portion.length == 1 ? 'Only this chapter' : 'Chapter ${at + 1} of ${d.portion.length}', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
           ]),
-          if (d.doneToday)
+          if (ahead)
+            FilledButton.icon(icon: const Icon(Icons.check_rounded, size: 20), onPressed: () => ark.markRead([me]), label: const Text('Mark as read'))
+          else if (d.doneToday)
             Arrive(child: Container(width: 44, height: 44, decoration: sunlit(), child: const Icon(Icons.check_rounded, color: _onSun)))
           else if (read)
             FilledButton(onPressed: on, child: Text('On to ${Chapters.name(next!, d.bible)}'))
@@ -236,6 +240,7 @@ class _Today extends StatelessWidget {
         ] else ...[
           const SizedBox(height: 4),
           Text(d.doneToday ? 'Next: ${Chapters.names(d.next, d.bible)}' : 'About ${d.minutes(d.open)} min${d.open.length < d.portion.length ? ' left' : ''}', style: quiet),
+          if (p.until case final u? when p.much == Much.until && daysTo(d.today, u) < 0) Text('The date you had set, ${_date(u, d.today)}, is past. It goes on with three chapters a day until you set another.', style: quiet),
           const SizedBox(height: 14),
           Wrap(spacing: 8, runSpacing: 8, children: [for (final c in d.portion) _Chapter(ark: ark, d: d, chapter: c)]),
         ],
@@ -482,7 +487,7 @@ class _DaysState extends State<_Days> {
         builder: (context) => Follow(
           to: widget.ark,
           builder: (context, _) {
-            final ark = widget.ark, d = ark.daily, look = Look.of(context), its = d.on(day), full = d.lit(day) == Lit.whole, today = day == d.today, more = today ? d.open : d.next;
+            final ark = widget.ark, d = ark.daily, look = Look.of(context), its = d.on(day), full = d.lit(day) == Lit.whole, today = day == d.today, more = today ? d.open : d.plan == null || day.isBefore(d.plan!.begun) ? const <int>[] : d.next;
             return Padding(
               padding: const EdgeInsets.fromLTRB(24, 6, 24, 24),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -614,6 +619,7 @@ class _PlanFormState extends State<PlanForm> {
         to: _to,
         start: _fresh ? _start : widget.had!.start,
         begun: _fresh ? dayOf(DateTime.now()) : widget.had!.begun,
+        had: _fresh ? {...ark.daily.on(dayOf(DateTime.now()))} : widget.had!.had,
         much: _much,
         amount: _much == Much.chapters ? _chapters : _minutes,
         until: _much == Much.until ? _until : null,
@@ -625,8 +631,13 @@ class _PlanFormState extends State<PlanForm> {
         final (from, to) = switch (w) { _What.all => (0, _last), _What.hebrew => (0, Chapters.greek - 1), _What.greek => (Chapters.greek, _last), _What.own => (_from, _to) };
         _from = from;
         _to = to;
-        _start = _start.clamp(_from, _to);
-        if (w != _What.own && widget.had == null) _start = _from;
+        final had = widget.had;
+        // The same as it was: then it goes on from where he is.
+        if (had != null && !_again && from == had.from && to == had.to) {
+          _start = ark.daily.left.first;
+        } else {
+          _start = w == _What.own ? _start.clamp(_from, _to) : _from;
+        }
       });
 
   Future<int?> _book(String title, int now, {bool chapter = false, int from = 0, int? to}) => lift<int>(context: context, builder: (_) => _Books(title: title, bible: _bible, now: now, chapter: chapter, from: from, to: to ?? _last));

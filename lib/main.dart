@@ -77,7 +77,10 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _minutes = Timer.periodic(const Duration(minutes: 1), (_) => widget.ark.evening.look());
+    _minutes = Timer.periodic(const Duration(minutes: 1), (_) {
+      widget.ark.evening.look();
+      widget.ark.newDay();
+    });
     widget.ark.evening.begin();
   }
 
