@@ -47,6 +47,7 @@ class _AnswerBoxState extends State<AnswerBox> with WidgetsBindingObserver, Save
   @override
   void dispose() {
     lastSave();
+    ark.wrote();
     _text.dispose();
     _focus.dispose();
     super.dispose();

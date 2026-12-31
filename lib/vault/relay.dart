@@ -6,6 +6,15 @@ import 'dart:typed_data';
 import 'keys.dart';
 import 'sync.dart';
 
+/// It was reached, but it said no.
+class Refused extends HttpException {
+  const Refused(this.status) : super('The mailbox answered $status');
+  final int status;
+
+  /// There's no room for more.
+  bool get full => status == 507;
+}
+
 /// The mailbox on Dingo's Cloudflare (`relay/worker.js`).
 class Relay implements Mailbox {
   Relay._(this._box, this._key);
@@ -20,20 +29,27 @@ class Relay implements Mailbox {
   final Uri _box;
   final String _key;
   final _client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-  static const _patience = Duration(seconds: 60);
+  static const _patience = Duration(seconds: 30);
 
-  Future<(HttpClientResponse, Uint8List)> _ask(String method, Uri to, [List<int>? body]) => Future(() async {
-        final q = await _client.openUrl(method, to);
-        q.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_key');
-        if (body != null) {
-          q.contentLength = body.length;
-          q.add(body);
-        }
-        final a = await q.close();
-        final all = await a.fold(BytesBuilder(copy: false), (b, part) => b..add(part));
-        if (a.statusCode != 200 && a.statusCode != 204) throw HttpException('The mailbox answered ${a.statusCode}');
-        return (a, all.takeBytes());
-      }).timeout(_patience);
+  /// Gives up when nothing moves any more, not when it takes long: a poor line
+  /// gets there too.
+  Future<(HttpClientResponse, Uint8List)> _ask(String method, Uri to, [List<int>? body]) async {
+    final q = await _client.openUrl(method, to).timeout(_patience);
+    try {
+      q.headers.set(HttpHeaders.authorizationHeader, 'Bearer $_key');
+      if (body != null) {
+        q.contentLength = body.length;
+        q.add(body);
+      }
+      final a = await q.close().timeout(_patience + Duration(seconds: (body?.length ?? 0) ~/ 4000));
+      final all = await a.timeout(_patience).fold(BytesBuilder(copy: false), (b, part) => b..add(part));
+      if (a.statusCode != 200 && a.statusCode != 204) throw Refused(a.statusCode);
+      return (a, all.takeBytes());
+    } on TimeoutException {
+      q.abort();
+      rethrow;
+    }
+  }
 
   @override
   Future<Letters> after(int number) async {
@@ -48,7 +64,7 @@ class Relay implements Mailbox {
   }
 
   @override
-  Future<String> post(List<Uint8List> sealed) async {
+  Future<({String epoch, int newest})> post(List<Uint8List> sealed) async {
     final all = BytesBuilder(copy: false);
     for (final l in sealed) {
       all
@@ -56,16 +72,16 @@ class Relay implements Mailbox {
         ..add(l);
     }
     final (a, _) = await _ask('POST', _box, all.takeBytes());
-    return a.headers.value('x-epoch')!;
+    return (epoch: a.headers.value('x-epoch')!, newest: int.parse(a.headers.value('x-newest')!));
   }
 
-  /// Speaks up whenever another device leaves something. Ends when the line
-  /// drops; ask again later.
-  Stream<void> news() async* {
+  /// Speaks up whenever something is left, with its number. Ends when the
+  /// line drops; ask again later.
+  Stream<int> news() async* {
     final line = await WebSocket.connect('${_box.replace(scheme: _box.scheme == 'https' ? 'wss' : 'ws')}', headers: {'authorization': 'Bearer $_key'}).timeout(_patience);
     line.pingInterval = const Duration(seconds: 50);
     try {
-      yield* line;
+      yield* line.map((m) => int.tryParse('$m') ?? 0);
     } finally {
       await line.close();
     }

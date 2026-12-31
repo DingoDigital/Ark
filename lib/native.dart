@@ -91,6 +91,9 @@ class Native {
   /// Whether there's a camera app to take a photo with.
   bool get camera => Platform.isAndroid;
 
+  /// Whether this is a phone or a tablet, which sleeps when it isn't looked at.
+  bool get phone => Platform.isAndroid || Platform.isIOS;
+
   /// One of the phone's photos, or a new one from its camera.
   Future<Uint8List?> photo({required bool camera}) async => _named(await _line.invokeMapMethod<String, Object?>('photo', camera))?.$2;
 

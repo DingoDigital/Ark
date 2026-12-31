@@ -25,8 +25,9 @@ abstract interface class Mailbox {
   /// Letters numbered above [number], in order, as many as fit one answer.
   Future<Letters> after(int number);
 
-  /// Returns the epoch, once all of [sealed] is stored for good.
-  Future<String> post(List<Uint8List> sealed);
+  /// Returns the epoch, once all of [sealed] is stored for good, and the
+  /// newest number in the box after it.
+  Future<({String epoch, int newest})> post(List<Uint8List> sealed);
 }
 
 class Round {
@@ -69,6 +70,7 @@ class Sync {
   late final _key = secret.key('letters');
 
   Future<Round> round() async {
+    await vault.settled();
     final round = Round(), key = await _key;
     var at = (vault.local('sync') as Map<String, Object?>?) ?? const {'epoch': '', 'upTo': 0, 'has': <String, Object?>{}};
     var epoch = at['epoch']! as String, upTo = at['upTo']! as int;
@@ -99,6 +101,15 @@ class Sync {
         // Often hundreds of names, and seldom one more.
         if (!setEquals((vault.local('sync files') as List?)?.toSet(), boxed)) 'sync files': [...boxed!],
       };
+    }
+
+    // Whether the box is still the same one. Nobody else left anything
+    // meanwhile: then there's no need to read back what was just posted.
+    Future<bool> post(Map<String, Object?> body, [int? as]) async {
+      final to = await mailbox.post([await _seal(body, key, as ?? format)]);
+      if (to.epoch != epoch) return false;
+      if (to.newest == upTo + 1) upTo++;
+      return true;
     }
 
     while (true) {
@@ -159,47 +170,54 @@ class Sync {
       if (round.newer != null) return round..waiting = vault.records.waiting.length;
     }
 
+    Round held() => round..waiting = vault.records.waiting.length;
     // From here on older ones stop, instead of passing over what follows.
     if (level < format) {
-      if (await mailbox.post([await _seal({'needs': format}, key, firstFormat)]) != epoch) return round..waiting = vault.records.waiting.length;
+      if (!await post({'needs': format}, firstFormat)) return held();
       level = format;
       await vault.receive(const [], local: save);
     }
 
-    // Pictures first, so the words that show them never wait long.
+    Future<bool> words() async {
+      final missing = vault.unsent(has);
+      for (var i = 0; i < missing.length;) {
+        final part = <Change>[];
+        // Many small changes to a letter, or a few long ones.
+        for (var size = 0; i < missing.length && part.length < _perLetter && size < 400000; i++) {
+          part.add(missing[i]);
+          size += jsonEncode(missing[i]).length;
+        }
+        if (!await post({'c': part})) return false; // replaced just now: next round
+        for (final c in part) {
+          has[c.device] = c.seq;
+        }
+        round.sent += part.length;
+        await vault.receive(const [], local: save);
+      }
+      return true;
+    }
+
+    // The words first: pictures and videos can take long on a poor line, and
+    // what's written meanwhile goes in between.
     // What playlists show and play goes in pieces, each a file by itself.
+    if (!await words()) return held();
     for (final name in [for (final p in vault.records.of('picture')) p.id, for (final m in vault.records.of('media')) ...((m['parts'] as List?) ?? const []).cast<String>()]) {
       if (boxed!.contains(name) || !await vault.hasFile(name)) continue;
       final bytes = await vault.file(name);
       if (bytes.length > 1000000) continue; // more than a letter holds; none is made so big
-      if (await mailbox.post([await _seal({'f': {'name': name, 'data': base64Encode(bytes)}}, key, format)]) != epoch) return round..waiting = vault.records.waiting.length;
+      if (!await post({'f': {'name': name, 'data': base64Encode(bytes)}})) return held();
       boxed.add(name);
       await vault.receive(const [], local: save);
-    }
-
-    final missing = vault.records.since(has);
-    for (var i = 0; i < missing.length;) {
-      final part = <Change>[];
-      // Many small changes to a letter, or a few long ones.
-      for (var size = 0; i < missing.length && part.length < _perLetter && size < 400000; i++) {
-        part.add(missing[i]);
-        size += jsonEncode(missing[i]).length;
-      }
-      final to = await mailbox.post([await _seal({'c': part}, key, format)]);
-      if (to != epoch) return round..waiting = vault.records.waiting.length; // replaced just now: next round
-      for (final c in part) {
-        has[c.device] = c.seq;
-      }
-      round.sent += part.length;
-      await vault.receive(const [], local: save);
+      if (!await words()) return held();
     }
 
     // Once a day, say what we came to, so devices notice if they ever differ.
     final today = now().toUtc().toIso8601String().substring(0, 10);
     if (vault.local('checked') != '$epoch $today' && vault.records.seen.isNotEmpty) {
+      await vault.settled();
       final seen = vault.records.seen, digest = await vault.records.digestBeside();
-      await mailbox.post([await _seal({'check': {'seen': seen, 'digest': digest, 'by': vault.device, 'at': now().millisecondsSinceEpoch, if (format > firstFormat) 'n': format}}, key, format)]);
-      await vault.receive(const [], local: () => {'checked': '$epoch $today'});
+      if (!await post({'check': {'seen': seen, 'digest': digest, 'by': vault.device, 'at': now().millisecondsSinceEpoch, if (format > firstFormat) 'n': format}})) return held();
+      await vault.receive(const [], local: () => {...save(), 'checked': '$epoch $today'});
     }
     round.waiting = vault.records.waiting.length;
     if (vault.records.clashes.isNotEmpty) round.disagree = true;

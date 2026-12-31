@@ -482,7 +482,9 @@ class Ark extends ChangeNotifier {
 
   Future<void> _write(List<Edit> edits, Map<String, int>? knowing) async {
     if (edits.isEmpty) return;
-    await _through(edits, () => vault.write(edits, knowing: knowing));
+    // Words still being written take the place of the last ones (vault.dart).
+    final on = edits.length == 1 && _writing && const {'note', 'page', 'answer'}.contains(edits.single.kind) && edits.single.fields['gone'] != true;
+    await _through(edits, () => on ? vault.writeOn(edits.single, knowing: knowing) : vault.write(edits, knowing: knowing));
     _changed();
     _syncSoon();
     if (knowing != null) await keepBoth();
@@ -897,6 +899,7 @@ class Ark extends ChangeNotifier {
   /// A file for [s] with everything merged in. Checked before it's returned.
   Future<({String name, Uint8List bytes, Future<void> Function() given})> make(Source s) async {
     await _answers;
+    await vault.settled();
     final raw = await vault.file(s.raw), now = DateTime.now(), knowing = records.seen;
     final needs = {for (final h in await _lacks(raw, records)) h: ?await media(h)};
     final (bytes, holding) = await _merge(raw, records, now, needs);
@@ -1090,9 +1093,16 @@ class Ark extends ChangeNotifier {
   bool get onItsWay => syncing && (_soon?.isActive ?? false || _busy);
   bool _busy = false, _again = false, _closed = false;
   int _misses = 0;
-  Timer? _soon;
+  Timer? _soon, _came;
   Relay? _relay;
-  StreamSubscription<void>? _news;
+  StreamSubscription<int>? _news;
+
+  /// Not on the screen. A phone then lets go of the line, which would wake its
+  /// radio every minute; [back] catches up.
+  bool _away = false;
+
+  /// How often the line that brings news was dropped soon after it was made.
+  int _drops = 0;
 
   Future<void> setSync(bool on) async {
     await _keep({'sync on': on});
@@ -1108,6 +1118,7 @@ class Ark extends ChangeNotifier {
   Future<void> _hangUp() async {
     final n = _news;
     _news = null;
+    _came?.cancel();
     await n?.cancel();
     _relay?.close();
     _relay = null;
@@ -1117,18 +1128,32 @@ class Ark extends ChangeNotifier {
   /// and each pause between two sentences is a save.
   void _syncSoon([Duration? wait]) {
     if (_vault == null || !syncing || _closed) return;
-    final writing = typedAt != null && DateTime.now().difference(typedAt!) < const Duration(seconds: 10);
     // Asked again and again, it still goes across now and then.
-    if (wait == null && writing && (_soon?.isActive ?? false)) return;
+    if (wait == null && _writing && (_soon?.isActive ?? false)) return;
     _soon?.cancel();
-    _soon = Timer(wait ?? Duration(seconds: writing ? 20 : 2), syncNow);
+    _soon = Timer(wait ?? Duration(seconds: _writing ? 45 : 2), syncNow);
   }
+
+  bool get _writing => typedAt != null && DateTime.now().difference(typedAt!) < const Duration(seconds: 10);
 
   /// Ark goes to the background: what's waiting goes across now.
   void leaving() {
     typedAt = null;
-    if (_soon?.isActive ?? false) _syncSoon(const Duration(milliseconds: 500));
+    _away = native.phone;
+    final waits = (_soon?.isActive ?? false) || _vault?.tail != null;
+    if (waits) return _syncSoon(const Duration(milliseconds: 500));
+    if (_away && !_busy) unawaited(_hangUp());
   }
+
+  /// It's looked at again.
+  void back() {
+    _away = false;
+    _misses = _drops = 0;
+    unawaited(syncNow());
+  }
+
+  /// A page that was written on is closed.
+  void wrote() => _vault?.tail == null ? null : _syncSoon(const Duration(seconds: 2));
 
   /// How far syncing is, apart from everything else: it says nothing about
   /// the notes, so the pages needn't be drawn again for it.
@@ -1165,13 +1190,20 @@ class Ark extends ChangeNotifier {
           : r.waiting > 0
               ? 'Waiting for the rest from another device'
               : 'In step at $at';
-      _listen(relay);
-    } catch (_) {
-      _misses++;
+      _away ? await _hangUp() : _listen(relay);
+    } catch (e) {
+      _misses = min(_misses + 1, 10);
       offline = true;
       await _hangUp();
-      syncState = 'No connection. Everything is saved here and goes across later.';
-      _syncSoon(Duration(seconds: min(600, 15 * pow(2, _misses).toInt())));
+      syncState = switch (e) {
+        Refused(full: true) => 'The place where your devices meet is full. Everything is saved here. Tell Claude about it.',
+        Refused(:final status) => 'The place where your devices meet doesn\'t answer well just now ($status). Everything is saved here and goes across later.',
+        VaultError() => '$e',
+        _ => 'No connection. Everything is saved here and goes across later.',
+      };
+      // Asking without a connection costs nothing, so it's found soon after
+      // it's back. A server in trouble is left alone longer each time.
+      if (!_away) _syncSoon(Duration(seconds: min(e is Refused ? 1800 : 60, 15 * pow(2, _misses).toInt())));
     } finally {
       _busy = false;
       // Nothing new: the screens needn't be worked out again.
@@ -1190,12 +1222,26 @@ class Ark extends ChangeNotifier {
   }
 
   void _listen(Relay relay) {
+    if (_news != null) return;
+    final since = DateTime.now();
     void dropped() {
       _news = null;
-      _syncSoon(const Duration(seconds: 30));
+      // Some networks never let it be: then it's tried less and less.
+      _drops = DateTime.now().difference(since) > const Duration(minutes: 5) ? 0 : min(_drops + 1, 6);
+      if (!_away) _syncSoon(Duration(seconds: 15 << _drops));
     }
 
-    _news ??= relay.news().listen((_) => _syncSoon(const Duration(milliseconds: 300)), onError: (_) => dropped(), onDone: dropped, cancelOnError: true);
+    _news = relay.news().listen(_heard, onError: (_) => dropped(), onDone: dropped, cancelOnError: true);
+  }
+
+  /// Letter [n] was left: this device's own, most of the time.
+  void _heard(int n) {
+    _came?.cancel();
+    _came = Timer(const Duration(milliseconds: 300), () {
+      if (_busy) return _heard(n);
+      if (_closed || _vault == null || n > 0 && n <= ((vault.local('sync') as Map?)?['upTo'] as int? ?? 0)) return;
+      syncNow();
+    });
   }
 
   // Settings
@@ -1438,6 +1484,7 @@ class Ark extends ChangeNotifier {
     if (_closed) return;
     _closed = true;
     _soon?.cancel();
+    _came?.cancel();
     updates.dispose();
     copies.dispose();
     folderOfJw.dispose();

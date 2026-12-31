@@ -318,6 +318,15 @@ class Records {
     return done;
   }
 
+  /// Puts [c] where the writer's last change was: the same number, about the
+  /// same thing, with all that one had. Only for one nobody else has seen.
+  void retake(Change c) {
+    final mine = _history[c.device]!, was = mine.last;
+    if (was.seq != c.seq || was.key != c.key) throw StateError('Not the last one');
+    mine.last = c;
+    _records[c.key]!.take(c);
+  }
+
   /// The same on two devices that hold the same.
   String get digest => _digest([for (final r in _records.values) r._state]);
 

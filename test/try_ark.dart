@@ -79,7 +79,9 @@ class TestNative extends Native {
   final inbox = <(String, Uint8List)>[];
 
   /// As on a phone: a file can go straight to another app.
-  bool phone = false, picksApp = true;
+  @override
+  bool phone = false;
+  bool picksApp = true;
   Uint8List? sent;
   @override
   bool get shares => phone;

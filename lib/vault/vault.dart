@@ -80,6 +80,7 @@ class Vault {
       final v = Vault._(path, file, secret, await secret.key('file', Uint8List.sublistView(all, 10, _headSize)), device, format);
       await v._read(all);
       if (v._was < format) await v._raise(all);
+      await v._readTail();
       return v;
     } catch (_) {
       await file.close();
@@ -168,6 +169,58 @@ class Vault {
     }
   }
 
+  // What's being written right now. Each pause saves the whole text anew, and
+  // an hour of it would leave hundreds of copies here and on every device. So
+  // the newest change stays apart, in a small file of its own, and is replaced
+  // there until something else is written, it's sent, or Ark closes. It's on
+  // the disk just as surely; other devices never see one that can still change.
+  Change? _tail;
+  Change? get tail => _tail;
+  File get _tailFile => File('$_path.now');
+  late final _tailMark = utf8.encode('now $device');
+
+  Future<void> _readTail() async {
+    if (!await _tailFile.exists()) return;
+    final clear = await unseal(await _tailFile.readAsBytes(), _key, _tailMark);
+    if (clear == null) return; // another device's, or of another vault
+    final piece = jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>;
+    _known(piece, format);
+    final c = Change.fromJson(piece['c']! as Map<String, Object?>);
+    // Written into the vault since: then this is an old one.
+    if (c.device == device && c.seq == records.count(device) + 1 && records.add([c]).isNotEmpty) _tail = c;
+  }
+
+  Future<void> _keepTail(Change c) async {
+    if (_broken) throw const VaultError('The last save failed. Close Ark and open it again.');
+    final part = File('${_tailFile.path}.part');
+    await part.writeAsBytes(await seal(gzip.encode(utf8.encode(jsonEncode({'c': c, ..._mark(format)}))), _key, _tailMark), flush: true);
+    await part.rename(_tailFile.path);
+  }
+
+  Future<void> _commit() async {
+    if (_tail case final c?) {
+      await _append({'c': [c]});
+      _tail = null;
+    }
+  }
+
+  /// Nothing may still change from here on.
+  Future<void> settled() => _tail == null ? Future.value() : _turn(_commit);
+
+  /// What the mailbox lacks, of all that's for good.
+  List<Change> unsent(Map<String, int> has) => records.since(has)..remove(_tail);
+
+  /// Saves words that are still being written.
+  Future<void> writeOn(Edit e, {Map<String, int>? knowing}) => _turn(() async {
+        final seen = {...(knowing ?? records.seen)}..remove(device), was = _tail;
+        final on = was != null && was.key == '${e.kind}/${e.id}' && canonical(was.seen) == canonical(seen);
+        if (!on) await _commit();
+        final c = Change.fromJson(jsonDecode(jsonEncode(Change(device: device, seq: on ? was.seq : records.count(device) + 1, at: DateTime.now().millisecondsSinceEpoch, kind: e.kind, id: e.id, fields: {if (on) ...was.fields, ...e.fields}, seen: seen, primary: isPrimary))) as Map<String, Object?>);
+        await _keepTail(c);
+        on ? records.retake(c) : records.add([c]);
+        _tail = c;
+      });
+
   /// One write at a time.
   /// Whether something asked for isn't on the disk yet.
   bool get busy => _waiting > 0;
@@ -189,6 +242,7 @@ class Vault {
   /// [ours]: it's another device's, so it never decides as the primary.
   /// [decided]: Luca said so himself, which counts from any device.
   Future<List<Change>> write(List<Edit> edits, {String? by, Map<String, int>? knowing, bool ours = true, bool decided = false, Map<String, Object?> local = const {}}) => _turn(() async {
+        if (edits.isNotEmpty) await _commit();
         final who = by == null ? device : '$device.$by';
         final seen = {...(knowing ?? records.seen)}..remove(who);
         final from = records.count(who), at = DateTime.now().millisecondsSinceEpoch, primary = decided || ours && isPrimary;
@@ -229,6 +283,7 @@ class Vault {
   /// All of it as one sealed file, read back before it's handed out. [away]:
   /// it goes somewhere else than this device's own folder.
   Future<Uint8List> copy({required bool away}) => _turn(() async {
+        await _commit();
         final salt = randomBytes(_saltSize), bytes = _secret.bytes, sum = records.digestBeside();
         final all = [for (final c in records.since(const {})) c.toJson()], local = {for (final e in _local.entries) if (!away || _travels(e.key)) e.key: e.value};
         return _besides(bytes, salt, all, local, await sum, format);
@@ -305,6 +360,7 @@ class Vault {
   }
 
   Future<void> close() => _turn(() async {
+        if (!_broken) await _commit().onError((_, _) {}); // it's safe where it is
         _broken = true;
         await _file.close();
       });

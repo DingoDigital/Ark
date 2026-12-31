@@ -100,7 +100,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed && _left != null) {
       if (DateTime.now().difference(_left!) >= Duration(seconds: widget.ark.lockAfter)) widget.ark.lockNow();
       _left = null;
-      widget.ark.syncNow();
+      widget.ark.back();
     }
   }
 

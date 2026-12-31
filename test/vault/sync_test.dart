@@ -32,11 +32,11 @@ class TestBox implements Mailbox {
   }
 
   @override
-  Future<String> post(List<Uint8List> sealed) async {
+  Future<({String epoch, int newest})> post(List<Uint8List> sealed) async {
     if (_bad(.1)) throw Dropped();
     box.addAll(sealed);
     if (_bad(.1)) throw Dropped(); // stored, but the answer never came back
-    return '$_epoch';
+    return (epoch: '$_epoch', newest: box.length);
   }
 }
 

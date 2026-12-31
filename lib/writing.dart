@@ -1251,6 +1251,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   @override
   void dispose() {
     lastSave();
+    widget.ark.wrote();
     _title.dispose();
     _titleFocus.dispose();
     _sheet.dispose();
@@ -1824,6 +1825,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   @override
   void dispose() {
     lastSave();
+    widget.ark.wrote();
     if (openScrolls[_id] == _added) openScrolls.remove(_id);
     _title.dispose();
     _titleFocus.dispose();
