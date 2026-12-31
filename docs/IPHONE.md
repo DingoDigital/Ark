@@ -1,7 +1,7 @@
 # iPhone and iPad
 
 The same app. What's its own: `tool/AppDelegate.swift` (what `MainActivity.kt` is for Android), the `ios` part of
-`tool/native.mjs`, and the `ios` job in `build.yml`. It runs with `[ios]` in the commit message, on any branch; only `main`
+`tool/native.mjs`, and the `ios` job in `build.yml`. On `main` it runs with `[ios]` in the commit message, on a branch by hand (`-F ios=true`); only `main`
 sends to TestFlight.
 
 ## How it's checked
