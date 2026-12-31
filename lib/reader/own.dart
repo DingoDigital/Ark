@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -154,6 +155,10 @@ class OwnPages {
       throw const ShelfError('This file couldn\'t be read. It may be damaged.');
     }
   }
+
+  /// Unpacked beside the screen: such a file can be a hundred MB.
+  static Future<OwnPages> open(String type, Uint8List bytes) async => type == 'pdf' || bytes.length < 400000 ? OwnPages(type, bytes) : Isolate.run(() => OwnPages(type, bytes));
+
   /// A publication whose words are kept, and its pictures elsewhere.
   OwnPages.pack(JwPub this._pub)
       : type = 'jwpub',

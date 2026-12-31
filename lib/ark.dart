@@ -361,6 +361,7 @@ class Ark extends ChangeNotifier {
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
+    unawaited(_silence().onError((_, _) {}));
     unawaited(clearTakenOut(this));
     unawaited(recount().onError((_, _) {}));
     unawaited(_answers = _oldAnswers().onError((_, _) {}));
@@ -906,12 +907,29 @@ class Ark extends ChangeNotifier {
     await vault.write([
       (kind: 'setting', id: 'from:${vault.device}.${b.source}', fields: {'name': b.name}),
     ], local: {
-      'sources': {...all, b.source: {'name': b.name, 'made': b.made.millisecondsSinceEpoch, 'taken': DateTime.now().millisecondsSinceEpoch, 'raw': await vault.keepFile(b.bytes), 'ours': ours}},
+      'sources': {...all, b.source: {'name': b.name, 'made': b.made.millisecondsSinceEpoch, 'taken': DateTime.now().millisecondsSinceEpoch, 'raw': await vault.keepFile(b.bytes), 'ours': ours, 'was': ?_rawOf(all[b.source])}},
     });
+    await _oneBack(all, b.source);
     await keepBoth();
     _changed();
     _syncSoon();
     return done;
+  }
+
+  static String? _rawOf(Object? source) => source is Map ? source['raw'] as String? : null;
+
+  /// Of each JW Library the last file is needed, and the one before it is kept
+  /// to be safe. What was before that goes: each is all of it over again.
+  Future<void> _oneBack(Map<String, Object?> then, String id) async {
+    final old = then[id] is Map ? (then[id]! as Map)['was'] : null;
+    if (old is! String) return;
+    final now = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>;
+    if (now.values.any((s) => s is Map && (s['raw'] == old || s['was'] == old))) return;
+    try {
+      await vault.dropFile(old);
+    } on FileSystemException {
+      // It only takes up room.
+    }
   }
 
   /// Takes in what JW Library has on this PC right now. If its last backup is
@@ -931,8 +949,9 @@ class Ark extends ChangeNotifier {
     await vault.write([
       (kind: 'setting', id: 'from:${vault.device}.$id', fields: {'name': name}),
     ], local: {
-      if (s != null && whole != null) 'sources': {...all, id: {'name': s.name, 'made': now.millisecondsSinceEpoch, 'taken': now.millisecondsSinceEpoch, 'raw': await vault.keepFile(whole), 'ours': true}},
+      if (s != null && whole != null) 'sources': {...all, id: {'name': s.name, 'made': now.millisecondsSinceEpoch, 'taken': now.millisecondsSinceEpoch, 'raw': await vault.keepFile(whole), 'ours': true, 'was': s.raw}},
     });
+    if (s != null && whole != null) await _oneBack(all, id);
     await keepBoth();
     _changed();
     _syncSoon();
@@ -1100,8 +1119,15 @@ class Ark extends ChangeNotifier {
   Future<void> eraseAudio(Record r) async {
     final file = '${r['file'] ?? ''}';
     await save([(kind: 'audio', id: r.id, fields: {'erased': true})]);
-    // The same sound may have been added twice.
-    if (file.isNotEmpty && r['on'] == vault.device && !records.all.any((o) => o.kind == 'audio' && o.id != r.id && o['file'] == file && o['erased'] != true)) await vault.dropFile(file);
+    if (file.isNotEmpty) await _silence();
+  }
+
+  /// The sound of recordings deleted for good, on whichever device: gone here.
+  Future<void> _silence() async {
+    final all = [for (final r in records.all) if (r.kind == 'audio') r], kept = {for (final r in all) if (r['erased'] != true) r['file']}; // the same sound may have been added twice
+    for (final f in {for (final r in all) if (r['erased'] == true && r['on'] == vault.device) r['file']}) {
+      if (f is String && f.isNotEmpty && !kept.contains(f)) await vault.dropFile(f);
+    }
   }
 
   /// Recordings that couldn't be kept, or that Ark was closed in the middle of.
@@ -1282,6 +1308,7 @@ class Ark extends ChangeNotifier {
           _changed();
           unawaited(recount().onError((_, _) {}));
           unawaited(_lightUp().onError((_, _) {}));
+          unawaited(_silence().onError((_, _) {}));
         }
         steps.tell();
       }

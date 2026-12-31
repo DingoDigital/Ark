@@ -449,6 +449,39 @@ class Narrow extends StatelessWidget {
       );
 }
 
+/// The same with a card of rows that can be very many: only those on the screen
+/// are made.
+class NarrowRows extends StatelessWidget {
+  const NarrowRows({super.key, required this.above, required this.count, required this.row, this.below = const [], this.width = 720, this.side = 12});
+  final List<Widget> above, below;
+  final int count;
+  final Widget Function(int i) row;
+  final double width, side;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final look = Look.of(context), out = max(0.0, (box.maxWidth - width) / 2);
+        Widget all(List<Widget> some) => SliverPadding(padding: EdgeInsets.symmetric(horizontal: out), sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: some)));
+        return Glide(
+          builder: (scroll) => CustomScrollView(controller: scroll, slivers: [
+            all(above),
+            if (count > 0)
+              SliverPadding(
+                padding: EdgeInsets.symmetric(horizontal: out + side),
+                sliver: DecoratedSliver(
+                  decoration: ShapeDecoration(color: look.card, shape: Look.bend(look.shape.$3, look.edged ? BorderSide(color: look.line) : BorderSide.none)),
+                  sliver: SliverPadding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    sliver: SliverList.builder(itemCount: count, itemBuilder: (_, i) => Material(type: MaterialType.transparency, child: row(i))),
+                  ),
+                ),
+              ),
+            all(below),
+            SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom)),
+          ]),
+        );
+      });
+}
+
 /// The boat at rest, small, where a page has nothing on it yet.
 class Porthole extends StatelessWidget {
   const Porthole({super.key, this.size = 92});

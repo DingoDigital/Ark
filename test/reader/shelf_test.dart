@@ -26,15 +26,16 @@ void main() {
   group('from afar', () {
     late Directory dir;
     late Uint8List file;
-    var online = true, bytes = 0;
+    var online = true, bytes = 0, at = 'w';
     Shelf shelf() => Shelf('${dir.path}/pubs', get: (u, {from, to}) async {
 
           if (!online) throw const ShelfError('No connection');
           if (u.host == 'b.jw-cdn.org') {
             return utf8.encode(jsonEncode(u.queryParameters['pub'] == 'w' && u.queryParameters['issue'] == '202512'
-                ? {'pubName': 'The Watchtower', 'files': {'E': {'EPUB': [{'filesize': file.length, 'file': {'url': 'https://cfp2.jw-cdn.org/w.epub'}}]}}}
+                ? {'pubName': 'The Watchtower', 'files': {'E': {'EPUB': [{'filesize': file.length, 'file': {'url': 'https://cfp2.jw-cdn.org/$at.epub'}}]}}}
                 : [{'status': 404}]));
           }
+          if (u.path != '/$at.epub') throw const NotOffered();
           bytes += to! - from! + 1;
           return Uint8List.sublistView(file, from, to + 1);
         });
@@ -43,8 +44,26 @@ void main() {
       file = epub();
       bytes = 0;
       online = true;
+      at = 'w';
     });
     tearDown(() => dir.deleteSync(recursive: true));
+
+    test('a file that jw.org put elsewhere is found again, and kept if it isn\'t', () async {
+      final s = shelf(), v = await s.open('w|20251200');
+      at = 'w_02';
+      online = false;
+      await expectLater(s.article(v, 101), throwsA(isA<ShelfError>()));
+      expect((await shelf().open('w|20251200')).contents, hasLength(2));
+      online = true;
+      expect((await s.article(v, 101)).title, 'A Made-up Article');
+      // And from then on at once.
+      final w = await shelf().open('w|20251200');
+      at = 'gone';
+      online = false;
+      expect((await shelf().article(w, 101)).title, 'A Made-up Article');
+      await expectLater(shelf().article(w, 100), throwsA(isA<ShelfError>()));
+      expect((await shelf().open('w|20251200')).contents, hasLength(2));
+    });
 
     test('only what is read is fetched, and it opens again without a connection', () async {
       final s = shelf(), v = await s.open('w|20251200');

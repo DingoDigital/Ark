@@ -116,7 +116,7 @@ How each area works and why. Read the section before changing it.
 - Nothing may go through a whole note for each letter. `Sheet.rich` is worked out
   when asked for; `Sheet.quiet` tells 0.3 s after the last letter.
 - `Passages._keep` uses a drawn row again until something it's made from changes.
-- While writing, syncing waits 20 s instead of 2; `Ark.steps` tells how far it is, so
+- Sync waits until the writing stops (8 s, `docs/SYNC.md`); `Ark.steps` tells how far it is, so
   the pages aren't drawn again for it.
 
 ## The icon
@@ -349,3 +349,23 @@ How each area works and why. Read the section before changing it.
 
 ## Without movement
 - An `AnimatedSize` with no time at all trips over itself: use `grows`, not `takes`, for its duration.
+
+## Daily reading (`lib/daily.dart`, `lib/daily_page.dart`)
+- Two kinds of `setting`: `reading` is the plan, `read 2027-01-31` a day with a field for each
+  chapter. Two devices on one day add up. The first file works everything out and draws nothing.
+- By minutes, by chapters or until a date. A missed day moves the plan on; it never piles up.
+- A date to finish by that has passed spreads the rest again, not all of it on today.
+
+## What stays still
+- **Whole screen** (`lib/steady.dart`): what lies under a page that covers everything, and the
+  tabs that aren't shown, keep their size and aren't laid out or painted. The note grows out
+  of its place as a picture of itself.
+- `home.dart` keeps each tab's navigator (`_pages`): a navigator that's given a new widget
+  draws every page in it anew.
+- `Study.from` a save only looks at the note that changed (`test/quick_test.dart`).
+- Long lists are made row by row (`NarrowRows`); the search keeps what it found until the words,
+  the filter or the notes change.
+- A page read and the same page edited are pixel for pixel alike (`test/same_test.dart`): a change
+  to one goes in the other. So Ark's notes don't follow the phone's bold-text setting.
+- Nothing is cut off: titles sit in `Whole`, choices in `Segments` have one size. Look at the
+  `small` pictures (360 wide, letters x1.35) after changing a screen.

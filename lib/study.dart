@@ -350,7 +350,14 @@ class Study {
     }
     return [for (final k in {...n.keys, ...m.keys}) (key: k, notes: n[k] ?? 0, marks: m[k] ?? 0)]..sort((a, b) => publicationName(a.key).compareTo(publicationName(b.key)));
   }();
-  List<Note> onDocument(int id) => notes.where((n) => n.at?.document == id).toList();
+  late final Map<int, List<Note>> _onDocument = () {
+    final out = <int, List<Note>>{};
+    for (final n in notes) {
+      if (n.at?.document case final d?) (out[d] ??= []).add(n);
+    }
+    return out;
+  }();
+  List<Note> onDocument(int id) => [...?_onDocument[id]];
   late final List<Note> loose = notes.where((n) => n.at == null && n.book == null).toList();
 
   /// What each [Note], [Leaf] and [Answer] cites, once it's been read for it.

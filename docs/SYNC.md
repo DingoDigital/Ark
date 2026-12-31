@@ -12,6 +12,12 @@ How Ark keeps things and how its devices stay the same. Code: `lib/vault/`,
   Damage anywhere else is refused, never skipped.
 - Chosen over an encrypted database (SQLCipher): the same sealed changes go
   to the disk and to other devices, and there's no native library to trust.
+- **Words being written** lie in `ark.vault.now` beside it: one change that each save
+  replaces, sealed and flushed like the rest. It moves into the file when the page is
+  closed, something else is saved or it's about to be sent. An hour of writing used to
+  add 2 to 16 MB for good; now it's a few KB. Never sent while it can still change.
+- A full disk: the half piece is cut off again, Ark says so and tries again. What
+  couldn't be saved stays on the screen and is saved with the next one.
 - Files (backups as they came) lie sealed in `ark.vault.files/`, named by a
   keyed hash of their contents.
 - **The key**: 20 random bytes. Everything else is derived from it (HKDF).
@@ -52,6 +58,16 @@ to have seen all of it. When unsure: no. The worst that does is ask.
   may arrive twice, late or out of order. Never moves past a letter whose
   changes still wait for others.
 - A wiped mailbox has a new epoch: every device posts all it has again.
+- **When**: 8 seconds after the last letter, at most 90 after the first. While Ark is in
+  the background the line is hung up; it's opened again when he comes back.
+- **No connection**: everything is kept here and goes across later, in order. Tried
+  again after 30 s, then each minute; a server in trouble is left alone longer each time,
+  up to half an hour. Words come before pictures, and a slow line has all the time it needs.
+- **What comes in while a note is open** shows in it if nothing unsaved is there;
+  otherwise both stay and it's a question. Old words are never put back over newer ones
+  (`test/words_test.dart`).
+- **Cost** (measured 2026-12-31): the box was 5 MB of its 500. The busiest day took 3,250
+  requests of Cloudflare's free 100,000 (all Dingo apps: 22,000), and 1,600 of 100,000 rows.
 - Once a day each device posts a digest. Same changes but another digest =
   "Two devices don't agree", shown on Backups.
 - Off until a second device is added or the switch is turned on.
@@ -81,11 +97,13 @@ by editing it.
 
 To raise it: `arkFormat` + 1 and the version to match. Old changes are never
 rewritten (two devices would have two versions of one change): read the older form in
-`Change.fromJson`, for good. Keep a new sample beside `kept_0_13.json` and `kept_0_14.json`, and keep the old
+`Change.fromJson`, for good. Keep a new sample beside the others (`kept_0_….json`), and keep the old
 ones passing. Write in `whatsnew.txt` that every device needs it.
 
 **Raised so far:** 14 (0.14.0): a note that was moved can hang on a new highlight. An older
 Ark took it as standing on none, and refused to make a file for JW Library.
+15 (0.15.0): `ark.vault.now`. An older Ark put back on the device wouldn't see the last
+words in it, and would write another change under the same number.
 
 **What an older Ark does with what's newer** (from 0.13.1):
 - Its own file (put back an older Ark on Windows): the first piece an Ark of a higher
@@ -107,6 +125,7 @@ Ark took it as standing on none, and refused to make a file for JW Library.
   there's room; tidying can come later.
 - A device put back from an old copy that writes before syncing is detected
   and shown, not repaired.
+- Of each JW Library the last backup is kept as it came, and the one before.
 - JW Library's backups themselves aren't synced, only what's in them. A file to restore is
   made on the Ark device that took in that JW Library's backup.
 - One JW Library should go through one Ark device.

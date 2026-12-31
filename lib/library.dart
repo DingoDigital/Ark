@@ -481,14 +481,15 @@ class _VolumePageState extends State<VolumePage> {
         to: widget.ark,
         builder: (context, _) {
           final look = Look.of(context), study = widget.ark.study, v = _volume, name = publicationName(widget.publication);
-          final known = <int, String>{
-            for (final t in [...study.titles.keys, for (final n in study.notes) ?n.at?.key, ...study.elsewhere.keys].map(Place.parse))
-              if (t.publication == widget.publication && t.document != null) t.document!: study.titles[t.key] ?? 'A part of it',
-          };
-          final all = v != null ? [for (final c in v.contents) (c.document, c.title)] : [for (final k in known.entries) (k.key, k.value)];
+          final all = v != null
+              ? [for (final c in v.contents) (c.document, c.title)]
+              : {
+                  for (final t in [...study.titles.keys, for (final n in study.notes) ?n.at?.key, ...study.elsewhere.keys].map(Place.parse))
+                    if (t.publication == widget.publication && t.document != null) t.document!: (t.document!, study.titles[t.key] ?? 'A part of it'),
+                }.values.toList();
           return Scaffold(
             appBar: AppBar(title: Text(name)),
-            body: Narrow(width: 860, children: [
+            body: NarrowRows(width: 860, above: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 4, 18, 14),
                 child: Row(children: [
@@ -503,21 +504,12 @@ class _VolumePageState extends State<VolumePage> {
                   ),
                 ]),
               ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Panel(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Column(children: [
-                    if (all.isEmpty) Padding(padding: const EdgeInsets.all(16), child: Text(v == null && _wrong == null ? 'Opening…' : 'Nothing to show yet.', style: TextStyle(color: look.quiet))),
-                    for (final (id, title) in all)
-                      () {
-                        final notes = study.onDocument(id).length, marks = study.inDocuments[id]?.length ?? 0;
-                        return Line(title: title, under: notes + marks == 0 ? null : holds(notes, marks), onTap: () => Go.of(context).document(widget.publication, id));
-                      }(),
-                  ]),
-                ),
-              ),
-            ]),
+              if (all.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Panel(child: Text(v == null && _wrong == null ? 'Opening…' : 'Nothing to show yet.', style: TextStyle(color: look.quiet)))),
+            ], count: all.length, row: (i) {
+              final (id, title) = all[i];
+              final notes = study.onDocument(id).length, marks = study.inDocuments[id]?.length ?? 0;
+              return Line(title: title, under: notes + marks == 0 ? null : holds(notes, marks), onTap: () => Go.of(context).document(widget.publication, id));
+            }),
           );
         },
       );

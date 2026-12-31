@@ -246,3 +246,13 @@
    JW Library counts "1:6" as one word, Ark counted three. Highlights made in Ark after a reference are moved back onto their words.
 93. [x] (0.14.0) "give me a way to now make sure that all my current and future highlights will in fact be in the right place":
    Settings, Safety, "Are highlights in place?" compares them with the titles JW Library gave their notes.
+94. [x] 2026-12-31 (0.15.0). "new feature: daily reading": a plan (minutes, chapters or a date), today's part, mark it done,
+   where the pace leads, a calendar with lit days.
+95. [x] (0.15.0) "might be wise to wait a few seconds after typing has ceased to initiate sync": 8 seconds.
+96. [x] (0.15.0) Links as a soft bubble; full screen grows from where the note sits; read and edit look exactly alike
+   (his answers of 2026-12-31).
+97. [x] (0.15.0) The deep dive, "improve the app in every way you can find". Sync: an hour of writing is one change, words are
+   never put back, full disk, slow line, background. Speed: whole screen, saving, opening, search, long lists. Nothing cut off on
+   a small phone; the way back is always there. Recordings can't land on one another; a deleted one goes on every device.
+   A table isn't lost to Back; numbered lists count each depth; joining works after a failed try; an update can be stopped.
+   What was found and why: `docs/STATE.md`.

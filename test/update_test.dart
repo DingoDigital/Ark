@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:ark/update.dart';
@@ -149,6 +150,23 @@ void main() {
       expect(await u.put(), contains('damaged'));
       expect((u.ready, f.existsSync(), native.installs.length), (false, false, 0));
     });
+  });
+
+  testWidgets('a download that hangs is stopped at once', (t) async {
+    final ark = await open(t, phone, samples: false), file = List.filled(5000, 7);
+    for (final bytes in [Stream.fromFuture(Completer<List<int>>().future), null]) {
+      final u = Updates(ark, build: 11, windows: false, portable: false, ask: () async => release(12, file), fetch: (_, at) => bytes == null ? Completer<(int, Stream<List<int>>)>().future : Future.value((0, bytes)));
+      addTearDown(u.dispose);
+      await t.runAsync(() async {
+        await u.look();
+        final all = u.get();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        expect(u.going, 0);
+        u.stop();
+        await all.timeout(const Duration(seconds: 2));
+        expect((u.ready, u.going, u.said), (false, null, ''));
+      });
+    }
   });
 
   testWidgets('a device that\'s behind says so, and so does the one with a newer file', (t) async {

@@ -192,9 +192,13 @@ class Updates extends ChangeNotifier {
   /// How much of it came before, when a download was broken off.
   double had = 0;
   bool _stop = false;
+  var _halt = Completer<bool>();
 
   /// Ends the download, and keeps nothing of it.
-  void stop() => _stop = true;
+  void stop() {
+    _stop = true;
+    if (!_halt.isCompleted) _halt.complete(false); // also where nothing comes any more
+  }
 
   /// Fetches it. It only counts once every byte is what the build machine made.
   /// A bad connection only makes it slower: it goes on where it was, after a
@@ -203,6 +207,7 @@ class Updates extends ChangeNotifier {
     final n = newer;
     if (n == null || portable || going != null || ready) return;
     _stop = false;
+    _halt = Completer();
     going = had;
     _say('');
     final to = File('${_place.path}/${_name(n)}'), part = File('${to.path}.part');
@@ -265,13 +270,20 @@ class Updates extends ChangeNotifier {
   }
 
   Future<void> _more(Newer n, File part, int before) async {
-    final (from, bytes) = await fetch(n.file, before);
+    final asked = fetch(n.file, before);
+    await Future.any([asked, _halt.future]);
+    if (_stop) {
+      asked.then((a) => a.$2.listen((_) {}).cancel()).ignore();
+      throw const _Stopped();
+    }
+    final (from, bytes) = await asked;
     if (from != 0 && from != before) throw const FormatException();
     final out = await part.open(mode: from == 0 ? FileMode.write : FileMode.append);
     var size = from, shown = from;
+    final coming = StreamIterator(bytes);
     try {
-      await for (final b in bytes) {
-        if (_stop) throw const _Stopped();
+      while (await Future.any([coming.moveNext(), _halt.future])) {
+        final b = coming.current;
         size += b.length;
         if (size > n.size) throw const FormatException();
         await out.writeFrom(b);
@@ -281,8 +293,10 @@ class Updates extends ChangeNotifier {
           notifyListeners();
         }
       }
+      if (_stop) throw const _Stopped();
       await out.flush();
     } finally {
+      coming.cancel().ignore();
       await out.close();
     }
     // Broken off without a word.

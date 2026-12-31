@@ -67,6 +67,7 @@ class _FindPageState extends State<FindPage> {
 
   /// How many of each are shown.
   final _shown = <Among, int>{};
+  (Object?, List<Widget Function()>) _rows = (null, const []);
   Index<Titled>? _titles;
   Index<Para>? _read;
   String _busy = '';
@@ -144,9 +145,15 @@ class _FindPageState extends State<FindPage> {
   Widget build(BuildContext context) => Follow(
         to: ark,
         builder: (context, _) {
-          final look = Look.of(context), one = _only.length == 1, rows = <Widget Function()>[];
-          final typed = _asked.trim();
-          if (typed.length > 1) _find(look, typed, one, rows);
+          final look = Look.of(context), one = _only.length == 1, typed = _asked.trim();
+          // Worked out once for the same words and the same things to look in:
+          // the page is drawn at every letter, and at every change in Ark.
+          final from = (_asked, _only, '$_shown', ark.study, ark.study.searchable, ark.bible, ark.bible?.searchable, _titles, _read, look, DateUtils.dateOnly(DateTime.now()));
+          if (_rows.$1 != from) {
+            _rows = (from, []);
+            if (typed.length > 1) _find(look, typed, one, _rows.$2);
+          }
+          final rows = _rows.$2;
           return Scaffold(
             appBar: AppBar(title: const Whole(Text('Search'))),
             body: Center(

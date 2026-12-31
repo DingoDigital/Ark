@@ -27,6 +27,7 @@ import android.print.PrintAttributes
 import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
@@ -370,7 +371,19 @@ class MainActivity : FlutterFragmentActivity() {
         }
         if (code == PHOTO) return tookPhoto(answer, data)
         if (code != SAVE) return
-        val result = saving ?: return
+        val result = saving
+        if (result == null) {
+            // The phone closed Ark meanwhile: nothing's left to write, and the
+            // empty file it made in advance would look like a backup.
+            data?.data?.let { left ->
+                try {
+                    val size = contentResolver.openFileDescriptor(left, "r")?.use { it.statSize } ?: -1L
+                    if (answer == Activity.RESULT_OK && size == 0L) DocumentsContract.deleteDocument(contentResolver, left)
+                } catch (e: Throwable) {
+                }
+            }
+            return
+        }
         val bytes = toSave
         val file = fileToSave
         saving = null

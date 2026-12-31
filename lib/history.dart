@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -236,6 +238,7 @@ class _GoBackState extends State<GoBack> {
   DateTime? _day;
   List<Edit> _all = const [];
   final _off = <String>{};
+  late final _first = DateTime.fromMillisecondsSinceEpoch(ark.records.since(const {}).fold<int>(DateTime.now().millisecondsSinceEpoch, (a, c) => min(a, c.at)));
   Ark get ark => widget.ark;
 
   static const _others = {'mark': 'highlights', 'tag': 'tags', 'tagged': 'tags on things', 'bookmark': 'bookmarks', 'folder': 'folders', 'audio': 'recordings'};
@@ -254,7 +257,7 @@ class _GoBackState extends State<GoBack> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), now = DateTime.now(), first = ark.records.since(const {}).fold<int>(now.millisecondsSinceEpoch, (a, c) => c.at < a ? c.at : a), from = DateTime.fromMillisecondsSinceEpoch(first);
+    final look = Look.of(context), now = DateTime.now(), from = _first;
     DateTime ago(int days) => DateTime(now.year, now.month, now.day - days);
     final own = [for (final e in _all) if (const {'note', 'page', 'answer'}.contains(e.kind)) e], chosen = [for (final e in _all) if (!_off.contains(_id(e))) e];
     String what(Edit e) => e.fields['gone'] == true ? 'Made since. Tick it to delete it' : e.fields['gone'] == false ? 'Deleted since: it comes back' : 'Had other words or another place';
@@ -266,9 +269,15 @@ class _GoBackState extends State<GoBack> {
           title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
           subtitle: Text(under, style: TextStyle(fontSize: 14, color: look.quiet)),
         );
+    final lines = <Widget Function()>[
+      for (final e in [...own.where((e) => e.fields['gone'] != true), ...own.where((e) => e.fields['gone'] == true)]) () => tick('${e.kind}/${e.id}', _name(ark.records['${e.kind}/${e.id}']), what(e)),
+      for (final MapEntry(:key, :value) in _others.entries)
+        for (final (id, one, more) in [(key, 'was different or is gone', 'were different or are gone'), ('$key since', 'made since. Tick it to delete it', 'made since. Tick to delete them')])
+          if (_all.where((e) => _id(e) == id).length case final n when n > 0) () => tick(id, '${value[0].toUpperCase()}${value.substring(1)}', n == 1 ? '1 $one' : '$n $more'),
+    ];
     return Scaffold(
       appBar: AppBar(title: const Whole(Text('Go back to a day'))),
-      body: Narrow(children: [
+      body: NarrowRows(side: 4, count: lines.length, row: (i) => lines[i](), above: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -285,21 +294,12 @@ class _GoBackState extends State<GoBack> {
           ]),
         ),
         if (_day != null && _all.isEmpty) Padding(padding: const EdgeInsets.all(18), child: Text('Nothing was different then.', style: TextStyle(fontSize: 16, color: look.ink))),
-        if (_all.isNotEmpty) ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(4, 0, 4, 12),
-            child: Panel(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(children: [
-                for (final e in [...own.where((e) => e.fields['gone'] != true), ...own.where((e) => e.fields['gone'] == true)]) tick('${e.kind}/${e.id}', _name(ark.records['${e.kind}/${e.id}']), what(e)),
-                for (final MapEntry(:key, :value) in _others.entries)
-                  for (final (id, one, more) in [(key, 'was different or is gone', 'were different or are gone'), ('$key since', 'made since. Tick it to delete it', 'made since. Tick to delete them')])
-                    if (_all.where((e) => _id(e) == id).length case final n when n > 0) tick(id, '${value[0].toUpperCase()}${value.substring(1)}', n == 1 ? '1 $one' : '$n $more'),
-              ]),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
+      ]),
+      // Always in reach, however many there are.
+      bottomNavigationBar: _all.isEmpty
+          ? null
+          : Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
             child: FilledButton(
               onPressed: chosen.isEmpty ? null : () async {
                 await saveAll();
@@ -310,8 +310,6 @@ class _GoBackState extends State<GoBack> {
               child: Text(chosen.length == _all.length ? 'Take all of it back' : 'Take back ${chosen.length} of ${_all.length}'),
             ),
           ),
-        ],
-      ]),
     );
   }
 }

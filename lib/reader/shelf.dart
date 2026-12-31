@@ -108,7 +108,7 @@ class Shelf {
   /// JW Library's own file of it. That's a zip in a zip, neither packed twice,
   /// so its words are fetched and kept without the pictures; one of those comes
   /// when it's shown.
-  Future<Volume> _packed(String publication) async {
+  Future<Volume> _packed(String publication, {bool read = true}) async {
     if (!JwPub.can) throw const NotOffered();
     final home = _home(publication), key = '$home packed', about = _pack(publication), words = File('${about.parent.path}/pub.db');
     // The words may have been tidied away since.
@@ -135,7 +135,7 @@ class Shelf {
         rethrow;
       }
     });
-    words.setLastModified(DateTime.now()).ignore();
+    if (read) words.setLastModified(DateTime.now()).ignore(); // so the oldest go first
     return v;
   }
 
@@ -209,7 +209,10 @@ class Shelf {
         return Volume._(publication, v);
       });
 
-  Future<Volume> _own(OwnFile f) async => Volume._own(f, OwnPages(f.type, await ownBytes!(f.file)));
+  Future<Volume> _own(OwnFile f) async => Volume._own(f, await OwnPages.open(f.type, await ownBytes!(f.file)));
+
+  /// Covers of one's own files, only in memory: a whole file is read for each.
+  final _fronts = <String, Uint8List>{};
 
   /// The front of [publication], without keeping a whole file open for it.
   Future<Uint8List> front(String publication) async {
@@ -233,10 +236,12 @@ class Shelf {
         rethrow;
       }
     }
-    if (f == null || _open.containsKey(publication)) return cover(await _light(publication));
+    if (f == null) return cover(await _light(publication));
+    if (_fronts[f.file] case final had?) return had;
+    if (_open.containsKey(publication)) return _fronts[f.file] = await cover(await _light(publication));
     final v = await _own(f);
     try {
-      return await cover(v);
+      return _fronts[f.file] = await cover(v);
     } finally {
       v._inside!.close();
     }
@@ -418,10 +423,30 @@ class Shelf {
       f.setLastModified(DateTime.now()).ignore(); // so the oldest go first
       return f.readAsBytes();
     }
-    final bytes = await _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()), v._base);
+    Future<Uint8List> part(Volume v) async => _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()), v._base);
+    Uint8List bytes;
+    try {
+      bytes = await part(v);
+    } on NotOffered {
+      // jw.org puts a corrected file at another address: it's asked for anew.
+      if (!v._parts.containsKey(inside)) rethrow;
+      bytes = await part(await _anew(v));
+    }
     await _keep(f, bytes);
     return bytes;
   }
+
+  Future<Volume> _anew(Volume v) => _once(_open, '${v.key} anew', () async {
+        final pack = v._inside != null, about = pack ? _pack(v.key) : File('${_dir(v.key)}/index.json'), then = await about.exists() ? await about.readAsString() : null;
+        _let(pack ? '${v.key} packed' : v.key);
+        try {
+          if (then != null) await about.delete();
+          return await (pack ? _packed(v.key) : _light(v.key));
+        } catch (_) {
+          if (then != null && !await about.exists()) await _keep(about, utf8.encode(then)); // what's here goes on being found
+          rethrow;
+        }
+      });
 
   /// The same file may be wanted from two places at once: each writes its own
   /// part, and the last one stays.
@@ -535,7 +560,7 @@ class Shelf {
             out.add(Titled(key, (t as List)[1] as String, t[0] as int));
           }
         } else if (JwPub.can && await File('${d.path}/pack.json').exists() && await File('${d.path}/pub.db').exists()) {
-          out.addAll((await _packed(key)).contents.map((e) => Titled(key, e.title, e.document)));
+          out.addAll((await _packed(key, read: false)).contents.map((e) => Titled(key, e.title, e.document)));
         }
       } catch (_) {} // one that's damaged is fetched again when it's opened
     }

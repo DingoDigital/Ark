@@ -1,12 +1,9 @@
 Update every device: this Ark keeps things in a new way. Until all have it they wait for each other, and nothing is lost.
-Mended: highlights in publications sit on the right words, also after a scripture such as 1 Pet. 1:6. Settings, Safety, "Are highlights in place?" compares them with JW Library's own words.
-Give a talk from a study: large letters, a clock, the time for each point, and a recording if you want one.
-Print or share a study or note, as a PDF, Word file, web page or plain text.
-"Is everything safe?" in Settings, Safety: every device, every JW Library and the last backup at a glance. Home says a word when something needs a look.
-"Take everything out", also there: all your notes and studies as ordinary web pages.
-A verse says where else you've written about it.
-Move a note with the same search as for linking, down to the very words it belongs to. Quotes in links go word by word too.
-Studies: drag pictures, tables and bubbles anywhere, and the words flow around them. Linking and bubbles are one window.
-Add a photo straight from the camera on Android.
-Bookmark a single verse; mark words and write notes inside the floating boxes; covers come by themselves.
-Mended: bringing in a backup now counts what's new to Ark, not what's new from that device. Tapping a word to edit it on a phone puts the cursor there, and the page no longer jumps with the keyboard. "Link a scripture" in the menu works. Boxes stay above the navigation buttons.
+Daily reading: plan how you read the Bible, mark today's part done, see where your pace takes you and a calendar that lights up. It's on Home.
+A note opens to the whole screen from where it sits, without the stutter. Saving, opening Ark, searching and long lists are quicker too.
+Reading and editing a note look exactly the same: nothing moves when you tap to write.
+Scriptures and links lie on a soft bubble instead of a line.
+Your devices wait until you stop typing before they share it, and need far less room for it.
+Safer: what you write is never covered by older words from another device, also with a poor connection, a full disk or when Ark is closed right after the last letter.
+Small phones with large letters: nothing is cut off.
+Mended: Back always leads somewhere sensible, and asks before it drops a table; recordings can't replace each other; numbered lists inside lists; joining a device after a failed try; stopping an update that hangs.
