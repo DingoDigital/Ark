@@ -1107,8 +1107,9 @@ class Ark extends ChangeNotifier {
   /// How many pictures and files came in since Ark opened.
   int filesIn = 0;
 
-  /// Something saved here that the mailbox doesn't have yet.
-  bool get onItsWay => syncing && (_soon?.isActive ?? false || _busy);
+  /// Something is going across this moment. Not while it only waits: without a
+  /// connection the boat in the title bar would sail all day.
+  bool get onItsWay => _busy;
   bool _busy = false, _again = false, _closed = false;
   int _misses = 0;
   Timer? _soon, _came;
@@ -1142,14 +1143,27 @@ class Ark extends ChangeNotifier {
     _relay = null;
   }
 
-  /// While somebody is writing it waits longer: every round wakes the radio,
-  /// and each pause between two sentences is a save.
+  /// What's written goes across once the writing has stopped for a moment:
+  /// every round wakes the radio, and each pause between two sentences is a save.
   void _syncSoon([Duration? wait]) {
     if (_vault == null || !syncing || _closed) return;
-    // Asked again and again, it still goes across now and then.
-    if (wait == null && _writing && (_soon?.isActive ?? false)) return;
     _soon?.cancel();
-    _soon = Timer(wait ?? Duration(seconds: _writing ? 45 : 2), syncNow);
+    if (wait == null) _asked ??= DateTime.now();
+    _soon = Timer(wait ?? const Duration(seconds: 2), wait == null ? _whenStill : syncNow);
+  }
+
+  DateTime? _asked;
+  void _whenStill() {
+    final more = stillFor(DateTime.now(), typedAt, _asked);
+    more == Duration.zero ? syncNow() : _soon = Timer(more, _whenStill);
+  }
+
+  /// How much longer to wait: until 8 seconds after the last letter, and never
+  /// more than a minute and a half after it was first [asked] for.
+  static Duration stillFor(DateTime now, DateTime? typed, DateTime? asked) {
+    if (typed == null) return Duration.zero;
+    final quiet = typed.add(const Duration(seconds: 8)), latest = (asked ?? now).add(const Duration(seconds: 90)), until = quiet.isBefore(latest) ? quiet : latest;
+    return until.isAfter(now) ? until.difference(now) : Duration.zero;
   }
 
   bool get _writing => typedAt != null && DateTime.now().difference(typedAt!) < const Duration(seconds: 10);
@@ -1184,6 +1198,7 @@ class Ark extends ChangeNotifier {
       return;
     }
     _busy = true;
+    _asked = null;
     var came = false;
     final before = '${records.seen}';
     if (syncState.isEmpty) syncState = 'Checking…';

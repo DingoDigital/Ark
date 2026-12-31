@@ -59,7 +59,7 @@ class _AfloatState extends State<_Afloat> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    widget.ark.addListener(_look);
+    widget.ark.steps.addListener(_look);
   }
 
   void _look() {
@@ -71,7 +71,7 @@ class _AfloatState extends State<_Afloat> with SingleTickerProviderStateMixin {
 
   @override
   void dispose() {
-    widget.ark.removeListener(_look);
+    widget.ark.steps.removeListener(_look);
     _go.dispose();
     super.dispose();
   }

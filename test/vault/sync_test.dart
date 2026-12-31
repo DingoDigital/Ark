@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:ark/ark.dart' show Ark;
 import 'package:ark/vault/change.dart';
 import 'package:ark/vault/intake.dart';
 import 'package:ark/vault/keys.dart';
@@ -217,6 +218,113 @@ void main() {
     });
   });
 
+  test('it waits until the writing stops, but not for ever', () {
+    final t = DateTime(2027);
+    Duration at(int now, int? typed, int asked) => Ark.stillFor(t.add(Duration(seconds: now)), typed == null ? null : t.add(Duration(seconds: typed)), t.add(Duration(seconds: asked)));
+    expect(at(10, null, 8), Duration.zero);
+    expect(at(10, 10, 8), const Duration(seconds: 8));
+    expect(at(15, 10, 8), const Duration(seconds: 3));
+    expect(at(18, 10, 8), Duration.zero);
+    expect(at(95, 95, 8), const Duration(seconds: 3));
+    expect(at(98, 98, 8), Duration.zero);
+  });
+
+  group('words that are still being written', () {
+    setUp(pair);
+    tearDown(() async {
+      await phone.close();
+      await surface.close();
+    });
+    Object? text(Vault v) => v.records['note/a']?['text'];
+    List<Change> all(Vault v) => v.records.since(const {});
+
+    test('an hour of it is one change, not hundreds', () async {
+      for (var n = 0; n < 200; n++) {
+        await phone.writeOn(note('a', {'text': 'word ' * n}));
+      }
+      expect(all(phone), hasLength(1));
+      await sync(phone, box);
+      await level([phone, surface], box);
+      final letters = box.box.length;
+      expect(text(surface), 'word ' * 199);
+      await phone.writeOn(note('a', {'text': 'after'}));
+      await sync(phone, box);
+      expect(box.box.length, letters + 1);
+      await sync(surface, box);
+      expect(text(surface), 'after');
+      expect(surface.records.conflicts, isEmpty);
+    });
+
+    test('they are there after a crash, and once only', () async {
+      await phone.writeOn(note('a', {'text': 'one', 'title': 'T'}));
+      await phone.writeOn(note('a', {'text': 'two'}));
+      // As a crash leaves it: the files as they are, nothing closed.
+      for (final f in ['phone', 'phone.now']) {
+        File('${dir.path}/$f').copySync('${dir.path}/c$f');
+      }
+      File('${dir.path}/cphone.now').renameSync('${dir.path}/crash.now');
+      File('${dir.path}/cphone').renameSync('${dir.path}/crash');
+      Future<Vault> again() => Vault.open('${dir.path}/crash', secret, device: 'phone');
+      var v = await again();
+      expect((v.records['note/a']!['text'], v.records['note/a']!['title']), ('two', 'T'));
+      expect(v.tail, isNotNull);
+      await v.writeOn(note('a', {'text': 'three'}));
+      expect(all(v), hasLength(1));
+      // Written into the file, and the small one still beside it: it's old then.
+      final old = File('${dir.path}/crash.now').readAsBytesSync();
+      await v.write([note('b', {'text': 'else'})]);
+      await v.close();
+      File('${dir.path}/crash.now').writeAsBytesSync(old);
+      v = await again();
+      expect(v.tail, isNull);
+      expect(all(v), hasLength(2));
+      expect(v.records['note/a']!['text'], 'three');
+      await v.close();
+      // Half a file, or another device's: as if there were none.
+      File('${dir.path}/crash.now').writeAsBytesSync(old.sublist(0, old.length ~/ 2));
+      v = await again();
+      expect(all(v), hasLength(2));
+      await v.close();
+    });
+
+    test('what was sent never changes any more', () async {
+      await phone.writeOn(note('a', {'text': 'sent'}));
+      expect(phone.unsent(const {}), isEmpty);
+      await sync(phone, box);
+      expect(phone.tail, isNull);
+      await phone.writeOn(note('a', {'text': 'later'}));
+      expect(all(phone).map((c) => c.fields['text']), ['sent', 'later']);
+    });
+
+    test('another note, something else written, a copy and closing each keep them for good', () async {
+      await phone.writeOn(note('a', {'text': '1'}));
+      await phone.writeOn(note('b', {'text': '2'}));
+      expect(phone.tail!.id, 'b');
+      expect(all(phone), hasLength(2));
+      final copy = await phone.copy(away: true);
+      expect(phone.tail, isNull);
+      expect((await Vault.readCopy(copy, secret))['note/b']!['text'], '2');
+      await phone.writeOn(note('b', {'text': '3'}));
+      await phone.close();
+      phone = await open('phone');
+      expect(phone.tail, isNull);
+      expect(phone.records['note/b']!['text'], '3');
+    });
+
+    test('something came in between: both are kept, and it asks', () async {
+      await phone.write([note('a', {'text': 'start'})]);
+      await level([phone, surface], box);
+      final knowing = {...phone.records.seen};
+      await phone.writeOn(note('a', {'text': 'here'}), knowing: knowing);
+      await surface.write([note('a', {'text': 'there'})]);
+      await sync(surface, box);
+      await sync(phone, box);
+      await phone.writeOn(note('a', {'text': 'here, on'}), knowing: knowing);
+      await level([phone, surface], box);
+      expect(phone.records.conflicts.single.choices.map((c) => c.value).toSet(), {'here, on', 'there'});
+    });
+  });
+
   test('three devices, bad connections, restarts and a wiped server always end the same', () async {
     final clock = Stopwatch()..start();
     var runs = 0;
@@ -228,6 +336,12 @@ void main() {
       for (var step = 0; step < 60; step++) {
         final i = r.nextInt(3);
         switch (r.nextInt(10)) {
+          case < 5 when r.nextInt(3) == 0:
+            // Words that are still being written: a few pauses, one after another.
+            final id = '${r.nextInt(6)}';
+            for (var n = 0; n < 1 + r.nextInt(4); n++) {
+              await v[i].writeOn(note(id, {'text': 'on $seed-$step-$n'}));
+            }
           case < 5:
             final word = '$seed-$step', id = '${r.nextInt(6)}';
             await v[i].write([

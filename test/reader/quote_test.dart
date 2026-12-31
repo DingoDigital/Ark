@@ -124,6 +124,8 @@ void main() {
     final ark = await open(t, phone, samples: false);
     await t.runAsync(() => ark.save([(kind: 'note', id: 'a', fields: {'title': 'Reading', 'text': 'Read w26.01 2 ¶1 again.'})]));
     await settle(t);
+    await t.ensureVisible(find.text('Reading').first);
+    await settle(t);
     await t.tap(find.text('Reading').hitTestable().first);
     await settle(t);
     await t.tap(find.widgetWithIcon(InkWell, Icons.auto_stories_rounded).hitTestable().first);
