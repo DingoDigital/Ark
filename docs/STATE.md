@@ -1,6 +1,6 @@
 # Where Ark stands (2026-12-31)
 
-**0.15.0** goes to `main` on his word of 2026-12-31 (CHANGELOG 94 to 97): daily reading and the deep dive.
+**0.15.0** (build 47) is on `main`, on his word of 2026-12-31 (CHANGELOG 94 to 97): daily reading and the deep dive.
 A new format (15): every device needs it. Before it: 0.14.0 (build 45), 0.13.3 (37), all on `main`.
 He wants finished versions on `main` so Ark offers them, a word when they're there, and no files sent.
 
