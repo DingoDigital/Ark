@@ -40,7 +40,7 @@ class MarkBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: AnimatedSize(duration: takes(context, 200), curve: Curves.easeOutCubic, child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (onColour != null) ...[
                   Dots(chosen: colour, onPick: onColour!, size: 28),
                   Container(width: 1, height: 26, margin: const EdgeInsets.symmetric(horizontal: 4), color: look.line),
@@ -51,7 +51,7 @@ class MarkBar extends StatelessWidget {
                 if (onBook != null) button(booked ? Icons.bookmark_rounded : Icons.bookmark_add_outlined, booked ? 'Take the bookmark off' : 'Bookmark this', onBook!),
                 if (onOpen != null) button(Icons.open_in_new_rounded, 'Open in JW Library', onOpen!),
                 if (onRemove != null) button(Icons.format_color_reset_rounded, 'Take the highlight off', onRemove!),
-              ]),
+              ])),
             ),
           ),
         ),

@@ -569,7 +569,7 @@ void main() {
         await back();
       });
       await part('loose', () async {
-        const some = 'These words were made up to fill a paragraph, so there is something that goes around whatever lies on the page beside it. ';
+        const some = 'These words were made up to fill a paragraph, so there is somthing that goes around whatever lies on the page beside Romans 12:2. ';
         await t.runAsync(() async {
           final p = await ark.addPicture(madeUpPicture(900, 520)), b = Bubble(citesIn('Romans 12:2').single);
           final r = Rich.ops([

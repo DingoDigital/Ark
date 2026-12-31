@@ -1,3 +1,5 @@
+import 'dart:ui' show BoxHeightStyle;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -232,21 +234,26 @@ class _Under extends SingleChildLayoutDelegate {
 class _Laid {
   _Laid(this.box, this.words, this.line, this.at);
   final RenderEditableTextLine box;
-  final RenderParagraph words;
+
+  /// A [RenderParagraph], or in a study a [q.RenderFlowText].
+  final RenderBox words;
   final QuillLine line;
   final Offset at;
 
   List<Rect> rects(Found f) {
     final by = MatrixUtils.getAsTranslation(words.getTransformTo(box)) ?? Offset.zero;
-    return [for (final b in words.getBoxesForSelection(TextSelection(baseOffset: f.from, extentOffset: f.to))) b.toRect().shift(at + by)];
+    final s = TextSelection(baseOffset: f.from, extentOffset: f.to);
+    return [
+      for (final b in switch (words) { final RenderParagraph p => p.getBoxesForSelection(s), final q.RenderFlowText t => t.getBoxesForSelection(s, boxHeightStyle: BoxHeightStyle.tight), _ => const <TextBox>[] }) b.toRect().shift(at + by),
+    ];
   }
 }
 
 List<_Laid> _linesOf(Sheet sheet, RenderObject paper) {
   final out = <_Laid>[], e = sheet.editor.currentState?.renderEditor;
   if (e == null || !e.attached || !e.hasSize) return out;
-  RenderParagraph? words(RenderObject o) {
-    RenderParagraph? got;
+  RenderBox? words(RenderObject o) {
+    RenderBox? got;
     o.visitChildren((c) => got ??= c is RenderContentProxyBox ? _first(c) : null);
     return got;
   }
@@ -255,7 +262,7 @@ List<_Laid> _linesOf(Sheet sheet, RenderObject paper) {
         if (c is! RenderBox) return;
         final here = at + (c.parentData is BoxParentData ? (c.parentData! as BoxParentData).offset : Offset.zero);
         if (c is RenderEditableTextLine) {
-          if (words(c) case final RenderParagraph p) out.add(_Laid(c, p, c.line, here));
+          if (words(c) case final RenderBox p) out.add(_Laid(c, p, c.line, here));
         } else {
           look(c, here);
         }
@@ -264,9 +271,9 @@ List<_Laid> _linesOf(Sheet sheet, RenderObject paper) {
   return out;
 }
 
-RenderParagraph? _first(RenderObject o) {
-  if (o is RenderParagraph) return o;
-  RenderParagraph? got;
+RenderBox? _first(RenderObject o) {
+  if (o is RenderParagraph || o is q.RenderFlowText) return o as RenderBox;
+  RenderBox? got;
   o.visitChildren((c) => got ??= _first(c));
   return got;
 }
@@ -279,7 +286,7 @@ class _Lines extends CustomPainter {
 
   // Where the lines go, until the words or their room change: the cursor
   // blinks twice a second, and nothing else is different then.
-  static final _drawn = Expando<(String, Size, int, bool, List<(Under, Rect)>)>();
+  static final _drawn = Expando<(String, Size, (int, int), bool, List<(Under, Rect)>)>();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -293,6 +300,7 @@ class _Lines extends CustomPainter {
       if (found.isEmpty) continue;
       // The word that's being typed isn't wrong yet.
       final open = found.where((f) => f.to == cursor).firstOrNull;
+      final turn = (this.turn, switch (l.words) { final q.RenderFlowText t => t.turn, _ => 0 });
       var had = _drawn[l.box];
       if (had == null || had.$1 != text || had.$2 != l.box.size || had.$3 != turn || had.$4 != (open != null) || open != null) {
         had = (text, l.box.size, turn, open != null, [for (final f in found) if (f != open) for (final r in l.rects(f)) (f.kind, r.shift(-l.at))]);

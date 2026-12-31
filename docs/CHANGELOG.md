@@ -208,8 +208,8 @@
 70. [x] -> 0.13.3, 2026-12-31. A pen in a floating box beside "Open": a small floating note at that verse,
    then on with the note one was in. The one on hovering a scripture's bubble was tried and
    taken off again: the box is the only way (Luca).
-71. [ ] 2026-12-31. The text in a floating box can be marked and noted like the page itself.
-72. [ ] 2026-12-31. Studies: linking and bubbles are one window, with the rich search, put in as
+71. [x] 2026-12-31 (0.13.4). The text in a floating box can be marked and noted like the page itself.
+72. [x] 2026-12-31 (0.13.4). Studies: linking and bubbles are one window, with the rich search, put in as
    words or as a bubble. Bubbles, pictures and tables go anywhere and take any size,
    with the text flowing around them; nothing jumps by itself.
 73. [x] -> 0.13.3, 2026-12-31. Studies: search among recordings; the sticky note search can't be clicked (bug);
@@ -221,3 +221,8 @@
    text, in Ark's own look.
 77. [x] -> 0.13.3, 2026-12-31. Android: scrolling in the box of an older Watchtower is at 30 to 40 frames a
    second (bug): each greyed paragraph was a see-through layer on every frame.
+78. [x] 2026-12-31 (0.13.4). Library: covers are fetched ahead, a few at a time, so there aren't rows of blank ones.
+79. [x] 2026-12-31 (0.13.4). Windows: the mark in the side bar isn't behind its icon (screenshot).
+80. [x] 2026-12-31 (0.13.4). A bookmark on one verse, from a tap or a right click on it.
+81. [x] 2026-12-31 (0.13.4). The format bar glides to its new length after "+"; so do the tag suggestions,
+   the bar over marked words and the steps of joining a device.

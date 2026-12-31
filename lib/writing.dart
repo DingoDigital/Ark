@@ -969,8 +969,11 @@ class _TypeAheadState extends State<TypeAhead> {
           ),
         )]),
         // Under it, so what's typed in stays where it is.
-        if (_on && (all.isNotEmpty || fresh || widget.last != null))
-          Padding(
+        AnimatedSize(
+          duration: takes(context, 200),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topLeft,
+          child: !_on || (all.isEmpty && !fresh && widget.last == null) ? const SizedBox(width: double.infinity) : Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
               for (final (name, v) in all) Pill(name, onTap: () => _pick(name, v)),
@@ -978,6 +981,7 @@ class _TypeAheadState extends State<TypeAhead> {
               ?widget.last,
             ]),
           ),
+        ),
       ]),
     );
   }

@@ -221,7 +221,12 @@ class _Steps extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
-        child: AnimatedSwitcher(
+        // From the size of one step to that of the next, without a jump.
+        child: AnimatedSize(
+          duration: takes(context, 240),
+          curve: Curves.easeInOutCubic,
+          alignment: Alignment.topCenter,
+          child: AnimatedSwitcher(
           duration: Duration(milliseconds: still(context) ? 0 : 240),
           child: KeyedSubtree(
             key: ValueKey(at),
@@ -235,6 +240,7 @@ class _Steps extends StatelessWidget {
                     ]),
                   )
                 : ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400), child: Column(mainAxisSize: MainAxisSize.min, children: [head, const SizedBox(height: 24), child, const SizedBox(height: 18), ...below])),
+          ),
           ),
         ),
       ),

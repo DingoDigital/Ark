@@ -3,7 +3,6 @@ import 'dart:math';
 import 'dart:ui' show ImageByteFormat;
 
 import 'package:ark/ark.dart';
-import 'package:ark/bubble.dart';
 import 'package:ark/inside.dart';
 import 'package:ark/loose.dart';
 import 'package:ark/rich.dart';

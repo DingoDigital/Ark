@@ -435,6 +435,9 @@ class RenderFlowText extends RenderBox
     return _Stretch(from, to, p);
   }
 
+  /// Goes up each time the words were laid out: they may stand elsewhere
+  /// without the whole having another size.
+  int turn = 0;
   List<_Stretch> _all = [];
   List<_Row> _rows = [];
 
@@ -451,6 +454,7 @@ class RenderFlowText extends RenderBox
 
   @override
   void performLayout() {
+    turn++;
     final c = constraints, wide = c.maxWidth;
     _sizes = layoutInlineChildren(
       wide,
@@ -747,14 +751,17 @@ class RenderFlowText extends RenderBox
   }
 
   @override
-  List<TextBox> getBoxesForSelection(TextSelection textSelection) {
+  List<TextBox> getBoxesForSelection(
+    TextSelection textSelection, {
+    BoxHeightStyle boxHeightStyle = BoxHeightStyle.max,
+  }) {
     final out = <TextBox>[];
     for (final s in _all) {
       final from = math.max(textSelection.start, s.start), to = math.min(textSelection.end, s.end);
       if (from > to || (from == to && !textSelection.isCollapsed)) continue;
       for (final b in s.painter.getBoxesForSelection(
         TextSelection(baseOffset: from - s.start, extentOffset: to - s.start),
-        boxHeightStyle: BoxHeightStyle.max,
+        boxHeightStyle: boxHeightStyle,
       )) {
         out.add(_shift(b, s.at));
       }

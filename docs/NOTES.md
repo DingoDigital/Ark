@@ -129,6 +129,7 @@ How each area works and why. Read the section before changing it.
   behind it; what's around is grey until it's scrolled. Words can be selected.
 - A reference tapped in a box opens one on top, a step lower (`BoxPlace.on`); from
   the page it takes the place of them all. Back and Esc close the one in front.
+- Marking, notes and bookmarks work in it as on the page (`lib/picking.dart` for both).
 - `Cites` (`lib/reading.dart`): the list under a note; open or folded as last left
   anywhere (`Ark.citesOpen`), folded when long until then.
 - What was meant is marked by `_Marked`: whole paragraphs, or only the words the
@@ -146,6 +147,8 @@ How each area works and why. Read the section before changing it.
   finds the shortest way to write the place that Ark can read back, so a link
   is only words, also in JW Library. Titles: what's on the device, then the
   lists at the end of each year; two files at a time, jw.org slows down.
+- In a study the same window puts it in as words or as a bubble (the last choice stays).
+  With the cursor on a written reference, that's what is turned into one.
 
 ## Search (`lib/search.dart`, `lib/kin.dart`, `lib/topics.dart`)
 - One engine for notes, Bible, titles and names: an index of words by their stems,
@@ -177,6 +180,8 @@ How each area works and why. Read the section before changing it.
 - No blur, nothing see-through that stays, no clipping of cards. At rest no
   frame is drawn: `test/rest_test.dart` looks at every page. `Give`, `Swap` and
   `Segments` only make something when touched.
+- `Morph`: when one thing takes the place of another of a different size, what's
+  around it glides along.
 - Only where it answers something: a highlight is drawn, a note unfolds, the
   next chapter comes from its side, a tab fades in, the verse box grows. Once
   at the start: the olive branch, and the boat on the first screen (`boat.dart`).
@@ -195,8 +200,20 @@ How each area works and why. Read the section before changing it.
 
 ## Parts of a study (`lib/inside.dart`, `lib/bubble.dart`, `lib/player.dart`)
 - Pictures, tables, studies in studies, recordings and bubbles (a verse or a
-  publication) are each one piece in `rich`. Drag one about; it drops between words
+  publication) are each one piece in `rich`. In a note one that is dragged drops between words
   or on a line of its own.
+- Free on the page (`lib/loose.dart`, `packages/flutter_quill`): `Placed` stands before
+  the first letter of a paragraph, takes no room there, and says how far from that
+  paragraph's top and the column's left it lies. It goes along with its paragraph.
+  `RenderFlowStage` lays out the pieces, then the words around them (`flow.dart`),
+  then puts the pieces where the words made room. Reading and writing use the same.
+- Dragging: the mouse at once, a finger after holding, or at once when it's chosen.
+  While held it's exactly under the finger; let go, nothing moves. A width is a share of
+  the column. Notes (`Sheet.home` empty) don't have this: JW Library couldn't show it.
+- `PageControl` keeps typing and deleting from touching what lies free: the cursor steps
+  over it, and joined paragraphs keep both their pieces. Only its own button, Delete
+  when it's chosen, or emptying the page takes it out.
+- Ark before 0.13.4 shows "Made with a newer Ark" there and keeps it.
 - A pin (`Pin`) stands among the words like a bubble and holds only a sticky note's id.
   A new note is pinned when it's first kept. Deleted, its pin is faint while writing
   and unseen while reading. Ark before 0.12 doesn't know pins and drops them from a

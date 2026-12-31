@@ -57,5 +57,6 @@ This page wins where they differ.
 - `docs/SYNC.md`: the vault, changes and sync. `docs/READER.md`: the Bible text.
 - `docs/FORMAT.md`: the .jwlibrary format. `docs/ROADBLOCKS.md`: what's in
   the way and what to find out.
+- `packages/flutter_quill`: the editor, with words that flow added (its `ARK.md`).
 - `tool/inspect_backup.py`: summary of a backup's structure, no content.
 - `docs/CHANGELOG.md`: every request, numbered.

@@ -1,6 +1,6 @@
 /// Which Ark this is. The rules, and what to do before raising the middle
 /// number: docs/SYNC.md, "Versions".
-const appVersion = '0.13.3';
+const appVersion = '0.13.4';
 
 /// How Ark keeps and sends things: the middle number of [appVersion]. Every
 /// Ark reads what's kept under this number or a lower one, and leaves alone

@@ -1,7 +1,7 @@
-Search understands much more: wrong spelling, words out of order, half a memory of a story. It looks through your notes, the Bible and publications together, or only one of them.
-A right click, or holding with a finger, shows what can be done with a verse, highlight, note, study, folder, tag or recording, and every menu has Ark's own look.
-A pen in the floating boxes writes a quick note at that verse or paragraph. Notes grow smoothly to the whole screen, their colours are behind a palette, and all your tags are one tap away.
-The Library can show only what you use. Browse shows your pictures and leaves out ticked boxes.
-Windows has a title bar and an installer of its own.
-Mended: a tag, folder or colour changed right after opening something is always kept.
-Mended: scrolling in the box of a publication is smooth on a phone.
+Studies: pictures, tables and bubbles can be dragged anywhere on the page and made any size, and the words flow around them. Hold with a finger, or just drag with the mouse; pull a corner to resize.
+Linking a scripture and putting in a bubble are one window now: choose "As words" or "As a bubble".
+Bookmark a single verse: tap or right-click it.
+Mark words and write notes inside the floating boxes, just like on the page itself.
+Covers in the Library come by themselves, before a publication is opened.
+Bars and suggestions glide to their new size instead of jumping.
+Mended: on Windows, the shape behind the buttons at the side sits right behind them.
