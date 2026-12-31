@@ -328,3 +328,24 @@ How each area works and why. Read the section before changing it.
   presses them, and by hand Ark presses "Next" itself. It must go on in all three ways:
   silent, by hand, and by hand while Ark is open (the build tries each).
 - To try it without Windows: Inno Setup from the NuGet package `Tools.InnoSetup`, under wine.
+
+## Out of Ark (`lib/out/`)
+- `give` turns a note or study into plain lines (`Given`); `words.dart` and `pdf.dart` make files of those.
+  Sticky notes and links to other studies stay out of a shared page.
+- `everything.dart` takes it all out: a page each, folders like his, pictures and sound beside them, `index.html`
+  in front. Publications by reference only. On Android a .zip is made in Ark's own folder first
+  (`taking-out.zip`, not encrypted): deleted afterwards, when stopped, and at the next start.
+
+## Is everything safe? (`lib/safe.dart`)
+- `Safe.of` works it all out from what Ark knows. A device was last heard from by its daily check letter
+  (`by`, `at`; older Arks pass over them) or its last change. Home speaks up after 14 days for a device, 21 for a
+  JW Library, 3 for the backup; "Later" is a week.
+- `Copies.prove` opens the newest backup with the key, beside the screen, and compares every change in it. Once a
+  week, and when the page opens. One that isn't right is made again.
+
+## Moving a note (`placeNote` in `lib/finder.dart`)
+- The link window, down to the words. The note's new highlight is made with it. In a restore file the moved note
+  hangs on that highlight (`lib/jw/backup.dart`): this is why the format is 14.
+
+## Without movement
+- An `AnimatedSize` with no time at all trips over itself: use `grows`, not `takes`, for its duration.

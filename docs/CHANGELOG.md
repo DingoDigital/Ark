@@ -226,11 +226,11 @@
 80. [x] 2026-12-31 (0.13.4). A bookmark on one verse, from a tap or a right click on it.
 81. [x] 2026-12-31 (0.13.4). The format bar glides to its new length after "+"; so do the tag suggestions,
    the bar over marked words and the steps of joining a device.
-82. [ ] From the planner, 2026-12-31: Give the talk from Ark; Is everything safe?; Take everything out;
+82. [x] (0.14.0) From the planner, 2026-12-31: Give the talk from Ark; Is everything safe?; Take everything out;
    What else have I written about this?; Print or share a page. "Show me before pushing."
-83. [ ] Android: adding a photo to a study offers Photos or Camera.
-84. [ ] "Link a Scripture in context menu while holding down text doesn't do anything."
-85. [ ] On a tablet some boxes (such as the one to link a scripture) go under the navigation buttons.
+83. [x] (0.14.0) Android: adding a photo to a study offers Photos or Camera.
+84. [x] (0.14.0) "Link a Scripture in context menu while holding down text doesn't do anything."
+85. [x] (0.14.0) On a tablet some boxes (such as the one to link a scripture) go under the navigation buttons.
 86. [x] "reassigning a location to a note is a bit of a pain ... adding a publication is hard." Use the link window for
    it: publication, page, paragraph and the words in the paragraph the note goes to, word by word.
 87. [x] The link window: the quoted words chosen word by word; the reference itself stays at the paragraph.
@@ -238,3 +238,7 @@
    somewhere other than where I tapped, and things kinda spaz out a little as the keyboard pops up."
 89. [x] New skill, "deep dive": one goal, one long session, pass after pass until there's little left to find; helps to
    shape the goal; the hub is told. (`docs/method/deep-dive/SKILL.md`)
+90. [ ] 2026-12-31. "how many steps required to get this on testflight?" Answered: three for him (four secrets, the app in App Store
+   Connect, himself as tester), three for Ark (its native iPhone parts, a build on a Mac, a push).
+91. [x] (0.14.0) "why is it that both times I imported into ark it said almost '6700 new', on both the pixel and tablet?"
+   It counted what was new from that JW Library, places included. Now: what's new to Ark, notes and highlights by name.

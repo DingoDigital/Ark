@@ -353,6 +353,25 @@ void main() {
       expect(ids(phone), ['a', 'b', 'd']);
     });
 
+    test('two JW Libraries with the very same in them: once in Ark, and it says so', () async {
+      final all = {...notes({'a': '1', 'b': '2'}), 'mark/m': {'colour': 1}, 'place/p': {'title': 'A place'}};
+      final first = await takeIn(phone, source: 'jw', made: day(1), holding: all);
+      expect((first.added, first.notes, first.marks, first.same), (3, 2, 1, 0));
+      // The other device had its own first, before they met.
+      expect((await takeIn(surface, source: 'jw2', made: day(1), holding: all)).added, 3);
+      final box = TestBox();
+      for (var i = 0; i < 2; i++) {
+        await sync(phone, box);
+        await sync(surface, box);
+      }
+      expect(ids(phone), ['a', 'b']);
+      expect(ids(surface), ['a', 'b']);
+      expect(phone.records.of('mark'), hasLength(1));
+      // And a third, once Ark has it all.
+      final third = await takeIn(phone, source: 'jw3', made: day(1), holding: {...all, ...notes({'c': '3', 'a': 'other'})});
+      expect((third.added, third.notes, third.changed, third.same), (1, 1, 1, 2));
+    });
+
     test('a note edited in Ark is not undone by an unchanged backup', () async {
       await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}));
       await phone.write([note('a', {'text': 'ark'})]);

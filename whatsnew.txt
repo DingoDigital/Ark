@@ -1,7 +1,11 @@
-Studies: pictures, tables and bubbles can be dragged anywhere on the page and made any size, and the words flow around them. Hold with a finger, or just drag with the mouse; pull a corner to resize.
-Linking a scripture and putting in a bubble are one window now: choose "As words" or "As a bubble".
-Bookmark a single verse: tap or right-click it.
-Mark words and write notes inside the floating boxes, just like on the page itself.
-Covers in the Library come by themselves, before a publication is opened.
-Bars and suggestions glide to their new size instead of jumping.
-Mended: on Windows, the shape behind the buttons at the side sits right behind them.
+Update every device: this Ark keeps things in a new way. Until all have it they wait for each other, and nothing is lost.
+Give a talk from a study: large letters, a clock, the time for each point, and a recording if you want one.
+Print or share a study or note, as a PDF, Word file, web page or plain text.
+"Is everything safe?" in Settings, Safety: every device, every JW Library and the last backup at a glance. Home says a word when something needs a look.
+"Take everything out", also there: all your notes and studies as ordinary web pages.
+A verse says where else you've written about it.
+Move a note with the same search as for linking, down to the very words it belongs to. Quotes in links go word by word too.
+Studies: drag pictures, tables and bubbles anywhere, and the words flow around them. Linking and bubbles are one window.
+Add a photo straight from the camera on Android.
+Bookmark a single verse; mark words and write notes inside the floating boxes; covers come by themselves.
+Mended: bringing in a backup now counts what's new to Ark, not what's new from that device. Tapping a word to edit it on a phone puts the cursor there, and the page no longer jumps with the keyboard. "Link a scripture" in the menu works. Boxes stay above the navigation buttons.

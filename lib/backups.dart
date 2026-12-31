@@ -72,13 +72,15 @@ void tellIntake(BuildContext context, Ark ark, Intake done) {
     if (done.result == IntakeResult.older) return say(context, 'Ark already has this, or something newer. Nothing changed.');
     int notes(Iterable<String> k) => k.where((x) => x.startsWith('note/')).length;
     final parts = [
-      if (done.added > 0) '${done.added} new',
+      if (done.notes > 0) '${done.notes} new ${done.notes == 1 ? 'note' : 'notes'}',
+      if (done.marks > 0) '${done.marks} new ${done.marks == 1 ? 'highlight' : 'highlights'}',
+      if (done.added > done.notes + done.marks) '${done.added - done.notes - done.marks} ${done.notes + done.marks > 0 ? 'other ' : ''}new',
       if (done.changed > 0) '${done.changed} changed',
       if (done.missing.isNotEmpty) '${done.missing.length} deleted',
       if (notes(done.cameBack) > 0) '${notes(done.cameBack)} you had deleted stay deleted (they\'re in the bin)',
       if (ark.questions.isNotEmpty) '${ark.questions.length} to answer',
     ];
-    say(context, parts.isEmpty ? 'Taken in. Nothing was new.' : 'Taken in: ${parts.join(', ')}.');
+    say(context, parts.isEmpty ? done.same > 0 ? 'Taken in. Ark had all of it already.' : 'Taken in. Nothing was new.' : 'Taken in: ${parts.join(', ')}.');
 }
 
 /// "JW Library has something new": on Home, and in Settings.

@@ -7,7 +7,11 @@
 **0.13.3** (build 37) is on `main`: search, Library filter, Browse, Windows title bar and installer
 (CHANGELOG 64 to 77).
 
-**0.13.4** is ready on the working branch, not pushed to `main`: CHANGELOG 71, 72 and 78 to 81.
+**0.14.0** is on the working branch, not pushed to `main`: he wants to see pictures first. CHANGELOG 71, 72 and
+78 to 89. A new format (14): every device needs it. `a1894b3` is 0.13.4 by itself (71, 72, 78 to 81).
+
+**iPhone** (90): `tool/native.mjs ios` has no permission texts and there's no native part like `MainActivity.kt`;
+`lib/native.dart` falls back to Windows' ways there. The build job is ready, never run.
 
 **0.13.2** (build 33): settings search, evening light, olive branch, playlist pictures
 (CHANGELOG 60 to 63).

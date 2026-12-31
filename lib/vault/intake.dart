@@ -19,9 +19,15 @@ enum IntakeResult {
 }
 
 class Intake {
-  const Intake(this.result, {this.added = 0, this.changed = 0, this.missing = const [], this.cameBack = const []});
+  const Intake(this.result, {this.notes = 0, this.marks = 0, this.same = 0, this.added = 0, this.changed = 0, this.missing = const [], this.cameBack = const []});
   final IntakeResult result;
-  final int added, changed;
+
+  /// What's new or different to Ark itself, whichever device it had the rest
+  /// from. [notes] and [marks] are among [added]; places aren't counted.
+  final int added, changed, notes, marks;
+
+  /// Came along, but Ark had it just so.
+  final int same;
 
   /// Deleted on that device since its last backup.
   final List<String> missing;
@@ -59,9 +65,9 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   // wasn't there" says nothing. After that it means it was typed again.
   // The same goes for playlists.
   final edits = <Edit>[], cameBack = <String>[];
-  var added = 0, changed = 0;
+  var added = 0, changed = 0, same = 0, notes = 0, marks = 0;
   for (final MapEntry(:key, value: now) in holding.entries) {
-    final was = before[key];
+    final was = before[key], here = vault.records[key];
     final fields = was == null
         ? now
         : {
@@ -79,7 +85,16 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
       cameBack.add(key);
     }
     if (fields.isEmpty) continue;
-    was == null ? added++ : changed++;
+    // All of a first backup is written down as this device's, but most of it
+    // may well be here, from another one.
+    if (key.startsWith('place/') || here != null && here.gone) {
+    } else if (here == null) {
+      added++;
+      if (key.startsWith('note/')) notes++;
+      if (key.startsWith('mark/')) marks++;
+    } else {
+      fields.entries.every((f) => canonical(here[f.key]) == canonical(f.value)) ? same++ : changed++;
+    }
     edits.add(_edit(key, fields));
   }
   edits.addAll(missing.map((k) => _edit(k, {'gone': true})));
@@ -88,7 +103,7 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   await vault.write(edits, by: source, knowing: knowing, ours: ours, local: {
     'source $source': {'answers': true, 'lists': true, 'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   });
-  return Intake(IntakeResult.done, added: added, changed: changed, missing: missing, cameBack: cameBack);
+  return Intake(IntakeResult.done, notes: notes, marks: marks, same: same, added: added, changed: changed, missing: missing, cameBack: cameBack);
 }
 
 /// Which of the things Ark learned later [key] is.
