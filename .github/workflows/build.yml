@@ -155,7 +155,7 @@ jobs:
           function Running { @(Get-Process ark -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$app\ark.exe" }) }
           # Opened by hand, as someone would: it goes on by itself, with nothing to press.
           $s = Start-Process $setup -ArgumentList "/LOG=$pwd\setup1.log" -PassThru
-          foreach ($n in 1..6) { Start-Sleep -Milliseconds 700; if (-not $s.HasExited) { Shot "setup-$n.png" } }
+          foreach ($n in 1..16) { Start-Sleep -Milliseconds 700; if (-not $s.HasExited) { Shot "setup-$n.png" } }
           if (-not $s.WaitForExit(120000) -or $s.ExitCode) { throw "It didn't install ($($s.ExitCode))" }
           Start-Sleep 12; $old = Running
           if ($old.Count -ne 1) { throw "Ark didn't open, or closed by itself: $($old.Count)" }
