@@ -284,8 +284,11 @@ class _WordsState extends State<_Words> {
 
 /// A small pill that can be chosen.
 class Pill extends StatelessWidget {
-  const Pill(this.text, {super.key, this.on = false, this.icon, this.onTap, this.onClose});
+  const Pill(this.text, {super.key, this.less, this.on = false, this.icon, this.onTap, this.onClose});
   final String text;
+
+  /// Said instead where there's no room for all of it.
+  final String? less;
   final bool on;
   final IconData? icon;
   final VoidCallback? onTap, onClose;
@@ -308,7 +311,17 @@ class Pill extends StatelessWidget {
               constraints: const BoxConstraints(minHeight: 34),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 18, color: on ? Colors.white : look.accent)),
-                Flexible(child: Text(text, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: ink))),
+                Flexible(child: () {
+                  final style = TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: ink);
+                  Widget say(String s) => Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, semanticsLabel: s == text ? null : text, style: style);
+                  if (less == null || less == text) return say(text);
+                  return LayoutBuilder(builder: (context, box) {
+                    final all = TextPainter(text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
+                    final fits = all.width <= box.maxWidth;
+                    all.dispose();
+                    return fits ? say(text) : Whole(say(less!));
+                  });
+                }()),
                 if (onClose != null)
                   InkResponse(onTap: onClose, radius: 16, child: Padding(padding: const EdgeInsets.all(8), child: Icon(Icons.close_rounded, size: 15, color: look.quiet, semanticLabel: 'Take off $text'))),
               ]),
@@ -654,6 +667,15 @@ class Tops extends StatelessWidget {
           child: Row(mainAxisSize: MainAxisSize.min, children: children),
         ),
       );
+}
+
+/// A word or two that must be readable: smaller where there's little room,
+/// not cut off.
+class Whole extends StatelessWidget {
+  const Whole(this.child, {super.key});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => FittedBox(fit: BoxFit.scaleDown, alignment: AlignmentDirectional.centerStart, child: child);
 }
 
 /// The name of one of Ark's main pages.

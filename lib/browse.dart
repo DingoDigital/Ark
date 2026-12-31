@@ -128,7 +128,7 @@ class _BrowsePageState extends State<BrowsePage> {
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         LayoutBuilder(builder: (context, box) {
-          final scale = MediaQuery.textScalerOf(context).scale(10) / 10, each = (box.maxWidth / (148 * scale)).floor().clamp(1, 4), w = box.maxWidth / each - .01;
+          final scale = MediaQuery.textScalerOf(context).scale(10) / 10, each = (box.maxWidth / (148 * scale)).floor().clamp(2, 4), w = box.maxWidth / each - .01;
           return Wrap(children: [
             for (final (n, one, many, tap) in all)
               SizedBox(

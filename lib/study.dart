@@ -502,6 +502,9 @@ class Study {
 /// The 39 books of the Hebrew-Aramaic Scriptures come first.
 const hebrewBooks = 39;
 
+/// "Romans 12:2" as "Ro 12:2".
+String brief(String place) => switch (books.where((b) => place.startsWith('${b.name} ')).firstOrNull) { final Book b => '${b.short}${place.substring(b.name.length)}', _ => place };
+
 final List<Book> books = [
   for (final (i, b) in _books.indexed) Book(i + 1, b.$1, b.$2, b.$3),
 ];

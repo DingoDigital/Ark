@@ -742,13 +742,13 @@ class Dashboard extends StatelessWidget {
           onTap: tap,
           child: Stack(children: [
             // An olive branch grows in from the main tile's corner.
-            if (main) const Positioned(right: -12, bottom: -5, child: Olive(size: Size(111, 74))),
+            if (main) const Positioned(right: -26, bottom: -8, child: Olive(size: Size(111, 74))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 19),
               child: Row(children: [
                 if (main) SizedBox.square(dimension: 34, child: Icon(icon, size: 25, color: Colors.white)) else Sign(icon, tone: tone, size: 34),
                 const SizedBox(width: 11),
-                Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: main ? Colors.white : look.ink))),
+                Expanded(child: Whole(Text(name, maxLines: 1, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: main ? Colors.white : look.ink)))),
               ]),
             ),
           ]),

@@ -124,7 +124,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
     final empty = text == null && held.isEmpty && pages.isEmpty;
     return Headed(
       fold: _fold,
-      bar: AppBar(leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack), title: Text(_name), actions: [Tops([
+      bar: AppBar(leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack), title: Whole(Text(_name)), actions: [Tops([
         NotesButton(ark: ark),
         BibleButton(ark: ark),
         BookmarkButton(ark: ark, here: Put(at), verses: text == null ? 0 : text.keys.fold(0, max)),

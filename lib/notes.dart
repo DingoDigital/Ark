@@ -627,7 +627,7 @@ class _NotePageState extends State<NotePage> {
     // Tapped, it says what can be done with the place.
     final place = ValueListenableBuilder(
       valueListenable: _sheet.where,
-      builder: (context, where, _) => Builder(builder: (context) => Tooltip(message: 'Where it belongs', child: Pill(where, icon: Icons.place_outlined, onTap: () {
+      builder: (context, where, _) => Builder(builder: (context) => Tooltip(message: 'Where it belongs', child: Pill(where, less: brief(where), icon: Icons.place_outlined, onTap: () {
         if (!(_it?.placed ?? n?.at != null)) {
           _it?.move();
           return;

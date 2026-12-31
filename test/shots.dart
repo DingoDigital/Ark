@@ -88,11 +88,12 @@ void main() {
     });
   }
 
-  for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark), ('tablet', Size(820, 1180), Brightness.light), ('landscape', Size(844, 390), Brightness.light)]) {
+  for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('small', Size(360, 640), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark), ('tablet', Size(820, 1180), Brightness.light), ('landscape', Size(844, 390), Brightness.light)]) {
     testWidgets(name, (t) async {
+      // small: an old phone, with big letters.
       debugDisableShadows = false;
       TitleBar.on = size.width > 900;
-      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true);
+      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1);
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
         {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
@@ -516,6 +517,7 @@ void main() {
         await t.ensureVisible(adds);
         await t.tap(adds);
         await shot(t, '$name-13c-tag');
+        if (name == 'small') return;
         await t.tap(find.text('All tags').hitTestable().last);
         await shot(t, '$name-13d-tags');
         await t.tap(find.text('Done').hitTestable().last);

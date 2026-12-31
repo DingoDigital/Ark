@@ -628,10 +628,11 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
           final leaf = plan == null ? 0 : v!.contents.indexWhere((c) => c.document == _document);
           return Headed(
             fold: _fold,
-            bar: AppBar(titleSpacing: 0, title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+            // With room for a letter or two it's left out: it stands on the page.
+            bar: AppBar(titleSpacing: 0, title: LayoutBuilder(builder: (context, box) => box.maxWidth < 96 ? const SizedBox.shrink() : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (_meeting == null && MediaQuery.sizeOf(context).width < 480) Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 15, height: 1.2)) else Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
               if (_meeting != null) Text(_week(_meeting!.monday), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Look.of(context).quiet)),
-            ]), bottom: _busy && a != null ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null, actions: [Tops([
+            ])), bottom: _busy && a != null ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3)) : null, actions: [Tops([
               if (_can(-1) || _can(1)) ...[
                 IconButton(tooltip: _meeting == null ? 'Part before' : 'Week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _can(-1) ? () => _step(-1) : null),
                 IconButton(tooltip: _meeting == null ? 'Next part' : 'Next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: _can(1) ? () => _step(1) : null),
