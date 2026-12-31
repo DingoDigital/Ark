@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -88,6 +89,15 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     _minutes.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// The window is closed: the last letters first.
+  @override
+  Future<ui.AppExitResponse> didRequestAppExit() async {
+    try {
+      await saveAll().timeout(const Duration(seconds: 4));
+    } catch (_) {} // it was said, and there's nothing to wait for
+    return ui.AppExitResponse.exit;
   }
 
   @override

@@ -136,7 +136,13 @@ class Vault {
         final last = !whole || left == 4 + size;
         if (!last) throw VaultError('The vault is damaged at byte $at of ${all.length}.');
         cutShort = left;
-        await File('$_path.cut-${DateTime.now().millisecondsSinceEpoch}').writeAsBytes(Uint8List.sublistView(all, at), flush: true);
+        try {
+          await File('$_path.cut-${DateTime.now().millisecondsSinceEpoch}').writeAsBytes(Uint8List.sublistView(all, at), flush: true);
+        } on FileSystemException {
+          // No room for a copy: half a piece can't be read by anyone, so Ark
+          // still opens. A whole one that's spoiled is never thrown away.
+          if (whole) rethrow;
+        }
         await _file.truncate(at);
         await _file.flush();
         break;
@@ -158,13 +164,21 @@ class Vault {
   /// On the disk for certain before anyone is told it's saved.
   Future<void> _append(Map<String, Object?> piece) async {
     if (_broken) throw const VaultError('The last save failed. Close Ark and open it again.');
+    final end = await _file.position();
     try {
       final sealed = await seal(gzip.encode(utf8.encode(jsonEncode(piece))), _key, _number(_pieces));
       await _file.writeFrom([...Uint8List(4)..buffer.asByteData().setUint32(0, sealed.length), ...sealed]);
       await _file.flush();
       _pieces++;
     } catch (_) {
-      _broken = true;
+      // What's half there goes again, so the next one can follow on.
+      try {
+        await _file.truncate(end);
+        await _file.setPosition(end);
+        await _file.flush();
+      } catch (_) {
+        _broken = true;
+      }
       rethrow;
     }
   }
@@ -252,7 +266,8 @@ class Vault {
             Change.fromJson(jsonDecode(jsonEncode(Change(device: who, seq: from + i + 1, at: at, kind: e.kind, id: e.id, fields: e.fields, seen: seen, primary: primary))) as Map<String, Object?>),
         ];
         if (changes.isEmpty && local.isEmpty) return changes;
-        await _append({if (changes.isNotEmpty) 'c': changes, if (local.isNotEmpty) 'l': local});
+        await _append({if (changes.isNotEmpty || _owed.isNotEmpty) 'c': [..._owed, ...changes], if (local.isNotEmpty) 'l': local});
+        _owed.clear();
         _local.addAll(local);
         records.add(changes);
         return changes;
@@ -261,11 +276,17 @@ class Vault {
   /// Takes in other devices' changes, with [local] saved in the same breath.
   Future<List<Change>> receive(List<Change> changes, {Map<String, Object?> Function()? local}) => _turn(() async {
         final done = records.add(changes), l = local?.call() ?? const {};
-        if (done.isEmpty && l.isEmpty) return done;
-        await _append({if (done.isNotEmpty) 'c': done, if (l.isNotEmpty) 'l': l});
+        _owed.addAll(done);
+        if (_owed.isEmpty && l.isEmpty) return done;
+        await _append({if (_owed.isNotEmpty) 'c': [..._owed], if (l.isNotEmpty) 'l': l});
+        _owed.clear();
         _local.addAll(l);
         return done;
       });
+
+  /// Came in, but there was no room for it on the disk: it goes along with the
+  /// next that does fit, before it's said that they were taken in.
+  final _owed = <Change>[];
 
   /// Notes to self that no other device gets, such as how far sync is.
   Object? local(String name) => _local[name];

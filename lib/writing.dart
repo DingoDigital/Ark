@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -48,6 +49,12 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   /// What there is to save now, taken at once; null if nothing changed.
   Future<void> Function()? job();
 
+  /// Set by [job]: takes back that it was saved, so the next one has it too.
+  VoidCallback? undo;
+
+  /// It's on the disk, and nothing newer waits.
+  void kept() {}
+
   @override
   void initState() {
     super.initState();
@@ -66,12 +73,13 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
     WidgetsBinding.instance.removeObserver(this);
     openWriters.remove(_finish);
     typedAt = null;
+    _going = true;
     saveNow();
     _rest?.cancel();
     _gone = true;
   }
 
-  bool _gone = false;
+  bool _gone = false, _going = false;
 
   void touched() {
     _tell('Saving…');
@@ -88,20 +96,47 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
 
   void _tell(String s) => _gone ? null : saved.value = s;
 
+  /// Something here isn't on the disk yet.
+  bool get busy => _going || saved.value == 'Saving…' || saved.value == 'Not saved';
+
+  /// Other words came while there was writing here a moment ago.
+  void bothKept() {
+    if (typedAt != null && DateTime.now().difference(typedAt!).inSeconds < 30) _messenger?.showSnackBar(const SnackBar(content: Text('This was changed on another device too. Both versions are kept.')));
+  }
+
   /// One save at a time, so a new note is only made once.
   void saveNow() {
     _rest?.cancel();
-    final now = job();
-    if (now == null) return saved.value == 'Saving…' ? _tell('Saved') : null;
-    _last = _last.then((_) => now()).then((_) => _tell('Saved'), onError: (Object e) {
+    final now = job(), back = undo;
+    if (now == null) {
+      if (saved.value == 'Saving…') _tell('Saved');
+      return kept();
+    }
+    _last = _last.then((_) => now()).then((_) {
+      // Typed on meanwhile: that's still to be saved.
+      if (!_gone && !(_rest?.isActive ?? false)) _tell('Saved');
+      kept();
+    }, onError: (Object e) {
+      back?.call();
+      final again = saved.value == 'Not saved';
       _tell('Not saved');
-      _messenger?.showSnackBar(SnackBar(content: Text('This couldn\'t be saved. Copy your words somewhere, then open Ark again. ($e)'), duration: const Duration(seconds: 20)));
+      // A full disk or a scanner that holds the file: that passes by itself.
+      if (!_gone) _rest = Timer(const Duration(seconds: 10), saveNow);
+      if (!again) _messenger?.showSnackBar(SnackBar(content: Text('This couldn\'t be saved. Copy your words somewhere, then open Ark again. ($e)'), duration: const Duration(seconds: 20)));
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) saveNow();
+  }
+}
+
+extension on TextEditingController {
+  void renew(String now) {
+    if (now == text) return;
+    final end = now.length;
+    value = TextEditingValue(text: now, selection: selection.isValid ? TextSelection(baseOffset: selection.baseOffset.clamp(0, end), extentOffset: selection.extentOffset.clamp(0, end)) : selection);
   }
 }
 
@@ -149,14 +184,37 @@ class Sheet {
       ),
     );
     control.addListener(() => _rich = _kept = null);
-    _news = control.document.changes.listen((c) {
-      touched = true;
-      _pause?.cancel();
-      _pause = Timer(const Duration(milliseconds: 300), () => quiet.value++);
-      _correct(c);
-      onChange?.call();
-    });
+    _listen();
     _start = _now;
+  }
+  void _listen() => _news = control.document.changes.listen((c) {
+        touched = true;
+        _pause?.cancel();
+        _pause = Timer(const Duration(milliseconds: 300), () => quiet.value++);
+        _correct(c);
+        onChange?.call();
+      });
+
+  /// Other words from now on, such as those of another device. Nothing was
+  /// typed for it, and the cursor stays about where it was.
+  void renew(Rich r) {
+    final s = control.selection;
+    _news.cancel();
+    control.document = Document.fromJson(r.ops);
+    _listen();
+    final end = control.document.length - 1;
+    control.updateSelection(TextSelection(baseOffset: s.baseOffset.clamp(0, end), extentOffset: s.extentOffset.clamp(0, end)), ChangeSource.silent);
+    settled();
+    quiet.value++;
+  }
+
+  /// Not saved after all.
+  void Function() get undo {
+    final was = _start;
+    return () {
+      _start = was;
+      touched = true;
+    };
   }
   late final QuillController control;
 
@@ -180,7 +238,7 @@ class Sheet {
 
   /// The height of what stands between the words and the keyboard.
   double under = 0;
-  late final StreamSubscription<void> _news;
+  late StreamSubscription<void> _news;
   late String _start;
 
   // Going through all of a long note for every letter is what made typing slow:
@@ -1214,7 +1272,11 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   late String? _mark = widget.note?.mark ?? widget.put?.mark;
   late Put? _put = widget.put, _hadPut = widget.put;
   late bool _wasRich = widget.note?.kept != null;
-  late final Map<String, int> _knowing = widget.ark.records.seen;
+  /// What was known when these words were last looked at. Taken at the start
+  /// and not at the first save: what came from another device in between was
+  /// never seen here.
+  late Map<String, int> _knowing;
+  late (String, String, String?) _held;
   late bool _carried;
   late String? _before = widget.note?.before;
   late bool _titled = widget.big || widget.note == null || widget.note!.title.isNotEmpty;
@@ -1235,6 +1297,10 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   void initState() {
     super.initState();
     final n = widget.note;
+    _knowing = ark.records.seen;
+    _held = (n?.title ?? '', n?.text ?? '', n?.kept);
+    ark.addListener(kept);
+    WidgetsBinding.instance.addPostFrameCallback((_) => kept());
     _carried = n != null && n.rich.changed;
     if (_carried) _before = n!.kept;
     if (n != null) saved.value = 'Saved';
@@ -1248,6 +1314,40 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
 
   void _typed() {
     if (_title.text.trim() != _hadTitle || _sheet.touched) touched();
+  }
+
+  /// Nothing waits here to be saved, so what's there now can show: it may have
+  /// come from another device, or from the same note open elsewhere.
+  @override
+  void kept() {
+    if (!mounted || _deleted || _fresh || busy) return;
+    final r = ark.records['note/${widget.id}'];
+    if (r == null || r.gone) return;
+    final now = ('${r['title'] ?? ''}', '${r['text'] ?? ''}', r['rich'] as String?), n = ark.study.notes.where((n) => n.id == widget.id).firstOrNull;
+    if (n == null) return;
+    _knowing = ark.records.seen;
+    final words = now != _held, colour = n.colour != _hadColour && _colour == _hadColour, tags = !setEquals(n.tags.toSet(), _hadTags);
+    if (!words && !colour && !tags) return;
+    setState(() {
+      if (words) {
+        _held = now;
+        _hadTitle = n.title.trim();
+        _hadText = n.text;
+        _wasRich = n.kept != null;
+        final rich = n.rich;
+        _before = (_carried = rich.changed) ? n.kept : n.before;
+        _title.renew(n.title);
+        _titled |= n.title.isNotEmpty;
+        _echo &= Echo.of(n.title, _quote) == Echo.same;
+        if (rich.rich.kept != _sheet.rich.kept) {
+          _sheet.renew(rich.rich);
+          bothKept();
+        }
+      }
+      if (colour) _sheet.colour.value = _colour = _hadColour = n.colour;
+      if (tags) _tags = {..._hadTags = n.tags.toSet()};
+    });
+    if (colour) widget.onColour?.call(_colour);
   }
 
   /// The words stay where they are; the cursor goes to where it was tapped.
@@ -1267,6 +1367,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   @override
   void dispose() {
     lastSave();
+    ark.removeListener(kept);
     widget.ark.wrote();
     _title.dispose();
     _titleFocus.dispose();
@@ -1287,6 +1388,19 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     final keep = _carried && rich != null ? _before : null, knowing = _knowing;
     // Plain words need no second copy, unless there was one to replace.
     final kept = rich == null || (rich.isPlain && !_wasRich) ? null : rich.kept;
+    final had = (_fresh, _hadTitle, _hadText, _hadTags, _hadColour, _hadPut, _wasRich, _held), sheet = _sheet.undo;
+    undo = () {
+      _fresh = had.$1;
+      _hadTitle = had.$2;
+      _hadText = had.$3;
+      _hadTags = had.$4;
+      _hadColour = had.$5;
+      _hadPut = had.$6;
+      _wasRich = had.$7;
+      _held = had.$8;
+      if (rich != null && !_gone) sheet();
+    };
+    _held = (newTitle ?? _held.$1, text ?? _held.$2, kept ?? _held.$3);
     _fresh = false;
     _hadTitle = title;
     _hadText = text ?? _hadText;
@@ -1680,7 +1794,8 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late Set<String> _tags = {...?widget.page?.tags}, _hadTags = {...?widget.page?.tags};
   late int _colour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0);
   late int _hadColour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0);
-  late Map<String, int> _knowing = widget.ark.records.seen;
+  late Map<String, int> _knowing;
+  late (String, String, String?) _held;
   bool _deleted = false;
 
   Ark get ark => widget.ark;
@@ -1688,6 +1803,10 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   @override
   void initState() {
     super.initState();
+    _knowing = ark.records.seen;
+    _held = (widget.page?.title ?? '', widget.page?.text ?? '', widget.page?.kept);
+    ark.addListener(kept);
+    WidgetsBinding.instance.addPostFrameCallback((_) => kept());
     if (!widget.sticky) openScrolls[_id] = _added;
     if (widget.page != null) saved.value = _sheet.saved.value = 'Saved';
     saved.addListener(() => _sheet.saved.value = saved.value);
@@ -1717,6 +1836,34 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (_sheet.reading.value) setState(() => _sheet.reading.value = false);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !aimAtTitle(_titleKey, _title, _titleFocus, at)) _sheet.aim(at);
+    });
+  }
+
+  /// As for a note: what's there now can show.
+  @override
+  void kept() {
+    if (!mounted || _deleted || _fresh || busy) return;
+    final r = ark.records['page/$_id'];
+    if (r == null || r.gone) return;
+    final now = ('${r['title'] ?? ''}', '${r['text'] ?? ''}', r['rich'] as String?), p = ark.study.page(_id);
+    if (p == null) return;
+    _knowing = ark.records.seen;
+    final words = now != _held, colour = p.colour != _hadColour && _colour == _hadColour, tags = !setEquals(p.tags.toSet(), _hadTags), section = p.section != _hadSection && _section == _hadSection;
+    if (!words && !colour && !tags && !section) return;
+    setState(() {
+      if (words) {
+        _held = now;
+        _hadTitle = p.title.trim();
+        _title.renew(p.title);
+        final rich = p.rich;
+        if (rich.kept != _sheet.rich.kept) {
+          _sheet.renew(rich);
+          bothKept();
+        }
+      }
+      if (colour) _colour = _hadColour = p.colour;
+      if (section) _section = _hadSection = p.section;
+      if (tags) _tags = {..._hadTags = p.tags.toSet()};
     });
   }
 
@@ -1841,6 +1988,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   @override
   void dispose() {
     lastSave();
+    ark.removeListener(kept);
     widget.ark.wrote();
     if (openScrolls[_id] == _added) openScrolls.remove(_id);
     _title.dispose();
@@ -1859,13 +2007,24 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final newTitle = fresh || title != _hadTitle ? title : null, newSection = fresh || section != _hadSection ? section : null, colour = (fresh && widget.sticky) || _colour != _hadColour ? _colour : null;
     // The last save comes while the window goes: nothing may be drawn then.
     if (fresh && widget.onKept != null) Future.microtask(widget.onKept!);
+    final had = (_fresh, _hadTitle, _hadSection, _hadColour, _hadTags, _held), sheet = _sheet.undo, knowing = _knowing;
+    undo = () {
+      _fresh = had.$1;
+      _hadTitle = had.$2;
+      _hadSection = had.$3;
+      _hadColour = had.$4;
+      _hadTags = had.$5;
+      _held = had.$6;
+      if (rich != null && !_gone) sheet();
+    };
+    _held = (newTitle ?? _held.$1, rich?.text ?? _held.$2, rich?.kept ?? _held.$3);
     _fresh = false;
     _hadTitle = title;
     _hadSection = section;
     _hadColour = _colour;
     _hadTags = {..._tags};
     if (rich != null) _sheet.settled();
-    return () => ark.savePage(_id, title: newTitle, text: rich?.text, rich: rich?.kept, section: newSection, under: fresh && widget.under.isNotEmpty ? widget.under : null, sticky: fresh && widget.sticky ? true : null, colour: colour, add: add, drop: drop, knowing: _knowing);
+    return () => ark.savePage(_id, title: newTitle, text: rich?.text, rich: rich?.kept, section: newSection, under: fresh && widget.under.isNotEmpty ? widget.under : null, sticky: fresh && widget.sticky ? true : null, colour: colour, add: add, drop: drop, knowing: knowing);
   }
 
   void _set(VoidCallback f) {

@@ -249,11 +249,17 @@ class Ark extends ChangeNotifier {
   /// be copied; the one who saved it says so.
   final _onWay = <List<Edit>>[];
   Future<void> _through(List<Edit> edits, Future<void> Function() write) async {
-    _onWay.add(edits);
+    _onWay.add(edits = [...edits]);
     _study = _daily = null;
     notifyListeners();
     await write();
-    _onWay.remove(edits);
+    // One that failed before is made good by this one: what's written sends
+    // everything again that wasn't kept.
+    final now = {for (final e in edits) (e.kind, e.id)}, at = _onWay.indexWhere((e) => identical(e, edits));
+    for (final had in _onWay.take(max(at, 0))) {
+      had.removeWhere((e) => now.contains((e.kind, e.id)));
+    }
+    _onWay.removeWhere((e) => identical(e, edits) || e.isEmpty);
   }
 
   Study get study => _study ??= Study.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), own: {for (final f in own) for (final p in f.parts) p.document: p.title});
@@ -1232,11 +1238,12 @@ class Ark extends ChangeNotifier {
         Refused(full: true) => 'The place where your devices meet is full. Everything is saved here. Tell Claude about it.',
         Refused(:final status) => 'The place where your devices meet doesn\'t answer well just now ($status). Everything is saved here and goes across later.',
         VaultError() => '$e',
+        FileSystemException() => 'What came from your other devices couldn\'t be stored here. Is there room left on this device?',
         _ => 'No connection. Everything is saved here and goes across later.',
       };
       // Asking without a connection costs nothing, so it's found soon after
       // it's back. A server in trouble is left alone longer each time.
-      if (!_away) _syncSoon(Duration(seconds: min(e is Refused ? 1800 : 60, 15 * pow(2, _misses).toInt())));
+      if (!_away) _syncSoon(Duration(seconds: min(e is Refused || e is VaultError || e is FileSystemException ? 1800 : 60, 15 * pow(2, _misses).toInt())));
     } finally {
       _busy = false;
       // Nothing new: the screens needn't be worked out again.

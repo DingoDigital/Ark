@@ -53,7 +53,7 @@ class NotesPageState extends State<NotesPage> {
   }
 
   /// Whether a step back has something to undo here.
-  bool get deeper => _words.text.isNotEmpty || _folder != null || _bin;
+  bool get deeper => _open != null && !_wide || _words.text.isNotEmpty || _folder != null || _bin;
 
   /// Everything with one tag.
   void only(String tag) => setState(() {
@@ -68,7 +68,9 @@ class NotesPageState extends State<NotesPage> {
   void search() => WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   void clear() => setState(() {
         final f = _folder;
-        if (_words.text.isNotEmpty) {
+        if (_open != null && !_wide) {
+          _open = null;
+        } else if (_words.text.isNotEmpty) {
           _words.clear();
         } else if (_bin) {
           _bin = false;
@@ -103,6 +105,15 @@ class NotesPageState extends State<NotesPage> {
     if (mounted && _open == null && (note != null || leaf != null)) setState(() => _open = (kind: isNote ? 'note' : 'page', id: id, note: note, page: leaf));
   }
 
+  // The same one for as long as it's open, beside the list or by itself.
+  (String, GlobalKey)? _keyed;
+  GlobalKey _key(String id) => (_keyed?.$1 == id ? _keyed! : _keyed = (id, GlobalKey())).$2;
+
+  /// What's open beside the list.
+  Widget _pane(({String kind, String id, Note? note, Leaf? page}) o) => o.kind == 'note'
+      ? NotePage(key: _key(o.id), ark: ark, id: o.id, note: o.note, onDone: () => setState(() => _open = null), onWhole: (page) => _whole(o.id, page, isNote: true))
+      : PageEditor(key: _key(o.id), ark: ark, page: o.page, id: o.id, folder: _folder ?? '', onDone: () => setState(() => _open = null), onWhole: (now, id, cursor) => _whole(id, PageEditor(ark: ark, page: now, id: id, folder: _folder ?? '', cursor: cursor), isNote: false));
+
   bool _wide = false, _side = false;
 
   @override
@@ -114,16 +125,16 @@ class NotesPageState extends State<NotesPage> {
           builder: (context, _) {
             final o = _open;
             if (_folder != null && !ark.folders.contains(_folder)) _folder = null;
-            if (!_wide) return _list(context);
+            // Turned upright while one is open: it's still open, by itself. It's
+            // the very same editor, so not a letter or the cursor is lost.
+            if (!_wide) return o == null ? _list(context) : _pane(o);
             return Row(children: [
               if (_side) SizedBox(width: 226, child: _sidebar(context)),
               SizedBox(width: (box.maxWidth * (_side ? .3 : .38)).clamp(320, 420), child: _list(context)),
               Expanded(
                 child: o == null
                     ? const Scaffold(body: Empty('Pick a note or study, or start a new one.', icon: Icons.edit_note_rounded))
-                    : o.kind == 'note'
-                        ? NotePage(key: ValueKey(o.id), ark: ark, id: o.id, note: o.note, onDone: () => setState(() => _open = null), onWhole: (page) => _whole(o.id, page, isNote: true))
-                        : PageEditor(key: ValueKey(o.id), ark: ark, page: o.page, id: o.id, folder: _folder ?? '', onDone: () => setState(() => _open = null), onWhole: (now, id, cursor) => _whole(id, PageEditor(ark: ark, page: now, id: id, folder: _folder ?? '', cursor: cursor), isNote: false)),
+                    : _pane(o),
               ),
             ]);
           },

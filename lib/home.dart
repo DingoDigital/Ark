@@ -432,7 +432,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             if (_boxed) return _back();
             final nav = _navs[_tab]!.currentState!;
             if (nav.canPop()) {
-              nav.pop();
+              // Asked, not told: a talk that runs wants to hear it first.
+              nav.maybePop();
             } else if (_tab == Tab.notes && (_notes.currentState?.deeper ?? false)) {
               _notes.currentState!.clear();
             } else if (_tab == Tab.library && (_library.currentState?.deeper ?? false)) {

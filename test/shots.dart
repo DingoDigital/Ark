@@ -1076,6 +1076,47 @@ void main() {
       debugDisableShadows = true;
     });
   }
+  // A note that grows to the whole screen, and goes back, caught on its way.
+  for (final (name, size, mode) in const [('grow-phone', Size(390, 844), Brightness.light), ('grow-tablet', Size(800, 1280), Brightness.light), ('grow-surface', Size(1280, 800), Brightness.dark)]) {
+    testWidgets(name, (t) async {
+      debugDisableShadows = false;
+      final ark = await open(t, size, mode: mode, bible: true, samples: false);
+      await t.runAsync(() async {
+        for (final v in const [2, 4, 9]) {
+          await ark.saveNote('n$v', title: 'A made-up note on $v', text: 'Some made-up words, and Rom 12:1, to grow with. ' * 5, colour: v ~/ 2, put: Put(const Place.verse(45, 12), block: [2, v]));
+        }
+      });
+      Go.of(t.element(find.byType(Scaffold).last)).verse(45, 12);
+      await settle(t);
+      Future<void> film(String n) async {
+        for (var i = 0; i < 24; i++) {
+          if (i % 4 == 1 || i == 23) {
+            final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+            await t.runAsync(() async {
+              final p = await layer.toImage(Offset.zero & (t.view.physicalSize));
+              File('$to/$name-$n${'$i'.padLeft(2, '0')}.png').writeAsBytesSync((await p.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+            });
+          }
+          await t.pump(const Duration(milliseconds: 20));
+        }
+      }
+
+      await t.ensureVisible(find.textContaining('A made-up note on 4', findRichText: true).first);
+      await settle(t);
+      await t.tap(find.textContaining('A made-up note on 4', findRichText: true).hitTestable().first);
+      await settle(t);
+      t.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.open_in_full_rounded).hitTestable().first).onPressed!();
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+      await t.pump();
+      await film('a');
+      await settle(t);
+      await t.tap(find.byTooltip('Close').hitTestable().last);
+      await t.pump();
+      await film('b');
+      await settle(t);
+      debugDisableShadows = true;
+    });
+  }
   // Highlighting, step by step, with the movement caught on its way.
   for (final (name, size, mode) in const [('mark-phone', Size(390, 844), Brightness.dark), ('mark-surface', Size(1280, 800), Brightness.light)]) {
     testWidgets(name, (t) async {

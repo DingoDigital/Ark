@@ -326,7 +326,10 @@ class RenderOpening extends RenderProxyBox {
   }
 
   Rect get _now => Rect.lerp(from, Offset.zero & size, _at.value)!;
-  Offset _shift(Rect now) => Offset(now.center.dx - size.width / 2, now.top);
+
+  /// The words begin where the note's did. On a wide window they stand in the
+  /// middle of the page, so there that's what keeps its place.
+  Offset _shift(Rect now) => Offset(size.width < 900 ? now.left : now.center.dx - size.width / 2, now.top);
   final _clip = LayerHandle<ClipRRectLayer>();
 
   @override
