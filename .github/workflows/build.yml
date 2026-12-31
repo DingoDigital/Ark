@@ -237,6 +237,7 @@ jobs:
             sleep 4; xcrun simctl io "$2" screenshot "ios-$1.png"
             grep "flutter:" "ios-$1.txt" | tail -20 || true
             [ -n "$ok" ] || { echo "::error::Ark never drew its first screen ($1)"; exit 1; }
+            ! xcrun simctl spawn "$2" log show --last 5m --predicate 'process == "Runner"' 2>/dev/null | grep -q "Unhandled Exception" || { echo "::error::Something went wrong at the start ($1)"; exit 1; }
             xcrun simctl shutdown "$2"
           done
       - uses: actions/upload-artifact@v4

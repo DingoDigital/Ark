@@ -18,18 +18,21 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const native = Native();
 
-  testWidgets('Ark starts, and its page is drawn', (t) async {
-    app.main(const []);
-    for (var i = 0; i < 100 && find.byType(FilledButton).evaluate().isEmpty; i++) {
-      await t.pump(const Duration(milliseconds: 200));
+  // Each keeps its key, and the iPhone's key store outlives the app: the build deletes Ark after this, puts it in again, and
+  // it has to open with that key (docs/IPHONE.md).
+  testWidgets('Ark starts, makes its vault and keeps the key', (t) async {
+    Future<void> until(Finder f) async {
+      for (var i = 0; i < 150 && f.hitTestable().evaluate().isEmpty; i++) {
+        await t.pump(const Duration(milliseconds: 200));
+      }
+      expect(f.hitTestable(), findsWidgets);
     }
-    expect(find.byType(FilledButton), findsWidgets);
-  });
 
-  testWidgets('a key is kept, and the vault opens with it again', (t) async {
-    const keys = KeyPlace();
-    await keys.write(jsonEncode({'try': 1}));
-    expect(await keys.read(), jsonEncode({'try': 1}));
+    app.main(const []);
+    await until(find.text('Start here'));
+    await t.tap(find.text('Start here'));
+    await until(find.text('Bring in your JW Library notes'));
+    expect(jsonDecode((await const KeyPlace().read())!), allOf(contains('secret'), contains('device')));
   });
 
   testWidgets('a backup of JW Library is read (SQLite)', (t) async {

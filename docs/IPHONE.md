@@ -6,7 +6,9 @@ sends to TestFlight.
 
 ## How it's checked
 - `integration_test/device_test.dart` runs in a simulator: the start, the key, SQLite, PDFium, each word of the line to Swift.
-- Then Ark is started on an iPhone and an iPad; the build's `ios-launch` file has a picture and the log of both. Look at them.
+- Then Ark is started on an iPhone and an iPad; the build's `ios-launch` file has a picture and the log of both. Look at them:
+  the iPhone shows Home, since the key of the test before is still there after the app was deleted (as on a real one); the iPad shows
+  the first start. An error there also draws a first frame, so the build doesn't notice it by itself.
 - Not possible there: the camera, a file from JW Library, how smooth it is, a reminder that really comes. Those are for the real thing.
 
 ## How it behaves
