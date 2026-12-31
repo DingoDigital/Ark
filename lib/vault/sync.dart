@@ -215,7 +215,7 @@ class Sync {
     final today = now().toUtc().toIso8601String().substring(0, 10);
     if (vault.local('checked') != '$epoch $today' && vault.records.seen.isNotEmpty) {
       await vault.settled();
-      final seen = vault.records.seen, digest = await vault.records.digestBeside();
+      final (:seen, :digest) = await vault.records.digestBeside();
       if (!await post({'check': {'seen': seen, 'digest': digest, 'by': vault.device, 'at': now().millisecondsSinceEpoch, if (format > firstFormat) 'n': format}})) return held();
       await vault.receive(const [], local: () => {...save(), 'checked': '$epoch $today'});
     }

@@ -224,6 +224,11 @@ extension on (int, String) {
 class Records {
   final _records = <String, Record>{}, _kinds = <String, List<Record>>{};
   final _history = <String, List<Change>>{}; // each writer's, in order
+
+  // A new one for a kind whenever something of it changes, so what's worked
+  // out from thousands of highlights stays while one note is written.
+  final _stamps = <String, Object>{};
+  Object? stamp(String kind) => _stamps[kind];
   final _waiting = <(String, int), Change>{};
 
   /// Two different changes under one number: a device was put back from a copy
@@ -245,7 +250,7 @@ class Records {
   /// How it all looks once [edits] by [who] are in: only to show, while they're
   /// being written. Nothing here changes, and nothing of it is kept.
   Records soon(Iterable<({String kind, String id, Map<String, Object?> fields})> edits, String who, {required bool primary}) {
-    final out = Records().._records.addAll(_records).._kinds.addAll(_kinds), now = seen, at = DateTime.now().millisecondsSinceEpoch, fresh = <String>{};
+    final out = Records().._records.addAll(_records).._kinds.addAll(_kinds).._stamps.addAll(_stamps), now = seen, at = DateTime.now().millisecondsSinceEpoch, fresh = <String>{};
     for (final (i, e) in edits.indexed) {
       final key = '${e.kind}/${e.id}', was = out._records[key];
       if (fresh.add(key)) {
@@ -258,6 +263,7 @@ class Records {
         }
         out._kinds[e.kind] = [for (final x in out._kinds[e.kind] ?? const <Record>[]) if (x.id != e.id) x, r];
       }
+      out._stamps[e.kind] = Object();
       out._records[key]!.take(Change(device: who, seq: count(who) + i + 1, at: at, kind: e.kind, id: e.id, fields: e.fields, seen: {...now}..remove(who), primary: primary));
     }
     return out;
@@ -304,15 +310,20 @@ class Records {
         _waiting[(c.device, c.seq)] = c;
       }
     }
-    final done = <Change>[];
-    for (var before = -1; before != done.length;) {
-      before = done.length;
-      for (final c in _waiting.values.toList()..sort((a, b) => a.seq.compareTo(b.seq))) {
-        if (!_ready(c)) continue;
-        (_history[c.device] ??= []).add(c);
-        (_records[c.key] ??= _fresh(c)).take(c);
-        _waiting.remove((c.device, c.seq));
-        done.add(c);
+    // Of each writer only the next one can be ready, so that's all that's
+    // looked at: a device that joins has thousands waiting.
+    final done = <Change>[], who = {for (final (d, _) in _waiting.keys) d}.toList()..sort();
+    for (var moved = true; moved;) {
+      moved = false;
+      for (final d in who) {
+        for (var c = _waiting[(d, count(d) + 1)]; c != null && _ready(c); c = _waiting[(d, count(d) + 1)]) {
+          (_history[d] ??= []).add(c);
+          (_records[c.key] ??= _fresh(c)).take(c);
+          _stamps[c.kind] = Object();
+          _waiting.remove((d, c.seq));
+          done.add(c);
+          moved = true;
+        }
       }
     }
     return done;
@@ -324,17 +335,28 @@ class Records {
     final mine = _history[c.device]!, was = mine.last;
     if (was.seq != c.seq || was.key != c.key) throw StateError('Not the last one');
     mine.last = c;
+    _stamps[c.kind] = Object();
     _records[c.key]!.take(c);
   }
 
   /// The same on two devices that hold the same.
   String get digest => _digest([for (final r in _records.values) r._state]);
 
-  /// The same, of how things stand right now, but worked out beside the
-  /// screen: it goes over everything there is.
-  Future<String> digestBeside() {
-    final all = [for (final r in _records.values) r._state];
-    return _beside(all);
+  /// The same, but worked out beside the screen: it goes over everything
+  /// there is. It says what was seen by then, as things can change meanwhile.
+  Future<({Map<String, int> seen, String digest})> digestBeside() async {
+    for (var tries = 0;; tries++) {
+      final then = seen, last = {for (final e in _history.entries) e.key: e.value.lastOrNull}, all = <String>[], w = Stopwatch()..start();
+      for (final r in _records.values.toList()) {
+        all.add(r._state);
+        // In small bites, so nothing on the screen waits for it.
+        if (tries < 4 && w.elapsedMilliseconds >= 4) {
+          await Future<void>.delayed(const Duration(milliseconds: 4));
+          w.reset();
+        }
+      }
+      if (_history.length == last.length && _history.entries.every((e) => identical(e.value.lastOrNull, last[e.key]))) return (seen: then, digest: await _beside(all));
+    }
   }
 
   // On its own, so nothing else goes along.

@@ -307,7 +307,7 @@ class Vault {
         await _commit();
         final salt = randomBytes(_saltSize), bytes = _secret.bytes, sum = records.digestBeside();
         final all = [for (final c in records.since(const {})) c.toJson()], local = {for (final e in _local.entries) if (!away || _travels(e.key)) e.key: e.value};
-        return _besides(bytes, salt, all, local, await sum, format);
+        return _besides(bytes, salt, all, local, (await sum).digest, format);
       });
 
   // On its own, so that nothing of the open file goes along.

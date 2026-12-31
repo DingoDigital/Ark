@@ -2,6 +2,8 @@
 /// import fills it (docs/FORMAT.md), and until then `sample.dart` does.
 library;
 
+import 'package:flutter/foundation.dart' show listEquals;
+
 import 'jw/place.dart';
 import 'rich.dart';
 import 'scripture.dart';
@@ -131,7 +133,14 @@ class Bookmark {
 List<({int book, int chapter, int verse})> versesIn(String text) => [for (final c in citesIn(text)) for (final v in c.verses) (book: c.book, chapter: c.chapter, verse: v.$1)];
 
 class Study {
-  Study({required List<Note> notes, required this.marks, this.pages = const [], this.bookmarks = const [], this.answers = const {}, this.titles = const {}, this.elsewhere = const {}, this.inDocuments = const {}}) : notes = [...notes]..sort((a, b) => b.changed.compareTo(a.changed));
+  Study({required List<Note> notes, required this.marks, this.pages = const [], this.bookmarks = const [], this.answers = const {}, this.titles = const {}, this.elsewhere = const {}, this.inDocuments = const {}}) : notes = _newest(notes);
+
+  static List<Note> _newest(List<Note> all) {
+    for (var i = 1; i < all.length; i++) {
+      if (all[i].changed.isAfter(all[i - 1].changed)) return [...all]..sort((a, b) => b.changed.compareTo(a.changed));
+    }
+    return all;
+  }
 
   /// Newest first.
   final List<Note> notes;
@@ -166,53 +175,82 @@ class Study {
       for (final r in records.of('setting'))
         if (r.id.startsWith('from:')) r.id.substring(5): '${r['name']}',
     };
-    final marks = <Mark>[], elsewhere = <String, int>{}, inDocuments = <int, List<Mark>>{};
-    for (final r in records.of('mark')) {
-      final (at, its) = _once(_marked, r, r.turn, () => _marksOf(r));
-      if (at == null || (r['words'] as List?)?.isEmpty == true) continue; // only a note's colour
-      if (at.isBible && at.chapter != null) {
-        marks.addAll(its);
-        continue;
+    final (marks, elsewhere, inDocuments) = _part('marks', [records.stamp('mark')], () {
+      final marks = <Mark>[], elsewhere = <String, int>{}, inDocuments = <int, List<Mark>>{};
+      for (final r in records.of('mark')) {
+        final (at, its) = _once(_marked, r, r.turn, () => _marksOf(r));
+        if (at == null || (r['words'] as List?)?.isEmpty == true) continue; // only a note's colour
+        if (at.isBible && at.chapter != null) {
+          marks.addAll(its);
+          continue;
+        }
+        elsewhere[at.key] = (elsewhere[at.key] ?? 0) + 1;
+        if (its.isNotEmpty) (inDocuments[at.document!] ??= []).addAll(its);
       }
-      elsewhere[at.key] = (elsewhere[at.key] ?? 0) + 1;
-      if (its.isNotEmpty) (inDocuments[at.document!] ??= []).addAll(its);
+      return (marks, elsewhere, inDocuments);
+    });
+    final tagged = [records.stamp('tagged'), records.stamp('tag')], tags = _part('tags', tagged, () {
+      final tags = <String, List<String>>{};
+      for (final r in records.of('tagged')) {
+        final i = r.id.indexOf('|'), tag = r.id.substring(i + 1);
+        if (!(records['tag/$tag']?.gone ?? false)) (tags[r.id.substring(0, i)] ??= []).add(tag);
+      }
+      return tags;
+    });
+    final answers = _part('answers', [records.stamp('answer')], () {
+      final answers = <int, List<Answer>>{};
+      for (final r in records.of('answer')) {
+        if (_place(r['place']) case final Place at when at.document != null) (answers[at.document!] ??= []).add(Answer(r.id, at, r.id.substring(r.id.lastIndexOf(' ') + 1), drawn('${r['text'] ?? ''}')));
+      }
+      int box(Answer a) => int.tryParse(a.box.replaceAll(RegExp(r'\D'), '')) ?? 0;
+      for (final all in answers.values) {
+        all.sort((a, b) => box(a).compareTo(box(b)));
+      }
+      return answers;
+    });
+    final titles = _part('titles', [records.stamp('place')], () => {for (final r in records.of('place')) r.id: drawn('${r['title']}').trim()});
+    // While one note is written nothing around the others changes: then they
+    // aren't even looked into, and only the one that did finds a new place.
+    final around = _part('around', [records.stamp('mark'), ...tagged, records.stamp('place'), records.stamp('setting'), for (final e in own.entries) ...[e.key, e.value]], Object.new);
+    List<Note> notes() {
+      final same = <Note>[], other = <Note>[], was = _sorted;
+      for (final r in records.of('note')) {
+        if (_seen[r] case (final t, final a, final n) when t == r.turn && identical(a, around)) {
+          same.add(n);
+          continue;
+        }
+          final at = _place(r['place']), mark = records['mark/${r['mark']}'], block = r['block'] as List?, title = at == null ? '' : titles[at.key] ?? own[at.document] ?? '', from = names[r.writers.keys.first] ?? 'another device', on = (tags[r.id] ?? [])..sort();
+          final n = _once(_noted, r, (r.turn, mark?.turn, title, from, on.join('\n')), () => Note(
+            id: r.id, at: at, article: title, mark: mark == null || mark.gone ? null : mark.id, title: drawn('${r['title'] ?? ''}').replaceAll('\n', ' '), text: drawn('${r['text'] ?? ''}'), //
+            changed: DateTime.tryParse('${r['modified'] ?? r['created'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(r.writers.values.first),
+            device: from,
+            colour: (mark == null || mark.gone ? r['tint'] : mark['colour']) as int? ?? 0,
+            kept: r['rich'] as String?, before: r['before'] as String?,
+            book: at != null && at.isBible ? at.book : null, chapter: at != null && at.isBible ? at.chapter : null,
+            verse: block != null && block[0] == 2 ? block[1] as int? : null, paragraph: block != null && block[0] == 1 ? block[1] as int? : null,
+            tags: on,
+          ));
+        _seen[r] = (r.turn, around, n);
+        other.add(n);
+      }
+      int by(Note a, Note b) => b.changed.compareTo(a.changed);
+      if (was == null || other.length > 50 || same.length > was.length) return _sorted = [...same, ...other]..sort(by);
+      final keep = Set<Note>.identity()..addAll(same), out = [for (final n in was) if (keep.contains(n)) n];
+      if (out.length != same.length) return _sorted = [...same, ...other]..sort(by);
+      for (final n in other) {
+        final i = out.indexWhere((x) => by(n, x) <= 0);
+        out.insert(i < 0 ? out.length : i, n);
+      }
+      return _sorted = out;
     }
-    final tags = <String, List<String>>{};
-    for (final r in records.of('tagged')) {
-      final i = r.id.indexOf('|'), tag = r.id.substring(i + 1);
-      if (!(records['tag/$tag']?.gone ?? false)) (tags[r.id.substring(0, i)] ??= []).add(tag);
-    }
-    final answers = <int, List<Answer>>{};
-    for (final r in records.of('answer')) {
-      if (_place(r['place']) case final Place at when at.document != null) (answers[at.document!] ??= []).add(Answer(r.id, at, r.id.substring(r.id.lastIndexOf(' ') + 1), drawn('${r['text'] ?? ''}')));
-    }
-    int box(Answer a) => int.tryParse(a.box.replaceAll(RegExp(r'\D'), '')) ?? 0;
-    for (final all in answers.values) {
-      all.sort((a, b) => box(a).compareTo(box(b)));
-    }
-    final titles = {for (final r in records.of('place')) r.id: drawn('${r['title']}').trim()};
+
     return Study(
       marks: marks,
       elsewhere: elsewhere,
       inDocuments: inDocuments,
       answers: answers,
       titles: titles,
-      notes: [
-        for (final r in records.of('note'))
-          () {
-            final at = _place(r['place']), mark = records['mark/${r['mark']}'], block = r['block'] as List?, title = at == null ? '' : titles[at.key] ?? own[at.document] ?? '', from = names[r.writers.keys.first] ?? 'another device', on = (tags[r.id] ?? [])..sort();
-            return _once(_noted, r, (r.turn, mark?.turn, title, from, on.join('\n')), () => Note(
-              id: r.id, at: at, article: title, mark: mark == null || mark.gone ? null : mark.id, title: drawn('${r['title'] ?? ''}').replaceAll('\n', ' '), text: drawn('${r['text'] ?? ''}'), //
-              changed: DateTime.tryParse('${r['modified'] ?? r['created'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(r.writers.values.first),
-              device: from,
-              colour: (mark == null || mark.gone ? r['tint'] : mark['colour']) as int? ?? 0,
-              kept: r['rich'] as String?, before: r['before'] as String?,
-              book: at != null && at.isBible ? at.book : null, chapter: at != null && at.isBible ? at.chapter : null,
-              verse: block != null && block[0] == 2 ? block[1] as int? : null, paragraph: block != null && block[0] == 1 ? block[1] as int? : null,
-              tags: on,
-            ));
-          }(),
-      ],
+      notes: _part('notes', [records.stamp('note'), around], notes),
       pages: [for (final r in records.of('page')) _once(_leaves, r, (r.turn, (tags[r.id] ?? const []).join('\n')), () => Leaf(id: r.id, under: r['under'] as String?, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027)))]
         ..sort((a, b) => b.changed.compareTo(a.changed)),
       bookmarks: [
@@ -249,7 +287,16 @@ class Study {
 
   // Thousands of notes and highlights, of which a tap changes one: the others
   // are kept as they were made.
-  static final _leaves = Expando<(Object, Leaf)>();
+  static final _parts = <String, (List<Object?>, Object)>{};
+  static T _part<T extends Object>(String name, List<Object?> from, T Function() make) {
+    if (_parts[name] case (final was, final T it) when listEquals(was, from)) return it;
+    final it = make();
+    _parts[name] = (from, it);
+    return it;
+  }
+
+  static List<Note>? _sorted;
+  static final _seen = Expando<(int, Object, Note)>(), _leaves = Expando<(Object, Leaf)>();
   static final _noted = Expando<(Object, Note)>(), _marked = Expando<(Object, (Place?, List<Mark>))>();
   static T _once<T>(Expando<(Object, T)> had, Record r, Object now, T Function() make) {
     if (had[r] case (final was, final it) when was == now) return it;
