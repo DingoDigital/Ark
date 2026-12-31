@@ -333,6 +333,31 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     return Platform.isWindows ? DropTarget(onDragDone: _dropped, child: page) : page;
   }
 
+  // The very same one each time: given another, a navigator draws every page it
+  // has anew, also those that are covered and those of the other tabs.
+  final _pages = <Tab, Widget>{};
+  Widget _pagesOf(Tab t) => NotificationListener<NavigationNotification>(
+      onNotification: (n) {
+        if (_deep[t] != n.canHandlePop) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _deep[t] = n.canHandlePop) : null);
+        return true;
+      },
+      child: HeroMode(
+        enabled: false,
+        child: Navigator(
+          key: _navs[t],
+          onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => switch (t) {
+            Tab.home => Dashboard(ark: ark),
+            Tab.bible => BibleTab(key: _bible, ark: ark),
+            Tab.library => LibraryPage(key: _library, ark: ark),
+            Tab.notes => NotesPage(key: _notes, ark: ark),
+            Tab.audio => AudioPage(ark: ark),
+            Tab.browse => BrowsePage(ark: ark),
+            Tab.settings => SettingsPage(key: _settings, ark: ark),
+          }),
+        ),
+      ),
+    );
+
   Widget _whole() => LayoutBuilder(builder: (context, box) {
         final look = Look.of(context), wide = box.maxWidth >= 720, low = box.maxHeight < 700, tight = box.maxHeight < 480;
         const tabs = [(Icons.home_outlined, Icons.home_rounded, 'Home'), (Icons.menu_book_outlined, Icons.menu_book_rounded, 'Bible'), (Icons.auto_stories_outlined, Icons.auto_stories_rounded, 'Library'), (Icons.sticky_note_2_outlined, Icons.sticky_note_2_rounded, 'Notes'), (Icons.mic_none_rounded, Icons.mic_rounded, 'Audio'), (Icons.dataset_outlined, Icons.dataset_rounded, 'Browse'), (Icons.tune_rounded, Icons.tune_rounded, 'Settings')];
@@ -374,27 +399,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             for (final t in Tab.values)
               !_seen.contains(t)
                   ? const SizedBox.shrink()
-                  : TickerMode(enabled: _tab == t, child: Steady(hold: _tab != t, child: NotificationListener<NavigationNotification>(
-                      onNotification: (n) {
-                        if (_deep[t] != n.canHandlePop) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? setState(() => _deep[t] = n.canHandlePop) : null);
-                        return true;
-                      },
-                      child: HeroMode(
-                        enabled: false,
-                        child: Navigator(
-                          key: _navs[t],
-                          onGenerateRoute: (_) => MaterialPageRoute<void>(builder: (_) => switch (t) {
-                            Tab.home => Dashboard(ark: ark),
-                            Tab.bible => BibleTab(key: _bible, ark: ark),
-                            Tab.library => LibraryPage(key: _library, ark: ark),
-                            Tab.notes => NotesPage(key: _notes, ark: ark),
-                            Tab.audio => AudioPage(ark: ark),
-                            Tab.browse => BrowsePage(ark: ark),
-                            Tab.settings => SettingsPage(key: _settings, ark: ark),
-                          }),
-                        ),
-                      ),
-                    ))),
+                  : TickerMode(enabled: _tab == t, child: Steady(hold: _tab != t, child: _pages[t] ??= _pagesOf(t))),
           ])),
         );
         final alone = _alone, one = MediaQuery.textScalerOf(context).scale(10) > 15;

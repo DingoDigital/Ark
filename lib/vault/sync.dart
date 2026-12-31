@@ -163,7 +163,11 @@ class Sync {
           round.received += (await _receive(changes, save, () => has)).length;
           changes.clear();
           // Another format may count differently.
-          if ((check['n'] ?? firstFormat) == format && canonical(check['seen']) == canonical(vault.records.seen) && check['digest'] != await vault.records.digestBeside()) round.disagree = true;
+          if ((check['n'] ?? firstFormat) == format && canonical(check['seen']) == canonical(vault.records.seen)) {
+            // Written on meanwhile: then it's no longer about the same.
+            final (:seen, :digest) = await vault.records.digestBeside();
+            if (canonical(check['seen']) == canonical(seen) && check['digest'] != digest) round.disagree = true;
+          }
         }
       }
       round.received += (await _receive(changes, save, () => has)).length;
