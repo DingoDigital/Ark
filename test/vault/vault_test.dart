@@ -90,6 +90,43 @@ void main() {
     expect(File(path()).readAsBytesSync(), all);
   });
 
+  test('a vault of many saves, opened on several cores, is judged just as strictly', () async {
+    var v = await open();
+    final ends = <int>[];
+    for (var i = 0; i < 400; i++) {
+      await v.write([note('n${i % 90}', 'words $i')], local: {'x': i});
+      ends.add(File(path()).lengthSync());
+    }
+    final digest = v.records.digest;
+    await v.close();
+    final all = File(path()).readAsBytesSync();
+    v = await open();
+    expect((v.records.digest, v.local('x'), v.cutShort), (digest, 399, 0));
+    await v.write([note('more', 'after')]);
+    await v.close();
+    v = await open();
+    expect(v.records['note/more']!['text'], 'after');
+    await v.close();
+
+    // Cut off in the last save, by a few bytes and nearly whole.
+    for (final cut in [ends[398] + 3, ends[398] + 30, all.length - 1]) {
+      File(path()).writeAsBytesSync(all.sublist(0, cut));
+      v = await open();
+      expect((v.local('x'), v.cutShort), (398, cut - ends[398]));
+      await v.close();
+    }
+    // Damage anywhere else, or another key: refused, and nothing is changed.
+    for (final at in [ends[0] - 5, ends[99] - 5, ends[100] + 6, ends[250] - 20, ends[397] - 1]) {
+      final bad = [...all]..[at] ^= 1;
+      File(path()).writeAsBytesSync(bad);
+      await expectLater(open(), throwsA(isA<VaultError>()), reason: 'at $at');
+      expect(File(path()).readAsBytesSync(), bad);
+    }
+    File(path()).writeAsBytesSync(all);
+    await expectLater(open(Secret.fresh()), throwsA(isA<VaultError>()));
+    expect(File(path()).readAsBytesSync(), all);
+  });
+
   test('a stored file that was tampered with is refused', () async {
     final v = await open(), name = await v.keepFile([1, 2, 3]);
     final f = File('${path()}.files/$name'), bytes = f.readAsBytesSync();

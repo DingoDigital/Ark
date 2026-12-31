@@ -124,7 +124,17 @@ class Vault {
 
   Future<void> _read(Uint8List all) async {
     var at = _headSize;
+    final early = await _early(all);
     while (at < all.length) {
+      if (_pieces < early.length && early[_pieces] != null) {
+        final (piece, next) = early[_pieces]!;
+        final n = _known(piece, format);
+        if (n > _was) _was = n;
+        _take(piece);
+        _pieces++;
+        at = next;
+        continue;
+      }
       final left = all.length - at;
       final size = left < 4 ? 0 : ByteData.sublistView(all, at).getUint32(0);
       final whole = size >= sealRoom && left >= 4 + size;
@@ -154,6 +164,41 @@ class Vault {
       at += 4 + size;
     }
     await _file.setPosition(await _file.length());
+  }
+
+  // Every save is a piece, so there are thousands. A few at a time are opened
+  // beside each other; null, or a shorter list, where one doesn't open: that's
+  // for the careful way above to judge.
+  Future<List<(Map<String, Object?>, int)?>> _early(Uint8List all) async {
+    final starts = <int>[], view = ByteData.sublistView(all);
+    var at = _headSize;
+    while (at + 4 <= all.length) {
+      final size = view.getUint32(at);
+      if (size < sealRoom || at + 4 + size > all.length) break;
+      starts.add(at);
+      at += 4 + size;
+    }
+    if (starts.length < 150) return const [];
+    starts.add(at);
+    final key = Uint8List.fromList(await _key.extractBytes()), by = Platform.numberOfProcessors.clamp(1, 4), n = starts.length - 1;
+    final parts = await Future.wait([
+      for (var i = 0; i < by; i++) _some(Uint8List.sublistView(all, starts[n * i ~/ by], starts[n * (i + 1) ~/ by]), key, n * i ~/ by, starts[n * i ~/ by]),
+    ]);
+    return [for (final p in parts) ...p];
+  }
+
+  // On its own, so nothing else goes along.
+  static Future<List<(Map<String, Object?>, int)?>> _some(Uint8List part, Uint8List key, int first, int from) {
+    final mine = Uint8List.fromList(part);
+    return Isolate.run(() async {
+      final k = SecretKey(key), out = <(Map<String, Object?>, int)?>[], view = ByteData.sublistView(mine);
+      for (var at = 0; at < mine.length;) {
+        final end = at + 4 + view.getUint32(at), clear = await unseal(Uint8List.sublistView(mine, at + 4, end), k, _number(first + out.length));
+        out.add(clear == null ? null : (jsonDecode(utf8.decode(gzip.decode(clear))) as Map<String, Object?>, from + end));
+        at = end;
+      }
+      return out;
+    });
   }
 
   void _take(Map<String, Object?> piece) {
