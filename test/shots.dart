@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:ark/title_bar.dart';
 import 'package:ark/answer.dart';
+import 'package:ark/proof.dart';
 import 'package:ark/safe.dart';
 import 'package:ark/taking_out.dart';
 import 'package:ark/written.dart';
@@ -938,6 +939,12 @@ void main() {
         });
         await page(SafePage(ark: ark), 'B3-safe-well');
         await page(TakeOutPage(ark: ark), 'B4-take-out');
+        nav.push(MaterialPageRoute<void>(builder: (_) => ProofPage(ark: ark))).ignore();
+        await settle(t);
+        await t.tap(find.text('Check them'));
+        await settle(t, until: () => find.text('Check again').evaluate().isNotEmpty);
+        await shot(t, '$name-B5-proof');
+        await back();
         await t.runAsync(() => ark.setSync(false));
       });
       await part('written', () async {

@@ -36,6 +36,7 @@ import 'sound.dart';
 import 'spell.dart';
 import 'copies.dart';
 import 'study.dart';
+import 'recount.dart';
 import 'taking_out.dart' show clearTakenOut;
 import 'update.dart';
 import 'vault/change.dart';
@@ -318,6 +319,7 @@ class Ark extends ChangeNotifier {
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
     unawaited(clearTakenOut(this));
+    unawaited(recount().onError((_, _) {}));
     unawaited(_answers = _oldAnswers().onError((_, _) {}));
     unawaited(native.private(lock).onError((_, _) {}));
     unawaited(native.fast(fast).onError((_, _) {}));
@@ -430,6 +432,34 @@ class Ark extends ChangeNotifier {
     if (keep && ink != colour) await choose('ink', colour);
     return plan.id;
   }
+
+  /// Highlights made before Ark counted words just as JW Library does are put
+  /// on the words that were chosen (recount.dart). One article after another,
+  /// quietly; what can't be read now is tried again another time.
+  Future<void> recount() async {
+    if (_recounting || _vault == null) return;
+    _recounting = true;
+    try {
+      final old = OldWords(records);
+      for (final at in old.places.keys) {
+        if (_closed || !_recounted.add(at)) continue;
+        final place = Place.parse(at);
+        if (place.document == null) continue;
+        try {
+          final a = await shelf.article(await shelf.open(place.publication), place.document!);
+          await _write(old.edits(at, {for (final b in a.blocks) if (b.pid case final n? when b.runs.isNotEmpty) n: (text: b.text, skip: b.skip)}, counting.count), null);
+        } catch (_) {
+          // No connection, or a file that's on another device.
+          _recounted.remove(at);
+        }
+      }
+    } finally {
+      _recounting = false;
+    }
+  }
+
+  bool _recounting = false;
+  final _recounted = <String>{};
 
   /// The colour used last.
   int get ink => choice('ink', 1);
@@ -1146,7 +1176,10 @@ class Ark extends ChangeNotifier {
       _busy = false;
       // Nothing new: the screens needn't be worked out again.
       if (!_closed) {
-        if ('${records.seen}' != before || came) _changed();
+        if ('${records.seen}' != before || came) {
+          _changed();
+          unawaited(recount().onError((_, _) {}));
+        }
         steps.tell();
       }
     }

@@ -29,6 +29,10 @@ What was found on 2026-12-29, and what was built.
 A highlight is "words 3 to 9". How JW Library counts words isn't written down,
 so `Count` knows 16 ways (dashes, apostrophes, footnote signs, the verse's
 number) and `Count.best` takes the one under which the most highlights fit.
+Proven by his screenshot of 2026-12-31 (six highlights in one paragraph): "1:6" is one word, "1:3, 4" is three.
+Not proven either way: "144,000" (counted as three) and "5:3-5" (one). `lib/proof.dart` shows it on his own data:
+JW Library titles a note with the words it's on. Before 0.14 "1:6" was three; `lib/recount.dart` puts what Ark marked
+then right, once, and a mark's `count: 2` says it's done.
 A highlight that doesn't fit is a bar under the verse, never a guess. Settings,
 Reading says how many fit.
 

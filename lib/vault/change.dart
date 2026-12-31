@@ -69,7 +69,7 @@ const _rules = {
 
 /// Details nobody should be asked about: the later one is simply taken.
 /// Formatting never argues: it's carried over to whichever words win (rich.dart).
-const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized', 'section', 'sticky', 'under'};
+const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized', 'count', 'section', 'sticky', 'under'};
 
 /// Where a note belongs isn't argued about either; its highlight stays put.
 bool _calm(String kind, String field) => _quiet.contains(field) || kind == 'note' && const {'mark', 'place', 'block'}.contains(field) || kind == 'answer' && field == 'place';

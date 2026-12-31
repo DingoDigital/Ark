@@ -242,3 +242,7 @@
    Connect, himself as tester), three for Ark (its native iPhone parts, a build on a Mac, a push).
 91. [x] (0.14.0) "why is it that both times I imported into ark it said almost '6700 new', on both the pixel and tablet?"
    It counted what was new from that JW Library, places included. Now: what's new to Ark, notes and highlights by name.
+92. [x] (0.14.0) "there is an issue with the highlighting registration. It seems to get off fairly quickly" (screenshot, bug):
+   JW Library counts "1:6" as one word, Ark counted three. Highlights made in Ark after a reference are moved back onto their words.
+93. [x] (0.14.0) "give me a way to now make sure that all my current and future highlights will in fact be in the right place":
+   Settings, Safety, "Are highlights in place?" compares them with the titles JW Library gave their notes.

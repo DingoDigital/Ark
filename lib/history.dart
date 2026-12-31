@@ -8,6 +8,7 @@ import 'follow.dart';
 import 'go.dart';
 import 'look.dart';
 import 'parts.dart';
+import 'proof.dart';
 import 'safe.dart';
 import 'reading.dart';
 import 'rich.dart';
@@ -46,6 +47,7 @@ class Safekeeping extends StatelessWidget {
                 final s = Safe.of(ark), n = s.cares.where((c) => !c.soft).length;
                 return Line(icon: s.well ? Icons.verified_user_outlined : Icons.shield_outlined, title: 'Is everything safe?', under: s.well ? 'Yes. Your devices, JW Library and the last backup' : n == 1 ? 'One thing to look at' : '$n things to look at', end: arrow, onTap: () => push(SafePage(ark: ark)));
               }(),
+              Line(icon: Icons.fact_check_outlined, title: 'Are highlights in place?', under: 'Compared with JW Library\'s own words', end: arrow, onTap: () => push(ProofPage(ark: ark))),
             ]),
             panel([
               Line(icon: Icons.undo_rounded, title: 'What was done lately', under: 'Undo it, or look at earlier versions', end: arrow, onTap: () => push(Lately(ark: ark))),

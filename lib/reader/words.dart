@@ -5,11 +5,17 @@ import 'dart:math';
 /// tries each likely way on the highlights it holds and keeps the one that
 /// fits (docs/READER.md).
 class Count {
-  const Count({this.apostrophe = true, this.hyphen = true, this.signs = true, this.number = false});
+  const Count({this.apostrophe = true, this.hyphen = true, this.signs = true, this.number = false, this.verses = true});
 
   /// Whether "don't" and "well-known" are one word, whether each comma and
   /// quote counts, and whether the verse or paragraph number does.
   final bool apostrophe, hyphen, signs, number;
+
+  /// Whether "1:6" is one word. It is: a page with six highlights beside the
+  /// same page in JW Library proves it, and also that "1:3, 4" is three. Ark
+  /// counted it as three words before 0.14 ([old], see recount.dart).
+  final bool verses;
+  Count get old => Count(apostrophe: apostrophe, hyphen: hyphen, signs: signs, number: number, verses: false);
 
   static const usual = Count();
   static final all = [
@@ -22,6 +28,7 @@ class Count {
   ];
 
   static final _letter = RegExp(r'[\p{L}\p{N}\p{M}]', unicode: true);
+  static final _digit = RegExp(r'\d');
   static final _space = RegExp(r'[\s\u200b\u200c\u200d\u2060\ufeff\u00ad]');
 
   /// Where each word starts and ends in [text]. [skip]: letters that are
@@ -34,7 +41,7 @@ class Count {
         i++;
       } else if (letter(i)) {
         final from = i++;
-        while (letter(i) || (i < text.length && letter(i + 1) && (apostrophe && '\u2019\''.contains(text[i]) || hyphen && '-\u2011'.contains(text[i])))) {
+        while (letter(i) || (i < text.length && letter(i + 1) && (apostrophe && '\u2019\''.contains(text[i]) || hyphen && '-\u2011'.contains(text[i]) || verses && text[i] == ':' && _digit.hasMatch(text[i - 1]) && _digit.hasMatch(text[i + 1])))) {
           i++;
         }
         out.add((from, i));
@@ -107,9 +114,9 @@ class Count {
   }
 
   @override
-  bool operator ==(Object other) => other is Count && other.apostrophe == apostrophe && other.hyphen == hyphen && other.signs == signs && other.number == number;
+  bool operator ==(Object other) => other is Count && other.apostrophe == apostrophe && other.hyphen == hyphen && other.signs == signs && other.number == number && other.verses == verses;
   @override
-  int get hashCode => Object.hash(apostrophe, hyphen, signs, number);
+  int get hashCode => Object.hash(apostrophe, hyphen, signs, number, verses);
   @override
   String toString() => 'Count(apostrophe: $apostrophe, hyphen: $hyphen, signs: $signs, number: $number)';
 }

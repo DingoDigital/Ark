@@ -1,4 +1,5 @@
 import 'ark.dart' show Ark;
+import 'recount.dart' show OldWords;
 import 'vault/change.dart' show Record;
 import 'vault/vault.dart' show Edit;
 
@@ -39,8 +40,8 @@ typedef Words = List<Object?>;
     }
     if (!touched) continue;
     if (left.isNotEmpty) {
-      edits.add((kind: 'mark', id: m.id, fields: {'words': left, 'resized': true}));
-      if (tails.isNotEmpty) edits.add((kind: 'mark', id: Ark.newId(), fields: {'colour': m['colour'], 'place': place, 'words': tails}));
+      edits.add((kind: 'mark', id: m.id, fields: {'words': left, 'resized': true, 'count': OldWords.newCount}));
+      if (tails.isNotEmpty) edits.add((kind: 'mark', id: Ark.newId(), fields: {'colour': m['colour'], 'place': place, 'words': tails, 'count': OldWords.newCount}));
     } else if (id == null) {
       id = m.id;
     } else {
@@ -48,7 +49,7 @@ typedef Words = List<Object?>;
     }
   }
   final reused = id != null, own = id ?? Ark.newId();
-  edits.add((kind: 'mark', id: own, fields: {'colour': colour, 'words': words, if (reused) 'resized': true else 'place': place}));
+  edits.add((kind: 'mark', id: own, fields: {'colour': colour, 'words': words, 'count': OldWords.newCount, if (reused) 'resized': true else 'place': place}));
   return (edits: edits, id: own);
 }
 

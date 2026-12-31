@@ -37,6 +37,7 @@ final List<Setting> settings = [
     (Room.devices, 'This device\'s name', 'rename call'),
     (Room.devices, 'Main device', 'primary bookmarks'),
     (Room.safety, 'Is everything safe?', 'check health backup sync devices last ok status'),
+    (Room.safety, 'Are highlights in place?', 'check wrong words off shifted position marks'),
     (Room.safety, 'What was done lately', 'undo history deleted earlier versions restore bring back'),
     (Room.safety, 'Go back to a day', 'undo history restore time earlier'),
     (Room.safety, 'A backup every day', 'automatic copy daily'),
