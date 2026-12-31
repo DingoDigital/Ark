@@ -234,7 +234,7 @@
 86. [ ] "reassigning a location to a note is a bit of a pain ... adding a publication is hard." Use the link window for
    it: publication, page, paragraph and the words in the paragraph the note goes to, word by word.
 87. [ ] The link window: the quoted words chosen word by word; the reference itself stays at the paragraph.
-88. [ ] "when viewing a note on my pixel on viewing mode, then tapping on a specific word to edit it, the cursor ends up
+88. [x] "when viewing a note on my pixel on viewing mode, then tapping on a specific word to edit it, the cursor ends up
    somewhere other than where I tapped, and things kinda spaz out a little as the keyboard pops up."
 89. [x] New skill, "deep dive": one goal, one long session, pass after pass until there's little left to find; helps to
    shape the goal; the hub is told. (`docs/method/deep-dive/SKILL.md`)

@@ -341,7 +341,7 @@ class _RichViewState extends State<RichView> {
           }
           final base = head != null ? style.copyWith(fontSize: headSize(head, size), fontWeight: FontWeight.w700, height: 1.3) : done ? style.copyWith(color: look.quiet, decoration: TextDecoration.lineThrough) : style;
           final cites = go == null ? const <({int start, int end, Object to})>[] : go.ark.refs(l.words);
-          final spans = [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')], align = switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null };
+          final spans = [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: '')], align = switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null };
           // As the editor has it, so not a hair moves when the writing starts.
           final strut = StrutStyle.fromTextStyle(base), full = DefaultTextStyle.of(context).style.merge(base);
           Widget words = flows

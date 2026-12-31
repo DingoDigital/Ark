@@ -297,6 +297,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measure());
     _long = sheet.control.document.length;
     sheet.control.addListener(_moved);
     sheet.words = widget.ark.words;
@@ -322,6 +323,26 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     return e.getLocalRectForCaret(TextPosition(offset: sheet.control.selection.extentOffset.clamp(0, sheet.control.document.length - 1)));
   }
 
+  /// How far the page went since it was last laid out: the phone can say more
+  /// than once in a frame how high the keyboard is.
+  double _ahead = 0;
+
+  /// What stands between the page and the keyboard, as it was laid out last.
+  double _between = 0;
+  double get _taken {
+    final v = View.of(context);
+    return max(v.viewInsets.bottom, v.viewPadding.bottom) / v.devicePixelRatio;
+  }
+
+  double get _tall => View.of(context).physicalSize.height / View.of(context).devicePixelRatio;
+
+  /// Where the page ends on the screen.
+  double? get _low => switch (mounted ? Scrollable.maybeOf(context)?.context.findRenderObject() : null) {
+        final RenderBox b when b.attached && b.hasSize => b.localToGlobal(Offset(0, b.size.height)).dy,
+        _ => null,
+      };
+  void _measure() => switch (_low) { final e? => _between = max(sheet.under, _tall - _taken - e), null => null };
+
   /// The keyboard comes up a little with each frame. The page goes with it in
   /// that same frame, from when it would cover the cursor and never before:
   /// so the cursor stays put, or rides up on the keyboard, and never jumps.
@@ -329,12 +350,22 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
   void didChangeMetrics() {
     final r = _caret, at = Scrollable.maybeOf(context)?.position, e = sheet.editor.currentState?.renderEditor;
     if (r == null || e == null || at == null || !at.hasPixels) return;
-    final view = View.of(context), height = view.physicalSize.height / view.devicePixelRatio, keys = view.viewInsets.bottom / view.devicePixelRatio;
-    if (keys > 0) {
-      final over = e.localToGlobal(r.bottomLeft).dy + 26 - (height - keys - sheet.under);
-      if (over > 0) at.correctPixels(at.pixels + over);
+    if (View.of(context).viewInsets.bottom > 0) {
+      final over = e.localToGlobal(r.bottomLeft).dy + 26 - _ahead - (_tall - _taken - _between);
+      if (over > 0) {
+        at.correctPixels(at.pixels + over);
+        _ahead += over;
+      }
     }
-    _show(still: true);
+    // Only this moves the page while the keyboard moves: two that each find
+    // their own right place make it shake.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _ahead = 0;
+      if (!mounted) return;
+      _measure();
+      final r = _caret, edge = _low;
+      if (r != null && edge != null && (sheet.editor.currentState?.renderEditor.localToGlobal(r.bottomLeft).dy ?? 0) + 8 > edge) _show(still: true);
+    });
   }
 
   /// Scrolls the page just as far as the cursor needs, and usually not at all.

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:ark/ark.dart';
 import 'package:ark/go.dart';
@@ -110,6 +111,69 @@ void main() {
       expect(c.selection.baseOffset, c.document.toPlainText().indexOf('sigma'));
     });
   }
+
+  // From reading to writing on a page of its own: a long text with all sorts in it,
+  // empty lines too, scrolled down, on a real phone's screen, with other letters.
+  for (final (name, wide, dpr, text, face, letters) in const [('pixel', 412.0, 2.625, 1.0, '', 1.0), ('pixelbig', 412.0, 2.625, 1.15, '', 1.0), ('pixel130', 412.0, 2.625, 1.3, '', 1.0), ('nunito', 412.0, 2.625, 1.0, 'Nunito', 1.0), ('noto', 412.0, 2.625, 1.0, 'Noto Sans', 1.0), ('letters', 412.0, 2.625, 1.0, '', 1.1), ('pro', 448.0, 3.0, 1.0, '', 1.0)]) {
+    final size = Size(wide, 915);
+    for (final quoted in [name == 'pixel']) {
+      testWidgets('a word tapped while reading a note gets the cursor, and nothing jumps ($name)', (t) async {
+        final ark = await open(t, size, text: text, samples: false, bible: true);
+        t.view.devicePixelRatio = dpr; t.view.physicalSize = size * dpr; t.view.padding = FakeViewPadding(top: 40 * dpr, bottom: 48 * dpr); t.view.viewPadding = t.view.padding;
+        await t.runAsync(() async { if (face.isNotEmpty) await ark.choose('note face', face); await ark.choose('note size', letters); });
+        final r = Rich.ops([
+          for (var i = 0; i < 7; i++) ...[
+            {'insert': 'Alpha$i beta$i gamma$i delta$i epsilon$i zeta$i theta$i iota$i, Rom 12:2 and omega$i\n'},
+            {'insert': 'Firstly$i'}, const {'insert': '\n', 'attributes': {'list': 'bullet'}},
+            {'insert': 'Headline$i'}, const {'insert': '\n', 'attributes': {'header': 2}},
+            {'insert': 'Cited$i line'}, const {'insert': '\n', 'attributes': {'blockquote': true}},
+            const {'insert': '\n'},
+          ],
+        ]);
+        const put = Put(Place.verse(45, 12), block: [2, 2]);
+        await t.runAsync(() async {
+          final m = quoted ? await ark.highlight(put, [[2, 2, 0, 4]], 1) : null;
+          await ark.saveNote('n', title: 'Heading of this particular note', text: r.text, rich: r.kept, mark: m, colour: 1, put: m == null ? put : put.on(m, 1));
+        });
+        await to(t, 'Notes');
+        await t.tap(find.textContaining('Heading of').hitTestable().first);
+        await settle(t);
+        expect(find.byType(SheetField), findsNothing);
+        await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -260));
+        await t.pumpAndSettle();
+        double view() => t.view.physicalSize.height / t.view.devicePixelRatio;
+        final seen = words(t), low = seen.entries.where((e) => e.key.startsWith('theta') && e.value.$1.bottom < view() - 110 && e.value.$1.top > 120).last, was = low.value.$1;
+        await t.tapAt(was.center);
+        await t.pump();
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(milliseconds: 16));
+          expect((words(t)[low.key]!.$1.top - was.top).abs(), lessThan(1), reason: 'frame $i');
+        }
+        final s = t.widget<SheetField>(find.byType(SheetField)).sheet, at = s.control.document.toPlainText().indexOf(low.key);
+        expect(s.control.selection.baseOffset, inInclusiveRange(at, at + low.key.length));
+        var last = was.top;
+        var going = 0;
+        {
+          for (var k = 0; k <= 320; k += 16) {
+            // Said in two goes, as a phone can.
+            t.view.viewInsets = FakeViewPadding(bottom: k * dpr); t.view.padding = FakeViewPadding(top: 40 * dpr, bottom: max(0.0, 48.0 - k) * dpr);
+            await t.pump(const Duration(milliseconds: 8));
+            final now = words(t)[low.key]!.$1.top;
+            expect(now, lessThanOrEqualTo(last + .6), reason: 'only up, at $k');
+            expect(last - now, lessThan(17), reason: 'no faster than the keyboard, at $k');
+            if (last - now > .6) going++;
+            if (going > 1) expect(last - now, closeTo(16, .6), reason: 'evenly, at $k');
+            last = now;
+          }
+        }
+        await t.pumpAndSettle();
+        expect(words(t)[low.key]!.$1.top, closeTo(last, 1));
+        expect(s.control.selection.baseOffset, inInclusiveRange(at, at + low.key.length));
+        expect(t.takeException(), isNull);
+      });
+    }
+  }
+
 
   testWidgets('the keyboard comes up without a jump, and the page goes up while lines are typed', (t) async {
     final ark = await open(t, phone, samples: false, bible: true);
