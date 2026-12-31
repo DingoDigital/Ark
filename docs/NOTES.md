@@ -305,3 +305,9 @@ How each area works and why. Read the section before changing it.
 ## Speed on desktop
 - Highlights were repainted with all the text on every frame. Each passage is a
   `RepaintBoundary` now, and Windows is asked for the fast graphics card.
+
+## The installer (`tool/windows.iss`)
+- The wizard's own buttons are parked outside the window, never hidden: a silent update
+  presses them, and by hand Ark presses "Next" itself. It must go on in all three ways:
+  silent, by hand, and by hand while Ark is open (the build tries each).
+- To try it without Windows: Inno Setup from the NuGet package `Tools.InnoSetup`, under wine.

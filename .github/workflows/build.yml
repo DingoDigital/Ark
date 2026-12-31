@@ -153,8 +153,8 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           function Shot($to) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\$to") }
           function Running { @(Get-Process ark -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$app\ark.exe" }) }
-          $s = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', "/LOG=$pwd\setup1.log" -PassThru
-          # The installer's own window, while it's there.
+          # Opened by hand, as someone would: it goes on by itself, with nothing to press.
+          $s = Start-Process $setup -ArgumentList "/LOG=$pwd\setup1.log" -PassThru
           foreach ($n in 1..6) { Start-Sleep -Milliseconds 700; if (-not $s.HasExited) { Shot "setup-$n.png" } }
           if (-not $s.WaitForExit(120000) -or $s.ExitCode) { throw "It didn't install ($($s.ExitCode))" }
           Start-Sleep 12; $old = Running
@@ -176,6 +176,11 @@ jobs:
           Start-Sleep 8; $now = Running
           if (Test-Path "$app\data\left-over.txt") { throw "The files weren't replaced" }
           if ($now.Count -ne 1 -or $now[0].Id -eq $old[0].Id) { throw "The new one didn't open: $($now.Count)" }
+          # Opened by hand while Ark is running: it closes Ark, and nothing is asked.
+          $s = Start-Process $setup -ArgumentList "/LOG=$pwd\setup3.log" -PassThru
+          if (-not $s.WaitForExit(90000) -or $s.ExitCode) { Shot 'setup-stuck.png'; Get-Content setup3.log -Tail 40; throw "By hand it didn't go on ($($s.ExitCode))" }
+          Start-Sleep 8; $old = $now; $now = Running
+          if ($now.Count -ne 1 -or $now[0].Id -eq $old[0].Id) { throw "By hand, the new one didn't open: $($now.Count)" }
           $now | Stop-Process
           if (-not (Test-Path "$app\unins000.exe")) { throw "Ark couldn't tell it's the installed one" }
           # The portable one: unpacked elsewhere, it opens and stays open.
