@@ -23,6 +23,7 @@ import 'look.dart';
 import 'loose.dart';
 import 'motion.dart';
 import 'options.dart';
+import 'out/share.dart';
 import 'parts.dart';
 import 'player.dart';
 import 'reading.dart';
@@ -31,6 +32,7 @@ import 'scripture.dart';
 import 'spell.dart';
 import 'under.dart';
 import 'study.dart';
+import 'talk.dart';
 import 'vault/change.dart' show canonical;
 
 export 'ark.dart' show publicationNameOf, putName;
@@ -372,7 +374,8 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         minHeight: minHeight,
         onTapOutsideEnabled: false,
         textSpanBuilder: citedSpan,
-        contextMenuBuilder: (context, s) => WordMenu(s.contextMenuAnchors, [
+        // The menu's own place is gone by the time one of these is done.
+        contextMenuBuilder: (_, s) => WordMenu(s.contextMenuAnchors, [
           // Without anything chosen there's nothing to cut or copy.
           for (final i in s.contextMenuButtonItems) if (!sheet.control.selection.isCollapsed || (i.type != ContextMenuButtonType.cut && i.type != ContextMenuButtonType.copy)) i,
         ], gone: () => s.mounted ? s.hideToolbar(false) : null, more: [
@@ -1268,6 +1271,15 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
 
   /// Its earlier versions. It closes first: what's brought back is there when
   /// it's opened again.
+  Future<void> share() async {
+    saveNow();
+    await _last;
+    final n = mounted ? ark.study.notes.where((n) => n.id == widget.id).firstOrNull : null;
+    if (!mounted) return;
+    if (n == null) return say(context, 'Nothing is written here yet.');
+    await shareNote(context, ark, n);
+  }
+
   Future<void> versions() async {
     final nav = Navigator.of(context);
     saveNow();
@@ -1388,6 +1400,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
                 More([
                   if (!_titled || _echo) (Icons.title_rounded, 'Add a title', _retitle),
                   (Icons.drive_file_move_outlined, 'Move to another place', move),
+                  (Icons.ios_share_rounded, 'Print or share', share),
                   (Icons.history_rounded, 'Earlier versions', versions),
                   (Icons.delete_outline_rounded, 'Delete note', delete),
                 ]),
@@ -1694,6 +1707,25 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (id != null && mounted) _add(ClipPart(id));
   }
 
+  /// What stands here now, kept, for what's done with a whole study.
+  Future<Leaf?> _now() async {
+    saveNow();
+    await _last;
+    final p = ark.study.page(_id);
+    if (mounted && p == null) say(context, 'Nothing is written here yet.');
+    return mounted ? p : null;
+  }
+
+  Future<void> _share() async {
+    final p = await _now();
+    if (p != null && mounted) await shareLeaf(context, ark, p);
+  }
+
+  Future<void> _talk() async {
+    final p = await _now();
+    if (p != null && mounted) await giveTalk(context, ark, p);
+  }
+
   /// Its earlier versions. If one is brought back, that's what stands here.
   Future<void> _history() async {
     saveNow();
@@ -1727,9 +1759,24 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     }
   }
 
+  /// Whether it's to come from the camera; null if neither.
+  Future<bool?> _photoFrom() => lift<bool>(
+        context: context,
+        builder: (context) => SafeArea(
+          top: false,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Line(title: 'Photos', under: 'One that\'s on this phone', icon: Icons.photo_library_outlined, tone: 1, onTap: () => Navigator.pop(context, false)),
+            Line(title: 'Camera', under: 'Take one now', icon: Icons.photo_camera_outlined, tone: 3, onTap: () => Navigator.pop(context, true)),
+            const SizedBox(height: 12),
+          ]),
+        ),
+      );
+
   Future<void> _pickPicture() async {
     try {
-      final b = await ark.native.pickPicture();
+      final from = ark.native.camera ? await _photoFrom() : null;
+      if (ark.native.camera && from == null) return;
+      final b = from == null ? await ark.native.pickPicture() : await ark.native.photo(camera: from);
       if (b != null) await _picture(b);
     } on PlatformException catch (e) {
       if (mounted) say(context, e.message ?? 'That didn\'t work.');
@@ -1869,7 +1916,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
           ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()),
           Tops([
             if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
-            More([(Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
+            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
             if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
           ]),
         ],

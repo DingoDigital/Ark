@@ -18,10 +18,11 @@ import 'reading.dart';
 import 'rich.dart' show Bubble;
 import 'scripture.dart';
 import 'study.dart';
+import 'written.dart';
 
 /// One verse or paragraph, and everything on it.
 class Passage {
-  const Passage({required this.id, this.block, this.number, this.marks = const [], this.notes = const [], this.pages = const [], this.put, this.name = '', this.addLabel, this.bars = 0, this.onOpen, this.onCopy, this.picture});
+  const Passage({required this.id, this.block, this.number, this.marks = const [], this.notes = const [], this.elsewhere = const [], this.put, this.name = '', this.addLabel, this.bars = 0, this.onOpen, this.onCopy, this.picture});
 
   /// The verse or paragraph; 0 is the whole chapter or article.
   final int id;
@@ -29,7 +30,9 @@ class Passage {
   final String? number;
   final List<Mark> marks;
   final List<Note> notes;
-  final List<Leaf> pages;
+
+  /// What's written about it in other places: [Note]s, [Leaf]s and [Answer]s.
+  final List<Object> elsewhere;
 
   /// Where a note written here goes. Null: nothing can be added.
   final Put? put;
@@ -187,6 +190,7 @@ mixin Picking<T extends StatefulWidget> on State<T> {
       Opt(Icons.copy_rounded, 'Copy', () => copy(k)),
       if (p.put?.place != null) Opt(Icons.bubble_chart_outlined, 'Put it in a study', () => toStudy(k)),
       if (_canBook(k)) Opt(markedAt(pickArk, p.put!) == null ? Icons.bookmark_add_outlined : Icons.bookmark_remove_outlined, markedAt(pickArk, p.put!) != null ? 'Take the bookmark off' : bible ? 'Bookmark this verse' : 'Bookmark this paragraph', () => _book(k)),
+      if (bible && (p.elsewhere.isNotEmpty || p.notes.isNotEmpty)) Opt(Icons.manage_search_rounded, 'What I\'ve written about it', () => showWritten(context, pickArk, p.put!.place!, p.id)),
       if (whole && p.onOpen != null) Opt(Icons.open_in_new_rounded, 'Open in JW Library', () => p.onOpen!()),
       if (k.mark != null) ...[null, Opt(Icons.format_color_reset_rounded, 'Take the highlight off', () => remove(k.mark!), grave: true)],
     ]);

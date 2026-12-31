@@ -814,7 +814,7 @@ void main() {
     expect(find.text('Romans 12:2'), findsOneWidget);
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await settle(t, until: () => ark.study.pages.isNotEmpty);
-    expect(ark.study.mentions(45, 12).keys, [2]);
+    expect(ark.mentions(45, 12).keys, [2]);
     expect(ark.study.pages.single.text, 'See Rom. 12:2');
     expect(ark.study.pages.single.rich.lines.first.pieces.first.style, {'bold': true});
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);

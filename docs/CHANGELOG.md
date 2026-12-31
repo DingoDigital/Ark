@@ -226,3 +226,11 @@
 80. [x] 2026-12-31 (0.13.4). A bookmark on one verse, from a tap or a right click on it.
 81. [x] 2026-12-31 (0.13.4). The format bar glides to its new length after "+"; so do the tag suggestions,
    the bar over marked words and the steps of joining a device.
+82. [ ] From the planner, 2026-12-31: Give the talk from Ark; Is everything safe?; Take everything out;
+   What else have I written about this?; Print or share a page. "Show me before pushing."
+83. [ ] Android: adding a photo to a study offers Photos or Camera.
+84. [ ] "Link a Scripture in context menu while holding down text doesn't do anything."
+85. [ ] On a tablet some boxes (such as the one to link a scripture) go under the navigation buttons.
+86. [ ] "reassigning a location to a note is a bit of a pain ... adding a publication is hard." Use the link window for
+   it: publication, page, paragraph and the words in the paragraph the note goes to, word by word.
+87. [ ] The link window: the quoted words chosen word by word; the reference itself stays at the paragraph.

@@ -1,5 +1,6 @@
 package com.dingo.ark
 
+import android.Manifest
 import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
@@ -17,8 +18,16 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.os.PowerManager
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.Display
@@ -44,6 +53,9 @@ class MainActivity : FlutterFragmentActivity() {
     private var picking: MethodChannel.Result? = null
     private var sharing: MethodChannel.Result? = null
     private var toSave: ByteArray? = null
+    private var fileToSave: File? = null
+    private var taking: MethodChannel.Result? = null
+    private var photo: File? = null
     private var saving: MethodChannel.Result? = null
 
     override fun onCreate(state: Bundle?) {
@@ -109,8 +121,10 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "take" -> take(result)
                     "pick" -> pick(result)
+                    "photo" -> photo(call.arguments == true, result)
+                    "print" -> print(call.argument("name")!!, call.argument("bytes")!!, result)
                     "share" -> share(call.argument("name")!!, call.argument("bytes")!!, result)
-                    "save" -> save(call.argument("name")!!, call.argument("bytes")!!, result)
+                    "save" -> save(call.argument("name")!!, call.argument("bytes"), call.argument<String>("path")?.let { File(it) }, result)
                     // A locked Ark doesn't show in the recent apps either, nor in screenshots.
                     "private" -> {
                         if (call.arguments == true) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -194,6 +208,97 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    /** A picture out of the phone's photos, or a new one from its camera app. That one is only in Ark's own cache, and
+     * gone from there as soon as it's read. */
+    private fun photo(camera: Boolean, result: MethodChannel.Result) {
+        taking?.success(null)
+        taking = result
+        // Ark reads QR codes with the camera, so Android wants its leave for this as well.
+        if (camera && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return requestPermissions(arrayOf(Manifest.permission.CAMERA), PHOTO)
+        takePhoto(camera)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun takePhoto(camera: Boolean) {
+        val result = taking ?: return
+        try {
+            if (camera) {
+                val file = File(shared(), "photo-${System.currentTimeMillis()}.jpg")
+                val at = FileProvider.getUriForFile(this, "$packageName.shared", file)
+                val ask = Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, at).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                ask.clipData = ClipData.newRawUri("photo", at)
+                photo = file
+                startActivityForResult(ask, PHOTO)
+            } else if (Build.VERSION.SDK_INT >= 33) startActivityForResult(Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*"), PHOTO)
+            else startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), PHOTO)
+        } catch (e: Throwable) {
+            taking = null
+            photo = null
+            result.error("photo", if (camera) "This phone has no camera app that Ark can use." else "This phone has no list of photos to choose from.", null)
+        }
+    }
+
+    override fun onRequestPermissionsResult(code: Int, asked: Array<out String>, answers: IntArray) {
+        super.onRequestPermissionsResult(code, asked, answers)
+        if (code != PHOTO) return
+        if (answers.firstOrNull() == PackageManager.PERMISSION_GRANTED) return takePhoto(true)
+        taking?.error("photo", "Ark may not use the camera. Allow it in the phone's settings, Apps, Ark, Permissions.", null)
+        taking = null
+    }
+
+    private fun tookPhoto(answer: Int, data: Intent?) {
+        val result = taking ?: return
+        val file = photo
+        taking = null
+        photo = null
+        if (file == null) return data?.data.let { if (answer != Activity.RESULT_OK || it == null) result.success(null) else read(it, result) }
+        thread {
+            try {
+                val bytes = if (answer == Activity.RESULT_OK && file.length() > 0) file.readBytes() else null
+                runOnUiThread { result.success(bytes?.let { mapOf("name" to "photo.jpg", "bytes" to it) }) }
+            } catch (e: Throwable) {
+                runOnUiThread { result.error("photo", "That photo couldn't be read. Try it again.", null) }
+            } finally {
+                file.delete()
+            }
+        }
+    }
+
+    /** Android's own print window, for a PDF. */
+    private fun print(name: String, bytes: ByteArray, result: MethodChannel.Result) {
+        try {
+            getSystemService(PrintManager::class.java).print(name, object : PrintDocumentAdapter() {
+                override fun onLayout(old: PrintAttributes?, new: PrintAttributes, stop: CancellationSignal?, back: LayoutResultCallback, extras: Bundle?) {
+                    if (stop?.isCanceled == true) back.onLayoutCancelled()
+                    else back.onLayoutFinished(PrintDocumentInfo.Builder("$name.pdf").setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT).build(), old != new)
+                }
+
+                override fun onWrite(pages: Array<out PageRange>, to: ParcelFileDescriptor, stop: CancellationSignal?, back: WriteResultCallback) {
+                    thread {
+                        try {
+                            ParcelFileDescriptor.AutoCloseOutputStream(to).use { it.write(bytes) }
+                            runOnUiThread { back.onWriteFinished(arrayOf(PageRange.ALL_PAGES)) }
+                        } catch (e: Throwable) {
+                            runOnUiThread { back.onWriteFailed(null) }
+                        }
+                    }
+                }
+            }, null)
+            result.success(true)
+        } catch (e: Throwable) {
+            result.error("print", "This phone can't print. Save the PDF instead.", null)
+        }
+    }
+
+    private fun kindOf(name: String) = when (name.substringAfterLast('.').lowercase()) {
+        "pdf" -> "application/pdf"
+        "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        "html" -> "text/html"
+        "txt" -> "text/plain"
+        "zip" -> "application/zip"
+        else -> "application/octet-stream"
+    }
+
     private fun shared() = File(cacheDir, "shared").apply { mkdirs() }
 
     /** The share menu with a file. Answers true once an app was chosen: what that app does with it can't be known. */
@@ -205,7 +310,7 @@ class MainActivity : FlutterFragmentActivity() {
                 shared().listFiles()?.forEach { it.delete() }
                 val file = File(shared(), name).apply { writeBytes(bytes) }
                 val at = FileProvider.getUriForFile(this, "$packageName.shared", file)
-                val send = Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val send = Intent(Intent.ACTION_SEND).setType(kindOf(name)).putExtra(Intent.EXTRA_STREAM, at).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 send.clipData = ClipData.newRawUri(name, at)
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
                 val told = PendingIntent.getBroadcast(this, 0, Intent(CHOSEN).setPackage(packageName), flags)
@@ -227,11 +332,13 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
-    private fun save(name: String, bytes: ByteArray, result: MethodChannel.Result) {
+    /** [bytes], or what's in [file], where that's too much to hold at once. */
+    private fun save(name: String, bytes: ByteArray?, file: File?, result: MethodChannel.Result) {
         saving?.success(false)
         toSave = bytes
+        fileToSave = file
         saving = result
-        val ask = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name)
+        val ask = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(kindOf(name)).putExtra(Intent.EXTRA_TITLE, name)
         try {
             @Suppress("DEPRECATION") startActivityForResult(ask, SAVE)
         } catch (e: Throwable) {
@@ -261,16 +368,19 @@ class MainActivity : FlutterFragmentActivity() {
             }, 1000)
             return
         }
+        if (code == PHOTO) return tookPhoto(answer, data)
         if (code != SAVE) return
         val result = saving ?: return
         val bytes = toSave
+        val file = fileToSave
         saving = null
         toSave = null
+        fileToSave = null
         val to = data?.data
-        if (answer != Activity.RESULT_OK || to == null || bytes == null) return result.success(false)
+        if (answer != Activity.RESULT_OK || to == null || bytes == null && file == null) return result.success(false)
         thread {
             try {
-                contentResolver.openOutputStream(to, "wt")!!.use { it.write(bytes) }
+                contentResolver.openOutputStream(to, "wt")!!.use { out -> if (bytes != null) out.write(bytes) else file!!.inputStream().use { it.copyTo(out) } }
                 runOnUiThread { result.success(true) }
             } catch (e: Throwable) {
                 runOnUiThread { result.error("save", "The file couldn't be written.", null) }
@@ -357,6 +467,7 @@ class MainActivity : FlutterFragmentActivity() {
         const val SAVE = 7301
         const val PICK = 7302
         const val SHARE = 7303
+        const val PHOTO = 7304
     }
 }
 

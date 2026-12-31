@@ -11,7 +11,7 @@ import 'ark.dart';
 class Awake {
   Awake(this.ark);
   final Ark ark;
-  final _open = <Object>{};
+  final _open = <Object>{}, _always = <Object>{};
   DateTime _last = DateTime.now();
   Timer? _end;
   bool on = false;
@@ -32,6 +32,12 @@ class Awake {
     look();
   }
 
+  /// For a page the screen may never go dark on, whatever was chosen: while a
+  /// talk is given nobody touches it for a long time.
+  void always(Object page, bool open) {
+    if (open ? _always.add(page) : _always.remove(page)) look();
+  }
+
   void _touch(PointerEvent _) => touched();
   bool _key(KeyEvent _) {
     touched();
@@ -47,8 +53,8 @@ class Awake {
   void look() {
     _end?.cancel();
     _end = null;
-    final left = Duration(minutes: minutes) - DateTime.now().difference(_last), stay = _open.isNotEmpty && minutes > 0 && left > Duration.zero;
-    if (stay) _end = Timer(left + const Duration(seconds: 1), look);
+    final left = Duration(minutes: minutes) - DateTime.now().difference(_last), a = _open.isNotEmpty && minutes > 0 && left > Duration.zero, stay = a || _always.isNotEmpty;
+    if (a) _end = Timer(left + const Duration(seconds: 1), look);
     if (stay == on) return;
     on = stay;
     ark.native.awake(on).onError((_, _) {});

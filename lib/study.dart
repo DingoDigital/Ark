@@ -99,7 +99,6 @@ class Leaf {
   /// The title, or failing that its first words.
   String get name => title.isNotEmpty ? title : plain.trim().isEmpty ? 'No title' : glance(plain.trim().split('\n').first);
   final DateTime changed;
-  late final verses = versesIn('$title\n$plain\n$laid');
 }
 
 String laidIn(Leaf p) => p.laid.isEmpty ? p.plain : '${p.plain}\n${p.laid}';
@@ -307,15 +306,60 @@ class Study {
   List<Note> onDocument(int id) => notes.where((n) => n.at?.document == id).toList();
   late final List<Note> loose = notes.where((n) => n.at == null && n.book == null).toList();
 
-  /// Pages that mention a verse of this chapter, by verse.
-  Map<int, List<Leaf>> mentions(int book, int chapter) {
-    final out = <int, List<Leaf>>{};
-    for (final p in pages) {
-      for (final v in p.verses) {
-        if (v.book == book && v.chapter == chapter && !(out[v.verse]?.contains(p) ?? false)) (out[v.verse] ??= []).add(p);
-      }
+  /// What each [Note], [Leaf] and [Answer] cites, once it's been read for it.
+  static final _cited = Expando<List<Cite>>();
+  static final _digit = RegExp(r'\d');
+
+  /// Those that weren't read for that yet, and their words.
+  late final Map<Object, String> uncited = () {
+    final out = <Object, String>{};
+    for (final o in <Object>[...notes, ...pages, for (final all in answers.values) ...all]) {
+      if (_cited[o] != null) continue;
+      final t = wordsOf(o);
+      // Nothing without a number refers to anything.
+      _digit.hasMatch(t) ? out[o] = t : _cited[o] = const [];
     }
     return out;
+  }();
+
+  static void learn(Object o, List<Cite> cites) => _cited[o] = cites;
+
+  /// Everything there is to read in one of them.
+  static String wordsOf(Object o) => switch (o) { final Note n => '${n.title}\n${n.text}', final Leaf p => '${p.title}\n${p.plain}\n${p.laid}', final Answer a => a.text, _ => '' };
+
+  late final Map<(int, int), List<(Cite, Object)>> _citing = () {
+    final out = <(int, int), List<(Cite, Object)>>{};
+    void take(Object o) {
+      for (final c in _cited[o] ?? const <Cite>[]) {
+        if (c.verses.isNotEmpty) (out[(c.book, c.chapter)] ??= []).add((c, o));
+      }
+    }
+
+    notes.forEach(take);
+    pages.forEach(take);
+    for (final a in answers.values) {
+      a.forEach(take);
+    }
+    return out;
+  }();
+
+  /// What says something about a verse without being attached to it.
+  List<Object> elsewhereOn(int book, int chapter, int verse) => {
+        for (final (c, o) in _citing[(book, chapter)] ?? const <(Cite, Object)>[])
+          if (c.has(verse) && !(o is Note && o.book == book && o.chapter == chapter && o.verse == verse)) o,
+      }.toList();
+
+  /// The verses to show that at. A long passage, such as a whole chapter, is
+  /// only shown at its first verse, though the others know of it too.
+  Map<int, List<Object>> mentions(int book, int chapter) {
+    final at = <int>{
+      for (final (c, _) in _citing[(book, chapter)] ?? const <(Cite, Object)>[])
+        for (final (a, b) in c.verses) ...[a, if (b - a < 5) for (var v = a + 1; v <= b; v++) v],
+    };
+    return {
+      for (final v in at)
+        if (elsewhereOn(book, chapter, v) case final all when all.isNotEmpty) v: all,
+    };
   }
 
   late final Map<int, int> _notesIn = _count(notes.map((n) => n.book));

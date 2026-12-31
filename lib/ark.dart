@@ -982,7 +982,7 @@ class Ark extends ChangeNotifier {
       final r = records['audio/$id'];
       if (r != null && (r['ms'] as int? ?? 0) == 0) unawaited(save([(kind: 'audio', id: id, fields: {'ms': d.inMilliseconds})]));
     };
-  late final Tape tape = Tape(sound, '$folder/recording.m4a', (bytes, length, wave) => addAudio(bytes, _recordingName(DateTime.now()), 'm4a', length: length, wave: wave), awake: native.recording);
+  late final Tape tape = Tape(sound, '$folder/recording.m4a', (bytes, length, wave) => addAudio(bytes, [if (tape.of.isNotEmpty) tape.of, _recordingName(DateTime.now())].join(', '), 'm4a', length: length, wave: wave), awake: native.recording);
 
   List<Recorded> get clips => [
         for (final r in records.of('audio'))
@@ -1228,6 +1228,33 @@ class Ark extends ChangeNotifier {
       for (final p in pubsIn(text)) if (verses.every((c) => c.end <= p.start || c.start >= p.end)) (start: p.start, end: p.end, to: p),
     ]..sort((a, b) => a.start.compareTo(b.start));
   }
+
+  bool _reading = false;
+
+  /// What's written elsewhere about the verses of a chapter. The first time a
+  /// long shelf of notes is read through for it, that's done beside the screen.
+  Map<int, List<Object>> mentions(int book, int chapter) {
+    final now = study, more = now.uncited;
+    if (more.isNotEmpty && more.length <= 40) {
+      more.forEach((o, t) => Study.learn(o, citesIn(t)));
+      more.clear();
+    } else if (more.isNotEmpty && !_reading) {
+      _reading = true;
+      final all = more.keys.toList();
+      _citesOf(more.values.toList()).then((c) {
+        for (final (i, o) in all.indexed) {
+          Study.learn(o, c[i]);
+        }
+      }, onError: (_) {}).whenComplete(() {
+        _reading = false;
+        _study = null;
+        notifyListeners();
+      });
+    }
+    return now.mentions(book, chapter);
+  }
+
+  static Future<List<List<Cite>>> _citesOf(List<String> all) => Isolate.run(() => [for (final t in all) citesIn(t)]);
 
   List<Cite> cites(String text) => citesIn(text, last: bible == null ? null : (b, c) => bible!.chapter(b, c).keys.lastOrNull ?? 176);
 

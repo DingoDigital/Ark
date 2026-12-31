@@ -38,6 +38,26 @@ class TestNative extends Native {
   Future<String?> pickFolder() async => chosen;
   @override
   Future<Uint8List?> pickPicture() async => picture;
+
+  /// Whether the photo came from the camera, for each that was taken.
+  final photos = <bool>[];
+  @override
+  bool get camera => phone;
+  @override
+  Future<Uint8List?> photo({required bool camera}) async {
+    photos.add(camera);
+    return picture;
+  }
+
+  String? printed, savedAs;
+  @override
+  Future<bool> print(String name, Uint8List pdf) async => (printed = name).isNotEmpty;
+  @override
+  Future<bool> saveFile(String name, String path) async {
+    savedAs = name;
+    saved = File(path).readAsBytesSync();
+    return true;
+  }
   @override
   Future<(String, Uint8List)?> pickSound() async => sound;
   @override
@@ -74,6 +94,7 @@ class TestNative extends Native {
   @override
   Future<bool> save(String name, Uint8List bytes) async {
     saved = bytes;
+    savedAs = name;
     return true;
   }
 

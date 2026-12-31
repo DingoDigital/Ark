@@ -195,6 +195,9 @@ Future<T?> pop<T>({required BuildContext context, required WidgetBuilder builder
   );
 }
 
+/// The keyboard's room is made already, so nothing inside makes it again.
+Widget _clear(BuildContext context, WidgetBuilder builder) => MediaQuery.removeViewInsets(context: context, removeBottom: true, child: Builder(builder: builder));
+
 /// A sheet from the bottom on a phone, with a handle to pull it down by. On a
 /// wide window the same in the middle.
 Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builder, double width = 520, double tall = .9}) {
@@ -204,10 +207,11 @@ Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builde
       context: context,
       builder: (context) => Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          // Clear of the keyboard as well, on a tablet.
+          padding: EdgeInsets.fromLTRB(24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: width),
-            child: Material(color: card, elevation: 18, shadowColor: Colors.black.withValues(alpha: .4), shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(30)), clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.only(top: 10), child: Builder(builder: builder))),
+            child: Material(color: card, elevation: 18, shadowColor: Colors.black.withValues(alpha: .4), shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(30)), clipBehavior: Clip.antiAlias, child: Padding(padding: const EdgeInsets.only(top: 10), child: _clear(context, builder))),
           ),
         ),
       ),
@@ -225,7 +229,8 @@ Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builde
     shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
     clipBehavior: Clip.antiAlias,
     sheetAnimationStyle: AnimationStyle(duration: takes(context, 300), reverseDuration: takes(context, 220), curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic),
-    builder: (context) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: Builder(builder: builder)),
+    // Clear of the keyboard, and of the buttons to find one's way at the foot.
+    builder: (context) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: SafeArea(top: false, child: _clear(context, builder))),
   );
 }
 

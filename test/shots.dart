@@ -568,6 +568,46 @@ void main() {
         await settle(t);
         await back();
       });
+      await part('talk', () async {
+        const some = 'These words were made up to fill a paragraph, so there is something to say here beside Romans 12:2. ';
+        final r = Rich.ops([
+          {'insert': 'Introduction (2 min)'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': '${some * 2}\n'}, {'insert': 'Read Matthew 6:33'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Ask what they think'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, //
+          {'insert': 'Why it matters (5 min)'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': '${some * 5}\n'}, {'insert': 'What to do (3 min)'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': '${some * 4}\n'}, //
+        ]);
+        await t.runAsync(() => ark.savePage('talk', title: 'Keep on seeking', text: r.text, rich: r.kept, section: 'Talks'));
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('talk')))).ignore();
+        await settle(t);
+        await t.tap(find.byTooltip('More to do').hitTestable());
+        await settle(t);
+        await shot(t, '$name-A0-talk-menu');
+        await t.tap(find.text('Print or share'));
+        await settle(t);
+        await shot(t, '$name-A1-share');
+        t.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(t);
+        await t.tap(find.byTooltip('More to do').hitTestable());
+        await settle(t);
+        await t.tap(find.text('Give the talk'));
+        await settle(t);
+        await t.tap(find.byTooltip('Start the clock'));
+        await t.pump(const Duration(milliseconds: 1300));
+        await shot(t, '$name-A2-talk');
+        await t.tap(find.byTooltip('Stop the clock'));
+        await settle(t);
+        await t.tap(find.byTooltip('Finish'));
+        await settle(t);
+        await shot(t, '$name-A3-talk-took');
+        await t.tap(find.text('Once more'));
+        await settle(t);
+        await t.tap(find.byTooltip('Letters, time and recording'));
+        await settle(t);
+        await shot(t, '$name-A4-talk-set');
+        t.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(t);
+        await t.tap(find.byTooltip('Leave'));
+        await settle(t);
+        await back();
+      });
       await part('loose', () async {
         const some = 'These words were made up to fill a paragraph, so there is somthing that goes around whatever lies on the page beside Romans 12:2. ';
         await t.runAsync(() async {

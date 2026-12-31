@@ -13,10 +13,12 @@ import 'history.dart';
 import 'jw/place.dart' show isOwnPlace, publicationName;
 import 'look.dart';
 import 'motion.dart';
+import 'out/share.dart';
 import 'parts.dart';
 import 'reader/quote.dart';
 import 'scripture.dart';
 import 'study.dart';
+import 'talk.dart';
 import 'writing.dart';
 
 /// Menus for a mouse; the pictures of the pages turn it on as well.
@@ -352,6 +354,7 @@ List<Object?> noteOptions(BuildContext context, Ark ark, Note n, {VoidCallback? 
       if (to != null) await then(ark.saveNote(n.id, put: to, colour: n.mark == null ? null : n.colour));
     }),
     Opt(Icons.copy_rounded, 'Copy the words', () => copyWords(context, [if (n.title.isNotEmpty) n.title, if (n.text.isNotEmpty) n.text].join('\n'))),
+    Opt(Icons.ios_share_rounded, 'Print or share', () => shareNote(context, ark, n)),
     Opt(Icons.history_rounded, 'Earlier versions', () => _versions(context, ark, 'note', n.id)),
     null,
     Opt(Icons.delete_outline_rounded, 'Delete', () => then(_bin(context, ark, 'note', n.id, 'Note')), grave: true),
@@ -369,6 +372,7 @@ List<Object?> leafOptions(BuildContext context, Ark ark, Leaf p, {VoidCallback? 
   return [
     if (p.sticky) ...[OptColours(p.colour, (c) => then(ark.savePage(p.id, colour: c))), null],
     Opt(p.sticky ? Icons.push_pin_outlined : Icons.history_edu_rounded, 'Open', open ?? () => go.page(p)),
+    if (!p.sticky) Opt(Icons.slideshow_rounded, 'Give the talk', () => giveTalk(context, ark, p)),
     Opt(Icons.title_rounded, p.title.isEmpty ? 'Give it a title' : 'Rename', () async {
       final to = await askWords(context, p.sticky ? 'Title of the sticky note' : 'Title of the study', had: p.title, yes: 'Save');
       if (to != null) await then(ark.savePage(p.id, title: to));
@@ -386,6 +390,7 @@ List<Object?> leafOptions(BuildContext context, Ark ark, Leaf p, {VoidCallback? 
       changed?.call();
     }),
     Opt(Icons.copy_rounded, 'Copy the words', () => copyWords(context, [if (p.title.isNotEmpty) p.title, if (p.plain.isNotEmpty) p.plain].join('\n'))),
+    Opt(Icons.ios_share_rounded, 'Print or share', () => shareLeaf(context, ark, p)),
     Opt(Icons.history_rounded, 'Earlier versions', () => _versions(context, ark, 'page', p.id)),
     null,
     Opt(Icons.delete_outline_rounded, 'Delete', () => then(_bin(context, ark, 'page', p.id, p.sticky ? 'Sticky note' : 'Study')), grave: true),

@@ -5,6 +5,7 @@ import 'package:ark/rich.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'try_ark.dart';
@@ -149,6 +150,35 @@ void main() {
     expect(ark.choice('link bubble', false), isTrue);
     expect(t.takeException(), isNull);
   });
+
+  for (final size in const [Size(390, 844), Size(820, 1180), Size(1180, 820)]) {
+    testWidgets('the menu over chosen words links a scripture, clear of the buttons and the keyboard (${size.width.toInt()})', (t) async {
+      final ark = await open(t, size, samples: false, bible: true);
+      await t.runAsync(() => ark.savePage('p', title: 'Made up', text: 'Some made-up words\n', rich: null));
+      t.view.viewPadding = t.view.padding = FakeViewPadding(top: 24 * t.view.devicePixelRatio, bottom: 48 * t.view.devicePixelRatio);
+      t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('p')))).ignore();
+      await settle(t);
+      final e = find.byType(QuillEditor).hitTestable();
+      if (e.evaluate().isEmpty) {
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+      }
+      await t.longPressAt(t.getTopLeft(find.byType(QuillEditor)) + const Offset(20, 12));
+      await settle(t);
+      await t.ensureVisible(find.text('Link a scripture'));
+      await t.tap(find.text('Link a scripture').hitTestable());
+      await settle(t);
+      final box = find.byType(LinkFinder);
+      expect(box, findsOneWidget);
+      double low() => t.getRect(box).bottom;
+      expect(low(), lessThanOrEqualTo(size.height - 48));
+      t.view.viewInsets = FakeViewPadding(bottom: 320 * t.view.devicePixelRatio);
+      t.view.padding = FakeViewPadding(top: 24 * t.view.devicePixelRatio);
+      await settle(t);
+      expect(low(), lessThanOrEqualTo(size.height - 320));
+      expect(t.getRect(box).top, greaterThanOrEqualTo(24));
+    });
+  }
 
   testWidgets('Ctrl+K opens the finder, and Esc closes it', (t) async {
     final (_, _) = await note(t, const Size(1280, 800));

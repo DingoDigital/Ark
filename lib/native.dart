@@ -74,13 +74,37 @@ class Native {
   /// Keeps the microphone on while the phone's screen is off.
   Future<void> recording(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('recording', on) : null;
 
+  static const _kinds = {'jwlibrary': 'JW Library backup', 'arkcopy': 'Ark backup', 'pdf': 'PDF', 'docx': 'Word file', 'html': 'Web page', 'txt': 'Text', 'zip': 'Zip file'};
+
   /// Asks where to put it. False if that was cancelled.
   Future<bool> save(String name, Uint8List bytes) async {
     if (Platform.isAndroid) return await _line.invokeMethod<bool>('save', {'name': name, 'bytes': bytes}) ?? false;
-    final to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: [name.endsWith('.jwlibrary') ? const XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary']) : name.endsWith('.arkcopy') ? const XTypeGroup(label: 'Ark backup', extensions: ['arkcopy']) : XTypeGroup(label: 'Audio', extensions: [name.split('.').last])]);
+    final type = name.split('.').last, to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: [XTypeGroup(label: _kinds[type] ?? 'Audio', extensions: [type])]);
     if (to == null) return false;
     await File(to.path).writeAsBytes(bytes, flush: true);
     return true;
+  }
+
+  /// The same with a file that's too big to hold at once. Only on a phone.
+  Future<bool> saveFile(String name, String path) async => await _line.invokeMethod<bool>('save', {'name': name, 'path': path}) ?? false;
+
+  /// Whether there's a camera app to take a photo with.
+  bool get camera => Platform.isAndroid;
+
+  /// One of the phone's photos, or a new one from its camera.
+  Future<Uint8List?> photo({required bool camera}) async => _named(await _line.invokeMapMethod<String, Object?>('photo', camera))?.$2;
+
+  /// Prints a PDF. Android has a window for it; on Windows it opens in the
+  /// program for PDFs, to print from there. False if there's none.
+  Future<bool> print(String name, Uint8List pdf) async {
+    if (Platform.isAndroid) return await _line.invokeMethod<bool>('print', {'name': name, 'bytes': pdf}) ?? false;
+    final at = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}ark-print');
+    // What was printed before isn't needed any more, unless it's still open.
+    if (await at.exists()) await at.delete(recursive: true).catchError((_) => at);
+    await at.create(recursive: true);
+    final file = File('${at.path}${Platform.pathSeparator}$name ${DateTime.now().millisecondsSinceEpoch % 100000}.pdf');
+    await file.writeAsBytes(pdf, flush: true);
+    return launchUrl(Uri.file(file.path));
   }
 
   /// Whether a file can go straight to another app.

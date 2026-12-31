@@ -650,7 +650,6 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
                     target: _document == widget.document ? widget.paragraph : null,
                     asides: a?.asides ?? const {},
                     refs: a?.refs ?? const {},
-                    onPage: (p) => Go.of(context).page(p),
                     live: looks ? (plan: plan, draw: (w) => pdf.picture(leaf, w), zoom: _zoom) : null,
                     top: [
                       if (plan != null) _PdfBar(looks: looks, words: pids.isNotEmpty, zoom: _zoom, onLooks: (v) => ark.choose('pdf page', v)),

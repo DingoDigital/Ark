@@ -21,6 +21,7 @@ import 'reader/quote.dart';
 import 'reading.dart';
 import 'study.dart';
 import 'writing.dart';
+import 'written.dart';
 
 export 'picking.dart' show Passage;
 
@@ -40,7 +41,7 @@ class NotesButton extends StatelessWidget {
 /// a note on it, a verse's number writes one at once, and tapping a note
 /// changes it in place: not a letter moves.
 class Passages extends StatefulWidget {
-  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.refs = const {}, this.onPage, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way, this.fold});
+  const Passages({super.key, required this.ark, required this.all, this.target, this.asides = const {}, this.refs = const {}, this.top = const [], this.bottom = const [], this.live, this.canMark = true, this.preview = false, this.way, this.fold});
   final Ark ark;
   final List<Passage> all;
 
@@ -52,7 +53,6 @@ class Passages extends StatefulWidget {
 
   /// Those that are a place in another publication.
   final Map<String, PubCite> refs;
-  final ValueChanged<Leaf>? onPage;
   final List<Widget> top, bottom;
 
   /// A page that's shown as it looks, instead of its words one after another.
@@ -389,7 +389,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
         // Without the notes the text is in the middle, and stays there while one
         // is written.
-        final shown = widget.ark.notesShown, any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.pages.isNotEmpty);
+        final shown = widget.ark.notesShown, any = _open != null || widget.all.any((p) => p.notes.isNotEmpty || p.elsewhere.isNotEmpty);
         _roomBeside = box.maxWidth >= 720 && widget.ark.notesBeside;
         final beside = _roomBeside && shown && any, open = _open;
         _gutter = _room;
@@ -544,8 +544,11 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
       }
     }
     if (form != null && !shown) written.insert(0, form);
-    for (final l in all ? p.pages : const <Leaf>[]) {
-      written.add(Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill(l.name, icon: l.sticky ? Icons.push_pin_outlined : Icons.history_edu_rounded, onTap: () => widget.onPage?.call(l)))));
+    if (all && p.elsewhere.isNotEmpty) {
+      written.add(_keep(('elsewhere', p.id), [look, widget.preview, ...p.elsewhere], () => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Align(alignment: Alignment.centerLeft, child: Pill(mentionedIn(p.elsewhere), icon: Icons.history_edu_rounded, onTap: widget.preview ? null : () => p.elsewhere.length == 1 ? openWritten(context, p.elsewhere.single) : showWritten(context, ark, p.put!.place!, p.id))),
+      )));
     }
     return written;
   }

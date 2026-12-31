@@ -463,14 +463,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
               Expanded(key: const ValueKey('pages'), child: Stack(children: [Positioned.fill(child: body), for (final b in _boxes)
                   Positioned.fill(
                     key: ObjectKey(b.place),
-                    child: BoxRise(
+                    // Never under the buttons at the foot of a tablet.
+                    child: SafeArea(child: BoxRise(
                       gone: _going.contains(b.place),
                       onGone: () => setState(() {
                         _boxes = [..._boxes.where((x) => x != b)];
                         _going.remove(b.place);
                       }),
                       child: Go.pass(_body.currentContext!, _box(b.what, b.place), open: (what) => _open(what, b.place)),
-                    ),
+                    )),
                   ),
                 ])),
             ]),

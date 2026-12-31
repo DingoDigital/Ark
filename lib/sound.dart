@@ -63,6 +63,9 @@ class Tape extends ChangeNotifier {
   final Future<void> Function(bool on)? awake;
 
   Taping now = Taping.idle;
+
+  /// What it's a recording of, such as a talk; goes into its name.
+  String of = '';
   final _clock = Stopwatch();
   final levels = <double>[], _all = <double>[];
 
@@ -78,8 +81,9 @@ class Tape extends ChangeNotifier {
   }
 
   /// Says what's wrong, or null.
-  Future<String?> start() async {
+  Future<String?> start({String of = ''}) async {
     if (going) return null;
+    this.of = of;
     try {
       if (!await sound.allowed()) return Platform.isWindows ? 'Windows doesn\'t let Ark use the microphone. Turn it on in Settings, Privacy, Microphone.' : 'Ark may not use the microphone. Allow it in the phone\'s settings for Ark.';
       await awake?.call(true).onError((_, _) {});

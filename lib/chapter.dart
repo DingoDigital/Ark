@@ -8,7 +8,6 @@ import 'ark.dart';
 import 'awake.dart';
 import 'bookmarks.dart';
 import 'follow.dart';
-import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'motion.dart';
@@ -109,7 +108,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
 
   Widget _page(BuildContext context) {
     final look = Look.of(context), book = books[_book - 1], ark = widget.ark, study = ark.study;
-    final bible = ark.bible, used = study.chaptersIn(book.number), had = bible?.chapter(_book, _chapter), text = had == null || had.isEmpty ? null : had, pages = study.mentions(_book, _chapter);
+    final bible = ark.bible, used = study.chaptersIn(book.number), had = bible?.chapter(_book, _chapter), text = had == null || had.isEmpty ? null : had, pages = ark.mentions(_book, _chapter);
     final held = {for (final v in study.chapter(book.number, _chapter)) v.verse: v};
     final verses = ({0, ...held.keys, ...?text?.keys, ...pages.keys}.toList()..sort());
     // Without the text, highlights are drawn to one scale in a chapter.
@@ -152,7 +151,6 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
               canMark: bible?.marks ?? false,
               way: bible?.fromRight ?? false ? TextDirection.rtl : null,
               target: _chapter == widget.start.chapter ? widget.start.verse : null,
-              onPage: (p) => Go.of(context).page(p),
               top: [
                 if (bible == null) Padding(padding: const EdgeInsets.fromLTRB(12, 4, 0, 12), child: BibleOffer(ark: ark)) else if (text == null) Padding(padding: const EdgeInsets.all(24), child: Text('This Bible doesn\'t have this book yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
                 if (empty && had == null) Padding(padding: const EdgeInsets.all(24), child: Text('Nothing in this chapter yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
@@ -167,7 +165,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
                     block: text?[v] == null ? null : _block(v, text![v]!),
                     marks: [for (final m in held[v]?.marks ?? const <Mark>[]) bible == null || (bible.marks && bible.same(m.symbol, m.language)) ? m : m.elsewhere],
                     notes: held[v]?.notes ?? const [],
-                    pages: pages[v] ?? const [],
+                    elsewhere: pages[v] ?? const [],
                     bars: words,
                     put: Put(at, block: v == 0 ? null : [2, v]),
                     onCopy: v == 0 || text?[v] == null
