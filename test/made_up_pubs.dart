@@ -80,7 +80,7 @@ Uint8List pdf() {
 /// A made-up `.jwpub`, scrambled with a made-up number (set [JwPub.mix] to it).
 final mix = '0123456789abcdef' * 4;
 var _disks = 0;
-Future<Uint8List> jwpub({bool quotes = true}) async {
+Future<Uint8List> jwpub({String manifest = '{}', bool quotes = true}) async {
   final from = const DartSha256().hashSync(utf8.encode('0_xy26_2026_20260900')).bytes, key = [for (var i = 0; i < 32; i++) from[i] ^ int.parse(mix.substring(i * 2, i * 2 + 2), radix: 16)];
   Future<Uint8List> hide(String s) async => Uint8List.fromList((await DartAesCbc.with128bits(macAlgorithm: MacAlgorithm.empty).encrypt(const ZLibEncoder().encodeBytes(utf8.encode(s)), secretKey: SecretKeyData(key.sublist(0, 16)), nonce: key.sublist(16))).cipherText);
   final disk = InMemoryFileSystem(name: 'made-up-pub-${_disks++}');
@@ -110,6 +110,6 @@ Future<Uint8List> jwpub({bool quotes = true}) async {
     ..addFile(ArchiveFile.bytes('front.png', base64Decode(cover)))
     ..addFile(ArchiveFile.bytes('a.png', base64Decode(cover)));
   return ZipEncoder().encodeBytes(Archive()
-    ..addFile(ArchiveFile.bytes('manifest.json', utf8.encode('{}')))
+    ..addFile(ArchiveFile.bytes('manifest.json', utf8.encode(manifest)))
     ..addFile(ArchiveFile.bytes('contents', ZipEncoder().encodeBytes(inner))..compression = CompressionType.none));
 }

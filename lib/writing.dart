@@ -1543,7 +1543,7 @@ class PageEditor extends StatefulWidget {
 
 /// A note in a small window over whatever's open, to jot something down and go
 /// on. [put] is where a new one goes.
-Future<void> openJot(BuildContext context, Ark ark, {Note? note, Put? put, String? id, VoidCallback? onKept}) async {
+Future<void> openJot(BuildContext context, Ark ark, {Note? note, Put? put, String? id, String quote = '', VoidCallback? onKept}) async {
   final to = note?.id ?? id ?? Ark.newId();
   await pop<void>(
     context: context,
@@ -1554,7 +1554,7 @@ Future<void> openJot(BuildContext context, Ark ark, {Note? note, Put? put, Strin
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
         child: SingleChildScrollView(
-          child: Go.pass(context, NoteForm(ark: ark, id: to, note: note, put: note == null ? put ?? const Put(null) : null, jot: true, onDone: () => Navigator.of(inside).maybePop())),
+          child: Go.pass(context, NoteForm(ark: ark, id: to, note: note, put: note == null ? put ?? const Put(null) : null, quote: quote, jot: true, onDone: () => Navigator.of(inside).maybePop())),
         ),
       ),
     ),

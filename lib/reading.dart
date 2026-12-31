@@ -19,6 +19,20 @@ import 'scripture.dart';
 import 'study.dart';
 import 'options.dart';
 
+/// Words on the screen: where they are, and which are chosen.
+abstract interface class Worded {
+  Count get count;
+
+  /// Where on the screen these letters are.
+  Rect? place(int from, int to);
+
+  /// The whole words that are chosen: first and last word, and letters.
+  ({int first, int last, int from, int to})? get chosen;
+
+  /// The letters [m] is on, or null when it doesn't fit.
+  (int, int)? letters(Mark m);
+}
+
 /// A verse or paragraph with its highlights on the words themselves. In a
 /// selection area its words can be chosen, and a tap on a highlight tells.
 class MarkedText extends StatefulWidget {
@@ -42,12 +56,49 @@ class MarkedText extends StatefulWidget {
   State<MarkedText> createState() => MarkedTextState();
 }
 
-class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMixin {
-  final _taps = <TapGestureRecognizer>[], _chosen = SelectionListenerNotifier(), _words = GlobalKey();
-  late final _move = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), value: 1);
+/// Highlights that are drawn when they're new, and fade when they go.
+mixin Inking<T extends StatefulWidget> on State<T>, SingleTickerProviderStateMixin<T> {
+  late final move = AnimationController(vsync: this, duration: const Duration(milliseconds: 420), value: 1);
   Set<String> _new = const {};
   List<Mark> _leaving = const [];
   Map<String, int> _was = const {};
+
+  void inked(Iterable<Mark> old, Iterable<Mark> now) {
+    if (still(context)) return;
+    final had = {for (final m in old) m.id: m}, has = {for (final m in now) m.id: m};
+    final fresh = {...has.keys}..removeAll(had.keys), gone = [for (final m in old) if (!has.containsKey(m.id)) m];
+    final other = {for (final m in old) if (has[m.id] case final n? when n.colour != m.colour) m.id: m.colour};
+    if (fresh.isEmpty && gone.isEmpty && other.isEmpty) return;
+    _new = fresh;
+    _leaving = gone;
+    _was = other;
+    move.forward(from: 0);
+  }
+
+  /// The strokes, and the marks that don't fit the text.
+  (List<Stroke>, List<Mark>) strokes(Iterable<Mark> marks, (int, int)? Function(Mark) letters) {
+    final placed = <Stroke>[], loose = <Mark>[];
+    for (final m in marks) {
+      final s = letters(m);
+      s == null ? loose.add(m) : placed.add((from: s.$1, to: s.$2, colour: m.colour, was: _was[m.id], fresh: _new.contains(m.id), gone: false));
+    }
+    for (final m in _leaving) {
+      if (letters(m) case (final a, final b)) placed.add((from: a, to: b, colour: m.colour, was: null, fresh: false, gone: true));
+    }
+    return (placed, loose);
+  }
+
+  @override
+  void dispose() {
+    move.dispose();
+    super.dispose();
+  }
+}
+
+class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMixin, Inking implements Worded {
+  @override
+  Count get count => widget.count;
+  final _taps = <TapGestureRecognizer>[], _chosen = SelectionListenerNotifier(), _words = GlobalKey();
   ({Offset at, Duration when, bool menu})? _down;
 
   void _clear() {
@@ -60,29 +111,19 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
   @override
   void didUpdateWidget(MarkedText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    final old = oldWidget;
-    if (still(context) || old.block.text != widget.block.text) return;
-    final had = {for (final m in old.marks) m.id: m}, has = {for (final m in widget.marks) m.id: m};
-    final fresh = {...has.keys}..removeAll(had.keys), gone = [for (final m in old.marks) if (!has.containsKey(m.id)) m];
-    final other = {for (final m in old.marks) if (has[m.id] case final n? when n.colour != m.colour) m.id: m.colour};
-    if (fresh.isEmpty && gone.isEmpty && other.isEmpty) return;
-    _new = fresh;
-    _leaving = gone;
-    _was = other;
-    _move.forward(from: 0);
+    if (oldWidget.block.text == widget.block.text) inked(oldWidget.marks, widget.marks);
   }
 
   @override
   void dispose() {
     _clear();
-    _move.dispose();
     _chosen.dispose();
     super.dispose();
   }
 
   RenderParagraph? get _drawn => _words.currentContext?.findRenderObject() as RenderParagraph?;
 
-  /// Where on the screen these letters are.
+  @override
   Rect? place(int from, int to) {
     final p = _drawn, boxes = p?.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to));
     if (p == null || boxes == null || boxes.isEmpty) return null;
@@ -90,14 +131,14 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
     return p.localToGlobal(all.topLeft) & all.size;
   }
 
-  /// The whole words that are chosen here: first and last word, and letters.
+  @override
   ({int first, int last, int from, int to})? get chosen {
     final r = _chosen.registered ? _chosen.selection.range : null;
     if (r == null || r.startOffset == r.endOffset) return null;
     return widget.count.touched(widget.block.text, min(r.startOffset, r.endOffset), max(r.startOffset, r.endOffset), skip: widget.block.skip);
   }
 
-  /// The letters [m] is on, or null when it doesn't fit.
+  @override
   (int, int)? letters(Mark m) => widget.count.span(widget.block.text, m.start, m.end, skip: widget.block.skip);
 
   void _up(PointerUpEvent e) {
@@ -135,17 +176,10 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
         ),
     ]);
     // What doesn't fit the text is shown under it: never on a guess.
-    final placed = <_Stroke>[], loose = <Mark>[];
-    for (final m in widget.marks) {
-      final s = letters(m);
-      s == null ? loose.add(m) : placed.add((from: s.$1, to: s.$2, colour: m.colour, was: _was[m.id], fresh: _new.contains(m.id), gone: false));
-    }
-    for (final m in _leaving) {
-      if (letters(m) case (final a, final b)) placed.add((from: a, to: b, colour: m.colour, was: null, fresh: false, gone: true));
-    }
+    final (placed, loose) = strokes(widget.marks, letters);
     final scale = MediaQuery.textScalerOf(context), way = Directionality.of(context);
     Widget text(BuildContext context) => CustomPaint(
-          painter: placed.isEmpty ? null : _Strokes(() => _drawn, span, placed, look, scale, way, _move),
+          painter: placed.isEmpty ? null : Strokes(() => _drawn, span, placed, look, scale, way, move),
           child: RichText(key: _words, text: span, textScaler: scale, selectionRegistrar: reg == null ? null : SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .28)),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -177,17 +211,17 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
   }
 }
 
-typedef _Stroke = ({int from, int to, int colour, int? was, bool fresh, bool gone});
+typedef Stroke = ({int from, int to, int colour, int? was, bool fresh, bool gone});
 
 /// Soft strokes behind words, round where a highlight starts and ends. A new
 /// one is drawn from its first word to its last, like a real marker.
-class _Strokes extends CustomPainter {
-  _Strokes(this.drawn, this.span, this.marks, this.look, this.scale, this.way, this.move) : super(repaint: move);
+class Strokes extends CustomPainter {
+  Strokes(this.drawn, this.span, this.marks, this.look, this.scale, this.way, this.move) : super(repaint: move);
 
   /// The words as they're laid out: measured once, not again for each frame.
   final RenderParagraph? Function() drawn;
   final TextSpan span;
-  final List<_Stroke> marks;
+  final List<Stroke> marks;
   final Look look;
   final TextScaler scale;
   final TextDirection way;
@@ -226,7 +260,7 @@ class _Strokes extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Strokes old) => old.span != span || old.marks != marks || old.look != look || old.scale != scale;
+  bool shouldRepaint(Strokes old) => old.span != span || old.marks != marks || old.look != look || old.scale != scale;
 }
 
 /// Colours for words. Kept as the light one, shown to suit light or dark.

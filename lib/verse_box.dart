@@ -5,20 +5,26 @@ import 'dart:ui' show BoxHeightStyle;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'ark.dart';
+import 'box_picking.dart';
 import 'chapter.dart' show BibleOffer;
+import 'chapter_text.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'options.dart';
+import 'parts.dart' show say;
+import 'picking.dart';
 import 'reader/article.dart';
 import 'reader/quote.dart';
 import 'reader/shelf.dart' show NotOffered, ShelfError;
-import 'reading.dart' show MarkedText;
+import 'reading.dart';
 import 'scripture.dart';
+import 'study.dart';
 import 'writing.dart' show openJot, putAt;
 
 /// Where a box is. It opens in the middle, or a step from the one it was opened
@@ -38,6 +44,7 @@ class BoxPlace extends ChangeNotifier {
   /// The corner of the one below.
   Offset? _step;
   Offset _shown = Offset.zero;
+  Offset get shown => _shown;
 
   void grab() => _at = _shown;
   void by(Offset d) {
@@ -124,7 +131,7 @@ class VerseBox extends StatefulWidget {
   State<VerseBox> createState() => _VerseBoxState();
 }
 
-class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin {
+class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin, Picking, BoxPicking {
   late final _light = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
   ScrollController? _scroll;
   double _height = 0;
@@ -138,14 +145,55 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     super.dispose();
   }
 
+  @override
+  Ark get pickArk => widget.ark;
+  @override
+  bool get pickMarks => widget.ark.boxBible?.marks ?? false;
+  @override
+  BoxPlace get boxPlace => widget.place;
+  @override
+  ScrollController? get boxScroll => _scroll;
+  final _text = GlobalKey<ChapterTextState>();
+  @override
+  Worded? wordsOf(Passage p) => _text.currentState?.verse(p);
+  @override
+  List<Passage> pickAll = const [];
+  final _blocks = <(int, String), Block>{};
+
+  /// The verses, with what's on them: as on the Bible's own page.
+  List<Passage> _verses(Map<int, String> text) {
+    final c = widget.cite, ark = widget.ark, bible = ark.boxBible!, at = Place.verse(c.book, c.chapter), held = {for (final v in ark.study.chapter(c.book, c.chapter)) v.verse: v}, name = '${bible.name(c.book)} ${c.chapter}';
+    return [
+      for (final MapEntry(key: v, value: words) in text.entries)
+        Passage(
+          id: v,
+          number: v == 0 ? null : '$v',
+          name: v == 0 ? name : '$name:$v',
+          block: _blocks[(v, words)] ??= Block(BlockKind.text, pid: v, runs: [Run(words)]),
+          marks: [for (final m in held[v]?.marks ?? const <Mark>[]) bible.marks && bible.same(m.symbol, m.language) ? m : m.elsewhere],
+          notes: held[v]?.notes ?? const [],
+          put: Put(at, block: v == 0 ? null : [2, v]),
+          onCopy: v == 0
+              ? null
+              : () {
+                  Clipboard.setData(ClipboardData(text: '${words.replaceAll('\n', ' ')} ($name:$v)'));
+                  say(context, 'Copied.');
+                },
+          onOpen: v == 0 ? null : () => ark.native.verse(c.book, c.chapter, v),
+        ),
+    ];
+  }
+
   static const side = 18.0;
   TextDirection get _way => widget.ark.boxBible?.fromRight ?? false ? TextDirection.rtl : TextDirection.ltr;
 
   List<TextSpan> _spans(Map<int, String> text, Look look, double t) {
     final c = widget.cite, faint = Color.lerp(look.quiet.withValues(alpha: .5), look.ink.withValues(alpha: .8), t);
+    // A verse with a note has a line under its number, in the note's colour.
+    final noted = {for (final p in pickAll) if (p.id > 0 && p.notes.isNotEmpty) p.id: p.notes.first.colour};
     return [
       for (final (i, v) in text.entries.indexed) ...[
-        if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68 * widget.ark.boxScale, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t))),
+        if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68 * widget.ark.boxScale, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t), decoration: noted.containsKey(v.key) ? TextDecoration.underline : null, decorationColor: noted[v.key] == 0 ? look.accent : look.dot(noted[v.key] ?? 0), decorationThickness: 3)),
         TextSpan(text: '${v.value}${i == text.length - 1 ? '' : v.value.contains('\n') || v.key == 0 ? '\n' : ' '}', style: TextStyle(color: c.has(v.key) ? look.ink : faint, fontStyle: v.key == 0 ? FontStyle.italic : null)),
       ],
     ];
@@ -204,8 +252,11 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final look = Look.of(context), ark = widget.ark, c = widget.cite, bible = ark.boxBible, text = bible?.chapter(c.book, c.chapter);
     final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95 * ark.boxScale, height: 1.5, color: look.ink, letterSpacing: 0), scale = MediaQuery.textScalerOf(context);
     final empty = text != null && text.isEmpty;
-    if (text != null && !empty) _measure(text, style, scale, look);
-    return BoxFrame(
+    if (text != null && !empty) {
+      pickAll = _verses(text);
+      _measure(text, style, scale, look);
+    }
+    return boxed(BoxFrame(
       title: bible == null ? c.name : c.named(bible.name(c.book)),
       width: widget.width,
       place: widget.place,
@@ -221,7 +272,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
               padding: const EdgeInsets.only(bottom: 14),
               child: SizedBox(
                 height: _height,
-                child: NotificationListener<ScrollUpdateNotification>(
+                child: choosing((context) => NotificationListener<ScrollUpdateNotification>(
                   onNotification: (_) {
                     if (_light.value == 0) _light.forward();
                     return false;
@@ -231,13 +282,42 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: side),
                     physics: const ClampingScrollPhysics(),
-                    child: SelectionArea(contextMenuBuilder: areaMenu, child: RepaintBoundary(child: CustomPaint(painter: _Behind(_cited, look.some), child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(selectionRegistrar: SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .3), textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value)))))))),
+                    child: RepaintBoundary(
+                      child: CustomPaint(
+                        painter: _Behind(_cited, look.some),
+                        child: ChapterText(
+                          key: _text,
+                          verses: pickAll,
+                          starts: _starts(text),
+                          span: () => TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value))),
+                          light: _light,
+                          count: ark.counting.count,
+                          way: _way,
+                          scale: scale,
+                          onMark: tapped,
+                          onLine: line,
+                          onMenu: menu,
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                )),
               ),
             ),
       ],
-    );
+    ));
+  }
+
+  /// Where each verse's own words begin, after its number.
+  Map<int, int> _starts(Map<int, String> text) {
+    final out = <int, int>{}, spans = _spans(text, Look.of(context), 0);
+    var at = 0, i = 0;
+    for (final v in text.keys) {
+      if (v > 0) at += spans[i++].text!.length;
+      out[v] = at;
+      at += spans[i++].text!.length;
+    }
+    return out;
   }
 }
 
@@ -376,12 +456,53 @@ class PubBox extends StatefulWidget {
   State<PubBox> createState() => _PubBoxState();
 }
 
-class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
+class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin, Picking, BoxPicking {
   late final _light = AnimationController(vsync: this, duration: const Duration(milliseconds: 450));
   ScrollController? _scroll;
   final _cited = GlobalKey();
   Quote? _got;
   String? _wrong;
+
+  @override
+  Ark get pickArk => widget.ark;
+  @override
+  bool get pickMarks => !(_got?.loose ?? true);
+  @override
+  BoxPlace get boxPlace => widget.place;
+  @override
+  ScrollController? get boxScroll => _scroll;
+  final _texts = Map<Block, GlobalKey<MarkedTextState>>.identity();
+  Map<Block, Passage> _on = const {};
+  (Object?, Object?)? _onFor;
+  @override
+  Iterable<Passage> get pickAll => _on.values;
+  @override
+  Worded? wordsOf(Passage p) => _texts[p.block]?.currentState;
+
+  /// The paragraphs, with what's on them: as on the article's own page.
+  void _passages(Quote q) {
+    final ark = widget.ark, study = ark.study;
+    if (_onFor case (final s, final had) when identical(s, study) && identical(had, q)) return;
+    _onFor = (study, q);
+    final at = q.loose ? null : _placeOf(q), notes = q.loose ? const <Note>[] : study.onDocument(q.document), marks = study.inDocuments[q.loose ? null : q.document] ?? const <Mark>[], jw = ark.inJw(widget.cite.publication);
+    var hidden = 0;
+    _on = Map.identity()
+      ..addAll({
+        for (final b in q.article.blocks)
+          b: Passage(
+            id: b.pid ?? --hidden,
+            block: b,
+            number: b.number,
+            name: b.number == null ? 'This part' : 'Paragraph ${b.number}',
+            put: at == null || b.pid == null ? null : Put(at, block: [1, b.pid!], title: q.title),
+            marks: b.pid == null ? const [] : [for (final m in marks) if (m.verse == b.pid) m],
+            notes: b.pid == null ? const [] : [for (final n in notes) if (n.paragraph == b.pid) n],
+            onOpen: b.pid == null || !jw || at == null ? null : () => ark.native.document(q.document),
+          ),
+      });
+  }
+
+  Place _placeOf(Quote q) => widget.ark.study.article(widget.cite.publication, q.document, 0);
 
   /// It takes long enough to say why.
   bool _slow = false;
@@ -446,8 +567,8 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
 
   /// A note at the paragraph the box is about, or on the article.
   Future<void> _jot(Quote q, PubCite c) async {
-    final bits = c.publication.split('|'), p = q.paragraph ?? c.first;
-    await openJot(context, widget.ark, put: Put(Place(symbol: bits.first, issue: int.tryParse(bits.elementAtOrNull(1) ?? '') ?? 0, language: 0, document: q.document), block: p == null ? null : [1, p], title: q.title));
+    final p = q.paragraph ?? c.first;
+    await openJot(context, widget.ark, put: Put(_placeOf(q), block: p == null ? null : [1, p], title: q.title));
   }
 
   /// Which letters of each cited block are meant: all of them, or only those
@@ -530,12 +651,21 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
     final look = Look.of(context), ark = widget.ark, c = widget.cite, q = _got, doc = q == null ? c.document : q.loose ? null : q.document;
     final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95 * ark.boxScale, height: 1.5, color: look.ink, letterSpacing: 0);
     final own = isOwnPlace(c.publication), named = q == null ? publicationName(c.publication) : [if (publicationName(c.publication).startsWith('Publication "')) q.publication else publicationName(c.publication), if (q.title.isNotEmpty) q.title].join(', ');
+    if (q != null) _passages(q);
     Widget words(BuildContext context, Block b) {
-      final all = ark.refs(b.text);
-      return Padding(
+      final all = ark.refs(b.text), p = _on[b];
+      // It may be drawn again before it's tapped: what's on it now.
+      Passage now() => _on[b] ?? p!;
+      final text = Padding(
         padding: EdgeInsets.only(bottom: 9, left: b.kind == BlockKind.item ? 12 : 0),
         child: MarkedText(
+          key: p == null ? null : _texts[b] ??= GlobalKey(),
           registrar: SelectionContainer.maybeOf(context),
+          marks: p?.marks ?? const [],
+          count: ark.counting.count,
+          onMark: p == null ? null : (m) => tapped(now(), m),
+          onLine: p?.put == null ? null : (at) => line(now(), at),
+          onMenu: p == null ? null : (m, at) => menu(now(), m, at),
           block: linked(b, [for (final (i, r) in all.indexed) (start: r.start, end: r.end, link: 'ref-$i')]),
           style: switch (b.kind) { BlockKind.heading || BlockKind.subheading => style.copyWith(fontWeight: FontWeight.w700), BlockKind.small || BlockKind.caption => style.copyWith(fontSize: ark.letters * .82 * ark.boxScale, color: look.quiet), _ => style },
           onLink: (l) {
@@ -545,9 +675,15 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
           },
         ),
       );
+      if (p == null || p.notes.isEmpty) return text;
+      // A paragraph with a note has a line beside it, in the note's colour.
+      return Stack(clipBehavior: Clip.none, children: [
+        text,
+        Positioned(left: -10, top: 5, bottom: 14, width: 3, child: DecoratedBox(decoration: BoxDecoration(color: p.notes.first.colour == 0 ? look.accent : look.dot(p.notes.first.colour), borderRadius: BorderRadius.circular(2)))),
+      ]);
     }
 
-    return BoxFrame(
+    return boxed(BoxFrame(
       title: c.name,
       width: widget.width,
       place: widget.place,
@@ -580,19 +716,20 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
                         if (_slow) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Fetching it from jw.org. Once it\'s here, it opens at once.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet))),
                       ]),
                     )
-                  : SelectionArea(contextMenuBuilder: areaMenu, 
-                      child: Builder(
-                        builder: (context) => q == null
-                            ? SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(BoxFrame.side, 0, BoxFrame.side, 10),
-                                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in c.words.split('\n')) words(context, Block(BlockKind.text, runs: [Run(p)]))]),
-                              )
-                            : _whole(context, q, style, look, words),
-                      ),
-                    ),
+                  : q != null
+                      ? choosing((context) => _whole(context, q, style, look, words))
+                      : SelectionArea(
+                          contextMenuBuilder: areaMenu,
+                          child: Builder(
+                            builder: (context) => SingleChildScrollView(
+                              padding: const EdgeInsets.fromLTRB(BoxFrame.side, 0, BoxFrame.side, 10),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final p in c.words.split('\n')) words(context, Block(BlockKind.text, runs: [Run(p)]))]),
+                            ),
+                          ),
+                        ),
             ),
           ),
       ],
-    );
+    ));
   }
 }

@@ -15,9 +15,11 @@ import 'find_page.dart';
 import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
+import 'cover.dart';
 import 'desktop.dart';
 import 'follow.dart';
 import 'go.dart';
+import 'jw/place.dart' show hasName;
 import 'library.dart';
 import 'look.dart';
 import 'motion.dart';
@@ -51,6 +53,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   late final _come = AnimationController(vsync: this, duration: const Duration(milliseconds: 210), value: 1);
 
   /// What's done once a day, for an Ark that stays open.
+  late final _covers = Timer(const Duration(seconds: 5), () => Covers.on(ark.shelf).ahead(ark.study.used.where(hasName).take(40)));
   late final _hourly = Timer.periodic(const Duration(hours: 1), (_) {
     ark.copies.daily().ignore();
     ark.updates.daily().ignore();
@@ -134,6 +137,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     _minutely.cancel();
     _front.dispose();
     _hourly.cancel();
+    _covers.cancel();
     _come.dispose();
     super.dispose();
   }
@@ -156,6 +160,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       ..addEarlyKeyEventHandler(_early)
       ..addLateKeyEventHandler(_late);
     ark.folderOfJw.due().ignore();
+    // The covers of what he uses, once the start is over: then they're there when the Library is opened.
+    _covers;
     ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _incoming();

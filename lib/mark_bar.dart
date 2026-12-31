@@ -6,29 +6,27 @@ import 'parts.dart';
 
 /// The colours that float by the chosen words, and what else can be done.
 class MarkBar extends StatelessWidget {
-  const MarkBar({super.key, required this.at, required this.scroll, required this.offset, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen, this.onScroll});
+  const MarkBar({super.key, required this.at, required this.moving, required this.now, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen, this.onScroll});
 
-  /// The words, on the scrolled page.
+  /// The words, on what scrolls; and where that has come to [now].
   final Rect at;
-  final ScrollController scroll;
-
-  /// How far that page is scrolled now.
-  final double Function() offset;
+  final Listenable moving;
+  final Rect Function() now;
 
   /// The highlight's own colour; null for words that aren't marked yet.
   final int? colour;
 
   /// Null: a line, or words that can't be marked. Then only a note goes there.
   final ValueChanged<int>? onColour;
-  final VoidCallback onNote, onCopy;
-  final VoidCallback? onRemove, onOpen, onScroll;
+  final VoidCallback onCopy;
+  final VoidCallback? onNote, onRemove, onOpen, onScroll;
 
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
     Widget button(IconData i, String name, VoidCallback f) => IconButton(tooltip: name, icon: Icon(i, size: 22), onPressed: f);
     return CustomSingleChildLayout(
-      delegate: _By(at, scroll, offset),
+      delegate: _By(at, moving, now),
       child: Arrive(
         child: Material(
           color: look.card,
@@ -44,7 +42,7 @@ class MarkBar extends StatelessWidget {
                   Dots(chosen: colour, onPick: onColour!, size: 28),
                   Container(width: 1, height: 26, margin: const EdgeInsets.symmetric(horizontal: 4), color: look.line),
                 ],
-                TextButton.icon(onPressed: onNote, icon: const Icon(Icons.add_rounded, size: 21), label: const Text('Note')),
+                if (onNote != null) TextButton.icon(onPressed: onNote, icon: const Icon(Icons.add_rounded, size: 21), label: const Text('Note')),
                 button(Icons.copy_rounded, 'Copy', onCopy),
                 if (onScroll != null) button(Icons.bubble_chart_outlined, 'Put it in a study as a bubble', onScroll!),
                 if (onOpen != null) button(Icons.open_in_new_rounded, 'Open in JW Library', onOpen!),
@@ -60,17 +58,17 @@ class MarkBar extends StatelessWidget {
 
 /// Above the words, or under them near the top; never off the screen.
 class _By extends SingleChildLayoutDelegate {
-  _By(this.at, this.scroll, this.offset) : super(relayout: scroll);
+  _By(this.at, this.moving, this.now) : super(relayout: moving);
   final Rect at;
-  final ScrollController scroll;
-  final double Function() offset;
+  final Listenable moving;
+  final Rect Function() now;
 
   @override
   BoxConstraints getConstraintsForChild(BoxConstraints c) => BoxConstraints(maxWidth: c.maxWidth - 16, maxHeight: c.maxHeight);
 
   @override
   Offset getPositionForChild(Size size, Size child) {
-    final r = at.translate(0, scroll.hasClients ? -offset() : 0), above = r.top - child.height - 10;
+    final r = now(), above = r.top - child.height - 10;
     // Under the words there's room left for a phone's own handles.
     final y = above >= 6 ? above : r.bottom + 34;
     double within(double v, double most) => v.clamp(8.0, most < 8 ? 8.0 : most);
@@ -78,5 +76,5 @@ class _By extends SingleChildLayoutDelegate {
   }
 
   @override
-  bool shouldRelayout(_By old) => old.at != at || old.scroll != scroll;
+  bool shouldRelayout(_By old) => old.at != at || old.moving != moving;
 }

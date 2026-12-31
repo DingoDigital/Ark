@@ -147,6 +147,16 @@ class Study {
   /// The same highlights, by document.
   final Map<int, List<Mark>> inDocuments;
 
+  /// JW Library's own name for an article where it's known, so notes join.
+  Place article(String publication, int document, int language) {
+    for (final k in [for (final n in notes) ?n.at?.key, ...elsewhere.keys, ...titles.keys]) {
+      final p = Place.parse(k);
+      if (p.document == document) return p;
+    }
+    final bits = publication.split('|');
+    return Place(symbol: bits.first, issue: int.tryParse(bits.elementAtOrNull(1) ?? '') ?? 0, language: language, document: document);
+  }
+
   factory Study.from(Records records, {Map<int, String> own = const {}}) {
     final names = <String, String>{
       for (final r in records.of('setting'))

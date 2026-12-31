@@ -119,10 +119,8 @@ class Shelf {
         p = jsonDecode(await about.readAsString()) as Map<String, Object?>;
       } else {
         final (_, url, size) = await _offer(publication, 'JWPUB');
-        final [at, length, method, _] = (await _index(url, size))['contents'] ?? (throw const NotOffered());
-        if (method != 0) throw const NotOffered();
-        final head = await _get(url, from: at, to: at + 29), base = at + 30 + (head[26] | head[27] << 8) + (head[28] | head[29] << 8);
-        final parts = await _index(url, length, base), db = parts.entries.where((e) => e.key.endsWith('.db')).firstOrNull?.value ?? (throw const NotOffered());
+        final (base, length, parts) = await _within(url, await _index(url, size));
+        final db = parts.entries.where((e) => e.key.endsWith('.db')).firstOrNull?.value ?? (throw const NotOffered());
         if (db[1] > 80000000) throw const ShelfError('This one is too big to open here. The website has it.');
         final packed = await _packedPart(url, length, db, base), plain = db[2] == 0;
         await _keep(words, await _unpack(packed, plain));
@@ -139,6 +137,30 @@ class Shelf {
     });
     words.setLastModified(DateTime.now()).ignore();
     return v;
+  }
+
+  /// The zip inside JW Library's file: where it begins, its size and parts.
+  Future<(int, int, Map<String, List<int>>)> _within(Uri url, Map<String, List<int>> outer) async {
+    final [at, length, method, _] = outer['contents'] ?? (throw const NotOffered());
+    if (method != 0) throw const NotOffered();
+    final head = await _get(url, from: at, to: at + 29), base = at + 30 + (head[26] | head[27] << 8) + (head[28] | head[29] << 8);
+    return (base, length, await _index(url, length, base));
+  }
+
+  /// The cover out of JW Library's file and nothing else of it. The file says
+  /// first which pictures it has: those of the older issues have none.
+  Future<Uint8List> _peek(String publication) async {
+    final (_, url, size) = await _offer(publication, 'JWPUB');
+    final outer = await _index(url, size), about = outer['manifest.json'] ?? (throw const NotOffered());
+    final all = switch (jsonDecode(utf8.decode(await _part(url, size, about)))) {
+      {'publication': {'images': final List l}} => [for (final i in l) if (i case {'fileName': final String name, 'type': final String type}) (name, type, i['width'] as int? ?? 0)],
+      _ => const <(String, String, int)>[],
+    };
+    // The cover itself, or else the square one that stands for it.
+    final best = [for (final i in all) if (i.$2 == 'c' || i.$2 == 't') i]..sort((a, b) => a.$2 != b.$2 ? a.$2.compareTo(b.$2) : b.$3.compareTo(a.$3));
+    if (best.isEmpty) throw const NotOffered();
+    final (base, length, parts) = await _within(url, outer);
+    return _part(url, length, parts[best.first.$1] ?? (throw const NotOffered()), base);
   }
 
   /// On another thread: Insight is 40 MB of words. SQLite is told that nothing
@@ -192,14 +214,26 @@ class Shelf {
   /// The front of [publication], without keeping a whole file open for it.
   Future<Uint8List> front(String publication) async {
     final f = own[publication];
-    if (f == null || _open.containsKey(publication)) {
+    if (f == null && own[_home(publication)] == null) {
+      final dir = _dir(publication), kept = File('$dir/cover.jpg'), none = File('$dir/nocover');
+      if (await kept.exists()) return kept.readAsBytes();
+      // Looked for and not there. A new one may come: asked again in two weeks.
+      if (await none.exists() && DateTime.now().difference(await none.lastModified()).inDays < 14) throw const NotOffered();
       try {
-        return await cover(await _light(publication));
+        Uint8List b;
+        try {
+          b = await cover(await _light(publication));
+        } on NotOffered {
+          b = await _peek(publication);
+        }
+        if (!await kept.exists()) await _keep(kept, b);
+        return b;
       } on NotOffered {
-        // A cover alone is no reason to fetch the words.
-        return await _pack(publication).exists() ? cover(await _packed(publication)) : throw const NotOffered();
+        await _keep(none, const []);
+        rethrow;
       }
     }
+    if (f == null || _open.containsKey(publication)) return cover(await _light(publication));
     final v = await _own(f);
     try {
       return await cover(v);
@@ -453,7 +487,7 @@ class Shelf {
   /// Drops what was read longest ago until the rest fits in [room].
   Future<void> tidy() async {
     if (!await Directory(folder).exists()) return;
-    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json') && !f.path.endsWith('years.json')) (f, await f.stat())]
+    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json') && !f.path.endsWith('years.json') && !f.path.endsWith('cover.jpg') && !f.path.endsWith('nocover')) (f, await f.stat())]
       ..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
     var over = all.fold(0, (n, f) => n + f.$2.size) - room * 1000000;
     for (final (f, s) in all) {

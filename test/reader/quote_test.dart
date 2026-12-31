@@ -93,9 +93,13 @@ void main() {
           }
           return Uint8List.sublistView(file, from!, min(to! + 1, file.length));
         });
-    // A cover in the Library doesn't fetch it.
+    // For a cover in the Library its words aren't fetched. That there's none
+    // is remembered.
     await expectLater(shelf().front('w|19911215'), throwsA(isA<NotOffered>()));
-    expect(asked, ['EPUB']);
+    expect(asked, ['EPUB', 'JWPUB']);
+    expect(File('${dir.path}/publications/w-19911215/pub.db').existsSync(), isFalse);
+    await expectLater(shelf().front('w|19911215'), throwsA(isA<NotOffered>()));
+    expect(asked.length, 2);
     final first = shelf(), q = await first.find(pubsIn('w91 12/15 p. 7 ¶1').single);
     expect((q.document, q.title, q.loose), (1011, 'Made-up Article', false));
     expect(q.blocks.first.text, startsWith('SOME words'));

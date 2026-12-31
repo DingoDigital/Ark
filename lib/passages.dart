@@ -9,55 +9,21 @@ import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'beside.dart';
-import 'bubble.dart';
 import 'go.dart';
-import 'jw/place.dart';
 import 'look.dart';
-import 'mark_bar.dart';
-import 'marking.dart';
 import 'motion.dart';
 import 'notes.dart' show NotePage;
 import 'options.dart';
 import 'page_view.dart';
 import 'parts.dart';
+import 'picking.dart';
 import 'reader/article.dart';
 import 'reader/quote.dart';
 import 'reading.dart';
-import 'rich.dart' show Bubble;
-import 'scripture.dart';
 import 'study.dart';
 import 'writing.dart';
 
-/// One verse or paragraph, and everything on it.
-class Passage {
-  const Passage({required this.id, this.block, this.number, this.marks = const [], this.notes = const [], this.pages = const [], this.put, this.name = '', this.addLabel, this.bars = 0, this.onOpen, this.onCopy, this.picture});
-
-  /// The verse or paragraph; 0 is the whole chapter or article.
-  final int id;
-  final Block? block;
-  final String? number;
-  final List<Mark> marks;
-  final List<Note> notes;
-  final List<Leaf> pages;
-
-  /// Where a note written here goes. Null: nothing can be added.
-  final Put? put;
-
-  /// What a screen reader calls it.
-  final String name;
-
-  /// Words on the button that adds a note, for the whole chapter or article.
-  final String? addLabel;
-
-  /// Without the text, highlights are bars on this many words.
-  final int bars;
-  final VoidCallback? onOpen, onCopy;
-  final Widget? picture;
-}
-
-/// Words that were chosen, the highlight that was tapped, or neither: then a
-/// line was.
-typedef _Picked = ({Passage on, List<Words> words, Map<int, List<bool>> solid, String text, Rect at, Mark? mark});
+export 'picking.dart' show Passage;
 
 /// Shows the notes, or only the text.
 class NotesButton extends StatelessWidget {
@@ -103,7 +69,7 @@ class Passages extends StatefulWidget {
   State<Passages> createState() => _PassagesState();
 }
 
-class _PassagesState extends State<Passages> with TickerProviderStateMixin, WidgetsBindingObserver {
+class _PassagesState extends State<Passages> with TickerProviderStateMixin, WidgetsBindingObserver, Picking {
   final _target = GlobalKey();
   ({int at, String id, Note? note, Put? put, String quote, Offset? tapped, Sheet sheet, GlobalKey key})? _open;
 
@@ -175,7 +141,6 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     _toForm?.cancel();
     _back.dispose();
     _side.dispose();
-    _status?.removeListener(_choosing);
     _scroll.dispose();
     super.dispose();
   }
@@ -186,23 +151,6 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
 
   /// By its place in the list: an article can have a paragraph in two parts.
   GlobalKey<MarkedTextState> _text(Passage p) => _texts[widget.all.indexOf(p)] ??= GlobalKey();
-  ValueListenable<SelectableRegionSelectionStatus>? _status;
-  _Picked? _picked;
-
-  void _watch(ValueListenable<SelectableRegionSelectionStatus>? s) {
-    if (identical(s, _status)) return;
-    _status?.removeListener(_choosing);
-    _status = s?..addListener(_choosing);
-  }
-
-  void _choosing() {
-    if (!mounted) return;
-    if (_picked != null) setState(() => _picked = null);
-    if (_status?.value != SelectableRegionSelectionStatus.finalized) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) => _choose());
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
   /// [r] is where the words are on the screen; kept as on the whole page.
   Rect _onPage(Rect r) => (_frame.currentContext!.findRenderObject()! as RenderBox).globalToLocal(r.topLeft).translate(0, _at) & r.size;
 
@@ -253,33 +201,9 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     _back.forward(from: 0);
   }
 
-  void _choose() {
-    if (!mounted || _status?.value != SelectableRegionSelectionStatus.finalized) return;
-    final words = <Words>[], solid = <int, List<bool>>{}, text = <String>[];
-    Passage? first;
-    Rect? at;
-    for (final p in widget.all) {
-      final t = _text(p).currentState, c = t?.chosen, r = c == null ? null : t!.place(c.from, c.to);
-      if (c == null || r == null) continue;
-      first ??= p;
-      at = at?.expandToInclude(r) ?? r;
-      words.add([...p.put!.block!, c.first, c.last]);
-      solid[p.id] = t!.widget.count.solid(p.block!.text, skip: p.block!.skip);
-      text.add(p.block!.text.substring(c.from, c.to));
-    }
-    if (first == null) return;
-    if (words.isEmpty) return;
-    final box = _onPage(at!);
-    setState(() => _picked = (on: first!, words: words, solid: solid, text: text.join('\n'), at: box, mark: null));
-  }
-
-  // What was up when the finger came down: a tap on the same thing puts it
-  // away, and a tap elsewhere doesn't leave it behind.
-  _Picked? _wasUp;
-  Offset? _downAt;
   void _pickedLive(List<Bit> bits, Rect at) {
     final on = [for (final b in bits) (bit: b, passage: widget.all.firstWhere((p) => p.id == b.pid))], count = widget.ark.counting.count;
-    setState(() => _picked = (
+    setState(() => picked = (
           on: on.first.passage,
           words: [
             for (final (:bit, :passage) in on)
@@ -294,114 +218,37 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
 
   void _down(PointerDownEvent e) {
     if (_joining) setState(_together);
-    _wasUp = _picked;
-    _downAt = e.position;
+    wasUp = picked;
+    downAt = e.position;
   }
 
   void _up(PointerUpEvent e) {
-    if (_picked != null && _downAt != null && (e.position - _downAt!).distance <= 8) {
+    if (picked != null && downAt != null && (e.position - downAt!).distance <= 8) {
       _live.currentState?.clear();
-      setState(() => _picked = null);
+      setState(() => picked = null);
     }
   }
 
-  void _later(VoidCallback f) => WidgetsBinding.instance
-    ..addPostFrameCallback((_) => mounted ? f() : null)
-    ..ensureVisualUpdate();
-
-  void _tapped(Passage p, Mark m, [Rect? where]) {
-    final had = _wasUp?.mark?.id == m.id;
-    if (!had) {
-      _later(() {
-        final t = _text(p).currentState, s = where == null ? t?.letters(m) : widget.ark.counting.count.span(p.block!.text, m.start, m.end, skip: p.block!.skip), r = where ?? (s == null ? null : t!.place(s.$1, s.$2));
-        if (r == null) return;
-        setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text.substring(s!.$1, s.$2), at: _onPage(r), mark: m));
-      });
-    }
-  }
-
-  void _line(Passage p, Offset at) {
-    final up = _wasUp;
-    // Beside chosen words, a tap only lets go of them.
-    if (up != null && (up.on.id == p.id || up.words.isNotEmpty || up.mark != null)) return;
-    _later(() => setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text, at: _onPage(Rect.fromCenter(center: at, width: 2, height: widget.ark.letters * 1.5)), mark: null)));
-  }
-
-  void _copy(_Picked k) {
-    final whole = k.words.isEmpty && k.mark == null;
-    _unpick();
-    if (whole && k.on.onCopy != null) return k.on.onCopy!();
-    Clipboard.setData(ClipboardData(text: k.text));
-    say(context, 'Copied.');
-  }
-
-  /// A right click: what's chosen, the highlight under the mouse, or else the
-  /// whole verse or paragraph.
-  void _menu(Passage p, Mark? m, Offset at) {
-    final up = _wasUp, b = p.block;
-    if (b == null || widget.preview) return;
-    final count = widget.ark.counting.count, s = m == null ? null : count.span(b.text, m.start, m.end, skip: b.skip);
-    final k = up != null && up.words.isNotEmpty ? up : (on: p, words: const <Words>[], solid: const <int, List<bool>>{}, text: s == null ? b.text : b.text.substring(s.$1, s.$2), at: Rect.zero, mark: s == null ? null : m);
-    final whole = k.words.isEmpty && k.mark == null, all = whole && widget.canMark && p.put?.block != null ? count.touched(b.text, 0, b.text.length, skip: b.skip) : null;
-    final _Picked marked = all == null ? k : (on: p, words: [[...p.put!.block!, all.first, all.last]], solid: {p.id: count.solid(b.text, skip: b.skip)}, text: k.text, at: k.at, mark: null);
-    final bible = p.put?.place?.isBible ?? false;
-    showOptions(context, at, title: whole ? (bible ? 'The whole verse' : 'The whole paragraph') : k.mark != null ? 'The highlight' : 'The chosen words', [
-      if (k.mark != null || marked.words.isNotEmpty && widget.canMark) ...[OptColours(k.mark?.colour ?? 0, (c) => _colour(marked, c), none: false), null],
-      if (p.put != null) Opt(Icons.edit_outlined, 'Write a note', () => _noteOn(k)),
-      Opt(Icons.copy_rounded, 'Copy', () => _copy(k)),
-      if (p.put?.place != null) Opt(Icons.bubble_chart_outlined, 'Put it in a study', () => _toScroll(k)),
-      if (whole && p.onOpen != null) Opt(Icons.open_in_new_rounded, 'Open in JW Library', () => p.onOpen!()),
-      if (k.mark != null) ...[null, Opt(Icons.format_color_reset_rounded, 'Take the highlight off', () => _remove(k.mark!), grave: true)],
-    ]);
-  }
-
-  void _unpick() {
+  @override
+  Ark get pickArk => widget.ark;
+  @override
+  List<Passage> get pickAll => widget.all;
+  @override
+  bool get pickMarks => widget.canMark;
+  @override
+  bool get pickOnlyLook => widget.preview;
+  @override
+  Worded? wordsOf(Passage p) => _text(p).currentState;
+  @override
+  Rect barAt(Rect r) => _onPage(r);
+  @override
+  void letGo() {
     _area.currentState?.selectableRegion.clearSelection();
     _live.currentState?.clear();
-    if (mounted) setState(() => _picked = null);
   }
 
-  Future<String> _colour(_Picked k, int c) async {
-    final m = k.mark;
-    _unpick();
-    unawaited(HapticFeedback.selectionClick());
-    if (m == null) return widget.ark.highlight(k.on.put!, k.words, c, solid: k.solid);
-    if (m.colour != c) await widget.ark.recolour(m.id, c);
-    return m.id;
-  }
-
-  Future<void> _noteOn(_Picked k) async {
-    final has = k.mark == null ? null : k.on.notes.where((n) => n.mark == k.mark!.id).firstOrNull;
-    if (has != null) {
-      _unpick();
-      return _write(k.on, has);
-    }
-    // On a line, or on words this Bible can't mark, it's a note on the verse.
-    if (k.mark == null && (k.words.isEmpty || !widget.canMark)) {
-      _unpick();
-      return _write(k.on);
-    }
-    final c = k.mark?.colour ?? widget.ark.ink, id = await _colour(k, c);
-    if (mounted) _write(k.on, null, k.on.put!.on(id, c), k.text);
-  }
-
-  /// The verses or paragraphs that are chosen, as a bubble. Only the place.
-  void _toScroll(_Picked k) {
-    final at = k.on.put!.place!, ids = k.words.isEmpty ? [k.on.id] : [for (final w in k.words) w[1]! as int], one = widget.all.where((p) => p.id == ids.first).firstOrNull;
-    final Object to = at.isBible
-        ? Cite(at.book!, at.chapter!, [(ids.first, ids.last)], 0, 0)
-        // The name of a file of one's own stays on this device.
-        : PubCite(at.publication, [isOwnPlace(at.publication) ? 'From a file of mine' : publicationName(at.publication), if (one?.number != null) '¶${one!.number}'].join(' '), document: at.document, first: ids.first, last: ids.last);
-    _unpick();
-    putInScroll(context, widget.ark, Bubble(to));
-  }
-
-  Future<void> _remove(Mark m) async {
-    final ark = widget.ark;
-    _unpick();
-    await ark.unmark(m.id);
-    if (mounted) say(context, 'Highlight taken off.', action: 'Undo', onAction: () => ark.restore('mark', m.id));
-  }
+  @override
+  void writeOn(Passage p, [Note? n, Put? put, String? quote]) => _write(p, n, put, quote);
 
   /// The words of [p] that a highlight is on.
   String _quote(Passage p, String? mark) {
@@ -553,7 +400,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
           controller: _scroll,
           child: Builder(builder: (context) {
             final here = SelectionContainer.maybeOf(context);
-            _watch(SelectableRegionSelectionStatusScope.maybeOf(context));
+            watch(SelectableRegionSelectionStatusScope.maybeOf(context));
             // Only the text itself can be chosen, not the notes and buttons.
             return SelectionContainer.disabled(
               child: Center(
@@ -577,7 +424,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
         }
 
         open?.sheet.under = _above ? 0 : Tools.height;
-        final k = _picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet, ark: _above ? null : widget.ark, onClose: _done)), over = beside && _apart && !_joining;
+        final k = picked, tools = open == null ? null : _keep('tools', [open.sheet, _above], () => Tools(key: ObjectKey(open.sheet), sheet: open.sheet, ark: _above ? null : widget.ark, onClose: _done)), over = beside && _apart && !_joining;
         _tools = over ? tools : null;
         return Column(children: [
           if (_above && !over) ?tools,
@@ -588,24 +435,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
               if (!widget.preview) Positioned(top: 0, left: 0, right: 0, height: 18, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Look.of(context).page, Look.of(context).page.withValues(alpha: 0)]))))),
               if (k != null)
                 Positioned.fill(
-                  child: MarkBar(
-                    key: ValueKey((k.at, k.mark?.id)),
-                    at: k.at,
-                    scroll: _scroll,
-                    offset: () => _at,
-                    colour: k.mark?.colour,
-                    onColour: k.mark == null && (k.words.isEmpty || !widget.canMark) ? null : (c) => _colour(k, c),
-                    onNote: () => _noteOn(k),
-                    onScroll: widget.preview || k.on.put?.place == null ? null : () => _toScroll(k),
-                    onCopy: () => _copy(k),
-                    onOpen: k.words.isEmpty && k.mark == null && k.on.onOpen != null
-                        ? () {
-                            _unpick();
-                            k.on.onOpen!();
-                          }
-                        : null,
-                    onRemove: k.mark == null ? null : () => _remove(k.mark!),
-                  ),
+                  child: bar(k, _scroll, () => k.at.translate(0, _scroll.hasClients ? -_at : 0)),
                 ),
             ])),
           ),
@@ -631,13 +461,13 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
       scroll: _scroll,
       marks: [for (final p in widget.all) ...p.marks],
       count: widget.ark.counting.count,
-      onStart: () => _picked == null ? null : setState(() => _picked = null),
+      onStart: () => picked == null ? null : setState(() => picked = null),
       onPick: _pickedLive,
-      onMark: (m, at) => _tapped(by[m.verse]!, m, at),
+      onMark: (m, at) => tapped(by[m.verse]!, m, at),
       refs: widget.ark.refs,
       onRef: Go.of(context).open,
-      onLine: (pid, at) => _line(by[pid]!, at),
-      onMenu: (pid, m, at) => _menu(by[pid]!, m, at),
+      onLine: (pid, at) => line(by[pid]!, at),
+      onMenu: (pid, m, at) => menu(by[pid]!, m, at),
     );
   }
 
@@ -807,9 +637,9 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     final text = MarkedText(
         key: _text(p),
         registrar: p.put?.block == null ? null : here,
-        onMark: (m) => _tapped(_now(i, p), m),
-        onLine: (at) => _line(_now(i, p), at),
-        onMenu: (m, at) => _menu(_now(i, p), m, at),
+        onMark: (m) => tapped(_now(i, p), m),
+        onLine: (at) => line(_now(i, p), at),
+        onMenu: (m, at) => menu(_now(i, p), m, at),
         block: b,
         style: style,
         marks: p.marks,

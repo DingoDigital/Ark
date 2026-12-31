@@ -12,6 +12,7 @@ import 'ark.dart';
 import 'awake.dart';
 import 'backups.dart';
 import 'bookmarks.dart';
+import 'cover.dart';
 import 'follow.dart';
 import 'go.dart';
 import 'jw/place.dart';
@@ -24,51 +25,6 @@ import 'reader/own.dart';
 import 'reader/shelf.dart';
 import 'search.dart' show Index;
 import 'study.dart';
-
-/// A publication's cover, fetched when it comes into sight.
-class Cover extends StatefulWidget {
-  const Cover({super.key, required this.shelf, required this.publication, this.width = 56});
-  final Shelf shelf;
-  final String publication;
-  final double width;
-  static final _kept = <String, Uint8List>{};
-  static void forget(String publication) => _kept.remove(publication);
-  @override
-  State<Cover> createState() => _CoverState();
-}
-
-class _CoverState extends State<Cover> {
-  String get _key => widget.publication;
-
-  @override
-  void initState() {
-    super.initState();
-    if (Cover._kept[_key] == null) _get();
-  }
-
-  Future<void> _get() async {
-    try {
-      Cover._kept[_key] = await widget.shelf.front(_key);
-      if (Cover._kept.length > 60) Cover._kept.remove(Cover._kept.keys.first);
-      if (mounted) setState(() {});
-    } catch (_) {} // its name stands in for it
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context), bytes = Cover._kept[_key], w = widget.width;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        width: w,
-        height: w * 1.32,
-        color: look.much,
-        alignment: Alignment.center,
-        child: bytes == null ? Icon(Icons.auto_stories_rounded, color: look.accent, size: w * .4) : Image.memory(bytes, width: w, height: w * 1.32, fit: BoxFit.cover, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, excludeFromSemantics: true),
-      ),
-    );
-  }
-}
 
 /// A week's meeting parts, found on jw.org and kept: this week's first, and
 /// any other by the arrows.
@@ -217,6 +173,11 @@ class LibraryPageState extends State<LibraryPage> {
   void initState() {
     super.initState();
     ark.askNames().ignore();
+    // The start of each row, before it's scrolled to.
+    Covers.on(ark.shelf).ahead([
+      ...ark.study.used.where(hasName).take(40),
+      for (final s in _order1) ..._sorted(_offered.where((k) => sortOf(k) == s), const {}, _Order.newest).take(10),
+    ]);
     ark.shelf.week(DateTime.now()).then((w) => mounted ? setState(() => _now = {for (final m in w) m.publication}) : null, onError: (_) {});
   }
 
@@ -274,7 +235,8 @@ class LibraryPageState extends State<LibraryPage> {
               if (deeper)
                 OptButton(tooltip: 'Sort', icon: Icons.sort_rounded, all: () => [for (final o in _Order.values) Opt(null, o.label, () => setState(() => _order = o), on: o == _order)]),
             ])]),
-            body: CustomScrollView(key: PageStorageKey('$_kind'), slivers: [
+            // The covers a screen further on are fetched before they're scrolled to.
+            body: CustomScrollView(key: PageStorageKey('$_kind'), cacheExtent: MediaQuery.sizeOf(context).height, slivers: [
               SliverList.list(children: [
                 Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Find a publication', controller: _words, onChanged: (_) => setState(() {}))),
                 if (!deeper) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 12), child: ThisWeek(ark: ark, main: true, beside: MediaQuery.sizeOf(context).width >= 760)),
@@ -325,7 +287,7 @@ class LibraryPageState extends State<LibraryPage> {
           height: _tall(context),
           child: ScrollConfiguration(
             behavior: const Dragged(),
-            child: ListView.builder(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: keys.length.clamp(0, 24), itemBuilder: (context, i) => SizedBox(width: 128, child: _Book(ark: ark, publication: keys[i], name: issues ? _issue(keys[i]) : _named(keys[i]), held: held[keys[i]], now: _now.contains(keys[i])))),
+            child: ListView.builder(scrollDirection: Axis.horizontal, cacheExtent: 400, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: keys.length.clamp(0, 24), itemBuilder: (context, i) => SizedBox(width: 128, child: _Book(ark: ark, publication: keys[i], name: issues ? _issue(keys[i]) : _named(keys[i]), held: held[keys[i]], now: _now.contains(keys[i])))),
           ),
         ),
       ),
@@ -402,7 +364,7 @@ Future<void> openOwn(BuildContext context, Ark ark, Future<(String, Uint8List)?>
     final got = await get();
     if (got == null) return;
     key = await ark.addOwn(rightName(got.$1, got.$2), got.$2);
-    Cover.forget(key);
+    Covers.on(ark.shelf).forget(key);
   } on ShelfError catch (e) {
     wrong = e.message;
   } on PlatformException catch (e) {
@@ -416,7 +378,7 @@ Future<void> openOwn(BuildContext context, Ark ark, Future<(String, Uint8List)?>
 
 Future<void> dropFile(BuildContext context, Ark ark, OwnFile f) async {
   if (!await ask(context, 'Remove "${f.name}" from this device?', 'The file goes; your highlights and notes stay, and show again if you add it again.', yes: 'Remove')) return;
-  Cover.forget(f.key);
+  Covers.on(ark.shelf).forget(f.key);
   await ark.dropOwn(f);
 }
 
@@ -643,14 +605,7 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
 
   (Study, int, String, Place)? _atFor;
   final _fold = ValueNotifier(0.0);
-  Place _find(Study study) {
-    for (final k in [for (final n in study.notes) ?n.at?.key, ...study.elsewhere.keys, ...study.titles.keys]) {
-      final p = Place.parse(k);
-      if (p.document == _document) return p;
-    }
-    final [symbol, issue] = _publication.split('|');
-    return Place(symbol: symbol, issue: int.parse(issue), language: _volume?.language ?? 0, document: _document);
-  }
+  Place _find(Study study) => study.article(_publication, _document, _volume?.language ?? 0);
 
   String get _title => _volume?.contents.where((c) => c.document == _document).firstOrNull?.title ?? _article?.title ?? widget.ark.study.titles[_at.key] ?? publicationName(_publication);
 
