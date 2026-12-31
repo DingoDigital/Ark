@@ -17,6 +17,7 @@ import 'reader/quote.dart';
 import 'reader/words.dart';
 import 'rich.dart';
 import 'scripture.dart';
+import 'soft.dart';
 import 'study.dart';
 import 'options.dart';
 
@@ -289,6 +290,56 @@ TextStyle? richStyle(String name, Object? v, Look look, double size) => switch (
 EdgeInsets headRoom(Object? level) => switch (level) { 1 => const EdgeInsets.only(top: 10, bottom: 2), 2 => const EdgeInsets.only(top: 8, bottom: 2), _ => const EdgeInsets.only(top: 6) };
 double headSize(Object? level, double size) => size * switch (level) { 1 => 1.5, 2 => 1.28, _ => 1.12 };
 
+/// Words of one's own have the letters they were given. A phone that's set to
+/// bold letters made them heavy here and not in the editor nor in the Bible, so
+/// all of it moved when the writing started.
+class Regular extends StatelessWidget {
+  const Regular({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => MediaQuery.boldTextOf(context) ? MediaQuery(data: MediaQuery.of(context).copyWith(boldText: false), child: child) : child;
+}
+
+/// What stands before a line of a list, read or written: a dot, a number or a
+/// circle to tick. Deeper numbers are letters, and then i, ii, iii.
+class ListSign extends StatelessWidget {
+  const ListSign(this.list, {super.key, this.number = 1, this.deep = 0, required this.style, this.onTick});
+  final Object? list;
+  final int number, deep;
+  final TextStyle style;
+  final VoidCallback? onTick;
+
+  static String numbered(int n, int deep) {
+    if (deep % 3 == 0) return '$n.';
+    var s = '';
+    if (deep % 3 == 1) {
+      for (; n > 0; n = (n - 1) ~/ 26) {
+        s = String.fromCharCode(97 + (n - 1) % 26) + s;
+      }
+      return '$s.';
+    }
+    for (final (v, r) in const [(1000, 'm'), (900, 'cm'), (500, 'd'), (400, 'cd'), (100, 'c'), (90, 'xc'), (50, 'l'), (40, 'xl'), (10, 'x'), (9, 'ix'), (5, 'v'), (4, 'iv'), (1, 'i')]) {
+      for (; n >= v; n -= v) {
+        s += r;
+      }
+    }
+    return '$s.';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), size = style.fontSize!, done = list == 'checked', room = size * 1.5;
+    if (list == 'bullet' || list == 'ordered') {
+      return SizedBox(width: room, child: Text(list == 'bullet' ? '•' : _said, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)));
+    }
+    // In the middle of the first line, as large as the words are shown.
+    final large = MediaQuery.textScalerOf(context).scale(size), sign = Padding(padding: EdgeInsets.only(top: (large * (style.height ?? 1.4) - size) / 2), child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: Icon(done ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: done ? 'Done' : 'To do')));
+    return SizedBox(width: room, child: onTick == null ? sign : InkResponse(onTap: onTick, radius: 18, child: sign));
+  }
+
+  String get _said => numbered(number, deep);
+}
+
 /// A formatted note, to read. Scriptures in it open the floating verse box.
 class RichView extends StatefulWidget {
   const RichView(this.rich, {super.key, required this.style, this.home = ''});
@@ -320,7 +371,9 @@ class _RichViewState extends State<RichView> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Regular(child: Builder(builder: _build));
+
+  Widget _build(BuildContext context) {
     _clear();
     // What lies free, by the line it belongs to.
     final own = [for (final l in widget.rich.lines) [for (final p in l.pieces) if (p.part case final Placed p) p]], flows = own.any((o) => o.isNotEmpty);
@@ -329,12 +382,22 @@ class _RichViewState extends State<RichView> {
     Widget hung(Widget sign, Widget words) => flows
         ? FlowHung(room: size * 1.5, sign: sign, words: words)
         : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: size * 1.5, child: sign), Expanded(child: words)]);
-    var n = 0;
+    final counted = <int>[];
     final lines = [
       for (final l in widget.rich.lines)
         () {
           final head = l.block['header'], list = l.block['list'], done = list == 'checked';
-          n = list == 'ordered' ? n + 1 : 0;
+          final deep = (l.block['indent'] as int?) ?? 0;
+          var number = 0;
+          if (list == 'ordered') {
+            if (counted.length > deep + 1) counted.length = deep + 1;
+            while (counted.length <= deep) {
+              counted.add(0);
+            }
+            number = ++counted[deep];
+          } else {
+            counted.clear();
+          }
           if (l.part case final p?) {
             final view = PartView(p, style: style, home: widget.home);
             return flows ? FlowBelow(child: view) : view;
@@ -347,6 +410,7 @@ class _RichViewState extends State<RichView> {
           Widget words = flows
               ? FlowText(text: TextSpan(style: full, children: spans), style: full, textAlign: align ?? TextAlign.start, textDirection: TextDirection.ltr, strutStyle: strut, textScaler: MediaQuery.textScalerOf(context), locale: Localizations.maybeLocaleOf(context))
               : Text.rich(TextSpan(children: spans), style: base, strutStyle: strut, textAlign: align);
+          words = Soft.behind(context, [for (final c in cites) (c.start, c.end)], words);
           if (head != null) words = Padding(padding: headRoom(head), child: words);
           final indent = size * ((l.block['indent'] as int?) ?? 0);
           if (l.block['blockquote'] == true) {
@@ -356,9 +420,7 @@ class _RichViewState extends State<RichView> {
           return Padding(
             padding: EdgeInsets.only(left: indent),
             child: hung(
-              list == 'checked' || list == 'unchecked'
-                      ? Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Padding(padding: EdgeInsets.only(top: size * .26), child: Icon(done ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent)))
-                      : Text(l.sign(n).trim(), style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)),
+              ListSign(list, number: number, deep: deep, style: style),
               words,
             ),
           );
@@ -426,7 +488,7 @@ class _CitedState extends State<Cited> {
   @override
   Widget build(BuildContext context) {
     _clear();
-    final go = Go.maybeOf(context), look = Look.of(context), out = <InlineSpan>[];
+    final go = Go.maybeOf(context), look = Look.of(context), out = <InlineSpan>[], soft = <(int, int)>[];
     var at = 0;
     for (final r in go == null ? const <({int start, int end, Object to})>[] : go.ark.refs(widget.text)) {
       if (r.start < at) continue;
@@ -434,10 +496,11 @@ class _CitedState extends State<Cited> {
       out
         ..add(TextSpan(text: widget.text.substring(at, r.start)))
         ..add(TextSpan(text: widget.text.substring(r.start, r.end), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click, style: referred(look)));
+      soft.add((r.start, r.end));
       at = r.end;
     }
     out.add(TextSpan(text: widget.text.substring(at)));
-    return Text.rich(TextSpan(children: out), style: widget.style, maxLines: widget.most, overflow: widget.most == null ? null : TextOverflow.ellipsis);
+    return Soft.behind(context, soft, Text.rich(TextSpan(children: out), style: widget.style, maxLines: widget.most, overflow: widget.most == null ? null : TextOverflow.ellipsis));
   }
 }
 
@@ -512,7 +575,8 @@ class _CitesState extends State<Cites> {
 }
 
 /// A reference in the words of a note, read or written.
-TextStyle referred(Look look) => TextStyle(color: look.accent, decoration: TextDecoration.underline, decorationColor: look.accent.withValues(alpha: .45));
+/// It lies on a bubble (soft.dart).
+TextStyle referred(Look look) => TextStyle(color: look.accent);
 
 TextStyle noteTitle(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size * 1.12, height: 1.3, fontWeight: FontWeight.w700, color: look.ink, letterSpacing: 0);
 TextStyle noteWords(String face, double size, Look look) => TextStyle(fontFamily: face, fontSize: size, height: 1.42, fontWeight: FontWeight.w400, color: look.ink, letterSpacing: 0);
@@ -584,12 +648,12 @@ class NoteText extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context), words = noteWords(face, size, look), heading = quote.isEmpty ? Echo.own : Echo.of(note.title, quote);
     final foot = [for (final t in note.tags) '#$t', if (from) 'from ${note.device}'].join('  ');
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return Regular(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (quote.isNotEmpty && heading != Echo.more) Quoted(quote, colour: note.colour, size: size, face: face),
       if (note.title.isNotEmpty && heading != Echo.same) Text(note.title, style: noteTitle(face, size, look), strutStyle: StrutStyle.fromTextStyle(noteTitle(face, size, look), forceStrutHeight: true)),
       if (note.text.isNotEmpty) lines == null ? RichView(note.rich.rich, style: words) : Text(note.text.replaceAll(RegExp('[☐☑] '), ''), maxLines: lines, overflow: TextOverflow.ellipsis, style: words),
       if (lines == null) Cites('${note.title}\n${note.text}'),
       if (foot.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 5), child: Text(foot, style: TextStyle(fontSize: 13, color: look.dark || note.colour > 0 ? look.ink.withValues(alpha: .78) : look.quiet))),
-    ]);
+    ]));
   }
 }

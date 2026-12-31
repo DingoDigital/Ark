@@ -18,6 +18,7 @@ import 'parts.dart';
 import 'reader/quote.dart';
 import 'reading.dart' show referred;
 import 'scripture.dart';
+import 'soft.dart';
 import 'spell.dart';
 import 'writing.dart' show Sheet;
 
@@ -182,7 +183,7 @@ class _UnderlinedState extends State<Underlined> {
             child: widget.child,
             builder: (context, child) {
               _turn++;
-              return CustomPaint(key: _box, foregroundPainter: _Lines(this, Look.of(context), _turn), child: child);
+              return CustomPaint(key: _box, painter: _Lines(this, Look.of(context), _turn, soft: true), foregroundPainter: _Lines(this, Look.of(context), _turn), child: child);
             },
           ),
         ),
@@ -279,14 +280,17 @@ RenderBox? _first(RenderObject o) {
 }
 
 class _Lines extends CustomPainter {
-  _Lines(this.of, this.look, this.turn);
+  _Lines(this.of, this.look, this.turn, {this.soft = false});
+
+  /// The bubbles behind references, not the lines under mistakes.
+  final bool soft;
   final _UnderlinedState of;
   final Look look;
   final int turn;
 
   // Where the lines go, until the words or their room change: the cursor
   // blinks twice a second, and nothing else is different then.
-  static final _drawn = Expando<(String, Size, (int, int), bool, List<(Under, Rect)>)>();
+  static final _drawn = Expando<(String, Size, (int, int), bool, List<(Under, Rect)>)>(), _bubbles = Expando<(String, Size, (int, int), List<List<Rect>>)>();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -296,6 +300,19 @@ class _Lines extends CustomPainter {
     for (final l in _linesOf(sheet, paper)) {
       if (!seen.isEmpty && !seen.overlaps(l.at & l.box.size)) continue;
       final text = l.line.toPlainText(), cursor = s.isCollapsed && sheet.focus.hasFocus ? s.extentOffset - l.line.documentOffset : -1;
+      if (soft) {
+        final refs = [for (final f in of._find(text)) if (f.kind == Under.scripture) f];
+        if (refs.isEmpty) continue;
+        final turn = (this.turn, switch (l.words) { final q.RenderFlowText t => t.turn, _ => 0 });
+        var had = _bubbles[l.box];
+        if (had == null || had.$1 != text || had.$2 != l.box.size || had.$3 != turn) {
+          _bubbles[l.box] = had = (text, l.box.size, turn, [for (final f in refs) [for (final r in l.rects(f)) r.shift(-l.at)]]);
+        }
+        for (final r in had.$4) {
+          paintSoft(canvas, r.map((r) => r.shift(l.at)), softColour(look));
+        }
+        continue;
+      }
       final found = of._find(text).where((f) => f.kind != Under.scripture).toList();
       if (found.isEmpty) continue;
       // The word that's being typed isn't wrong yet.

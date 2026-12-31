@@ -405,6 +405,15 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         minHeight: minHeight,
         onTapOutsideEnabled: false,
         textSpanBuilder: citedSpan,
+        // ignore: experimental_member_use
+        customLeadingBlockBuilder: (node, c) {
+          if (node is! QuillLine || c.attribute.key != 'list') return null;
+          final deep = (c.attrs['indent']?.value as int?) ?? 0;
+          return Padding(
+            padding: EdgeInsets.only(left: size * deep),
+            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, onTick: c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
+          );
+        },
         // The menu's own place is gone by the time one of these is done.
         contextMenuBuilder: (_, s) => WordMenu(s.contextMenuAnchors, [
           // Without anything chosen there's nothing to cut or copy.
@@ -424,7 +433,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           h2: head(2),
           h3: head(3),
           placeHolder: block(style.copyWith(color: look.ink.withValues(alpha: .55))),
-          lists: DefaultListBlockStyle(style, none, flat, flat, null, _Box(look, size, style.height ?? 1.4), indentWidthBuilder: room, numberPointWidthBuilder: (_, _) => size * 1.5),
+          lists: DefaultListBlockStyle(style, none, flat, flat, null, null, indentWidthBuilder: room, numberPointWidthBuilder: (_, _) => size * 1.5),
           leading: block(style.copyWith(color: look.accent, fontWeight: FontWeight.w700)),
           quote: block(style, flat, BoxDecoration(border: Border(left: BorderSide(width: 3, color: look.much)))),
           indent: block(style),
@@ -530,13 +539,20 @@ class _ToTheEnd<T extends DirectionalTextEditingIntent> extends Action<T> {
   }
 }
 
-class _Box extends QuillCheckboxBuilder {
-  _Box(this.look, this.size, this.tall);
-  final Look look;
-  final double size, tall;
-  @override
-  Widget build({required BuildContext context, required bool isChecked, required ValueChanged<bool> onChanged}) =>
-      InkResponse(onTap: () => onChanged(!isChecked), radius: 18, child: Padding(padding: EdgeInsets.only(top: size * (tall - 1) / 2), child: Icon(isChecked ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: isChecked ? 'Done' : 'To do')));
+/// How many numbered lines there are up to this one, at its own depth.
+int numberOf(QuillLine line) {
+  int deep(QuillLine l) => (l.style.attributes['indent']?.value as int?) ?? 0;
+  QuillLine? before(QuillLine l) {
+    final p = l.previous ?? (l.parent is Block ? l.parent!.previous : null);
+    return switch (p) { final QuillLine q => q, final Block b when b.isNotEmpty => switch (b.last) { final QuillLine q => q, _ => null }, _ => null };
+  }
+
+  final own = deep(line);
+  var n = 1;
+  for (var l = before(line); l != null && l.style.attributes['list']?.value == 'ordered' && deep(l) >= own; l = before(l)) {
+    if (deep(l) == own) n++;
+  }
+  return n;
 }
 
 /// The colour a new note starts with: its highlight's, or the one chosen for
