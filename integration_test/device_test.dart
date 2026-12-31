@@ -6,7 +6,6 @@ import 'package:ark/native.dart';
 import 'package:ark/out/given.dart';
 import 'package:ark/out/pdf.dart';
 import 'package:ark/reader/pdf.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
