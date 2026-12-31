@@ -192,12 +192,14 @@ class _Plain extends StatelessWidget {
     // Always the same one for the same publication.
     final dot = look.dot(1 + publication.split('|').first.codeUnits.fold(0, (n, c) => n * 31 + c & 0xffff) % 6);
     return ExcludeSemantics(
-      child: Container(
+      child: SizedBox(
         width: width,
         height: width * 1.32,
-        decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(look.card, dot, .3)!, Color.lerp(look.card, dot, .55)!])),
-        padding: EdgeInsets.all(width * .1),
-        child: width < 80
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color.lerp(look.card, dot, .3)!, Color.lerp(look.card, dot, .55)!])),
+          child: Padding(
+            padding: EdgeInsets.all(width * .1),
+            child: width < 80
             ? Icon(Icons.auto_stories_rounded, color: look.ink.withValues(alpha: .55), size: width * .4)
             : MediaQuery.withNoTextScaling(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -205,6 +207,8 @@ class _Plain extends StatelessWidget {
                   if (date.isNotEmpty) Text(date, maxLines: 2, style: TextStyle(fontSize: min(12, width * .1), height: 1.2, fontWeight: FontWeight.w600, color: look.ink.withValues(alpha: .75))),
                 ]),
               ),
+          ),
+        ),
       ),
     );
   }

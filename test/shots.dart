@@ -601,6 +601,7 @@ void main() {
         await g.up();
         await shot(t, '$name-93-free-chosen');
         await back();
+        await settle(t);
       });
       await part('finder', () async {
         await t.runAsync(() => ark.savePage('fs', title: 'A study', text: 'Think of this'));

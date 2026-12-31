@@ -207,7 +207,7 @@ void main() {
       expect((picture(t).topLeft - p.topLeft).distance, lessThan(1.5));
       expect(picture(t).width, closeTo(p.width, 1));
       final read = wordsOf(t, find.byType(PageEditor));
-      expect([for (final w in read) w.top.round()].toSet().difference([for (final w in words) w.top.round()].toSet()).where((y) => ![for (final w in words) w.top.round()].any((o) => (o - y).abs() < 2)), isEmpty);
+      expect(read.where((w) => !words.any((o) => (o.top - w.top).abs() < 2)), isEmpty);
       around(t, find.byType(PageEditor));
       await t.pump(const Duration(seconds: 2));
       await settle(t);
@@ -252,6 +252,28 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('leaving the study right after moving something keeps it, and the next thing is kept too', (t) async {
+    final (ark, _) = await page(t, phone, (p) => [{'insert': put('p', x: .5, y: 1, w: .3, part: p).op}, {'insert': '${many * 3}\n'}]);
+    final g = await t.startGesture(picture(t).center);
+    await t.pump(const Duration(milliseconds: 400));
+    await g.moveBy(const Offset(-20, 20));
+    await t.pump();
+    await g.moveBy(const Offset(-40, 40));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.byType(PageEditor), findsNothing);
+    // It's kept while the page goes; that takes the disk a moment.
+    await settle(t);
+    expect(ark.vault.busy, isFalse);
+    expect((ark.study.page('s')!.rich.lines.first.pieces.first.part! as Placed).x, lessThan(.45));
+    await t.runAsync(() => ark.savePage('next', title: 'Next', text: 'a').timeout(const Duration(seconds: 5)));
+    expect(ark.study.page('next'), isNotNull);
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('the cursor finds its way around it, up and down and by tapping', (t) async {
     final (_, c) = await page(t, surface, (p) => [{'insert': put('p', x: .3, y: 2, w: .3, part: p).op}, {'insert': '${many * 9}\n'}]);

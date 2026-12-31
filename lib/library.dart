@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart' show PlatformException;
 
 import 'answer.dart';
@@ -236,7 +237,7 @@ class LibraryPageState extends State<LibraryPage> {
                 OptButton(tooltip: 'Sort', icon: Icons.sort_rounded, all: () => [for (final o in _Order.values) Opt(null, o.label, () => setState(() => _order = o), on: o == _order)]),
             ])]),
             // The covers a screen further on are fetched before they're scrolled to.
-            body: CustomScrollView(key: PageStorageKey('$_kind'), cacheExtent: MediaQuery.sizeOf(context).height, slivers: [
+            body: CustomScrollView(key: PageStorageKey('$_kind'), scrollCacheExtent: ScrollCacheExtent.pixels(MediaQuery.sizeOf(context).height), slivers: [
               SliverList.list(children: [
                 Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Find a publication', controller: _words, onChanged: (_) => setState(() {}))),
                 if (!deeper) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 12), child: ThisWeek(ark: ark, main: true, beside: MediaQuery.sizeOf(context).width >= 760)),
@@ -287,7 +288,7 @@ class LibraryPageState extends State<LibraryPage> {
           height: _tall(context),
           child: ScrollConfiguration(
             behavior: const Dragged(),
-            child: ListView.builder(scrollDirection: Axis.horizontal, cacheExtent: 400, padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: keys.length.clamp(0, 24), itemBuilder: (context, i) => SizedBox(width: 128, child: _Book(ark: ark, publication: keys[i], name: issues ? _issue(keys[i]) : _named(keys[i]), held: held[keys[i]], now: _now.contains(keys[i])))),
+            child: ListView.builder(scrollDirection: Axis.horizontal, scrollCacheExtent: const ScrollCacheExtent.pixels(400), padding: const EdgeInsets.symmetric(horizontal: 12), itemCount: keys.length.clamp(0, 24), itemBuilder: (context, i) => SizedBox(width: 128, child: _Book(ark: ark, publication: keys[i], name: issues ? _issue(keys[i]) : _named(keys[i]), held: held[keys[i]], now: _now.contains(keys[i])))),
           ),
         ),
       ),

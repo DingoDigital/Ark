@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 
 import 'look.dart';
 import 'picking.dart';
@@ -41,9 +40,9 @@ class ChapterTextState extends State<ChapterText> with SingleTickerProviderState
   Worded? verse(Passage p) => p.block == null || !widget.starts.containsKey(p.id) ? null : _Verse(this, p);
 
   @override
-  void didUpdateWidget(ChapterText old) {
-    super.didUpdateWidget(old);
-    if (old.verses.firstOrNull?.put?.place == widget.verses.firstOrNull?.put?.place) inked(old.verses.expand((v) => v.marks), widget.verses.expand((v) => v.marks));
+  void didUpdateWidget(ChapterText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.verses.firstOrNull?.put?.place == widget.verses.firstOrNull?.put?.place) inked(oldWidget.verses.expand((v) => v.marks), widget.verses.expand((v) => v.marks));
   }
 
   @override

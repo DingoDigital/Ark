@@ -215,6 +215,7 @@ class PageControl extends QuillController {
 
   @override
   void replaceText(int index, int len, Object? data, TextSelection? textSelection, {bool ignoreFocus = false, bool shouldNotifyListeners = true}) {
+    // ignore: experimental_member_use
     void go(int index, int len, TextSelection? to) => super.replaceText(index, len, data, to, ignoreFocus: ignoreFocus, shouldNotifyListeners: shouldNotifyListeners);
     if (!_through && len == 0 && loose.all.isNotEmpty) {
       final at = _past(index);
@@ -389,10 +390,10 @@ class FlowPageState extends State<FlowPage> {
   }
 
   @override
-  void didUpdateWidget(FlowPage old) {
-    super.didUpdateWidget(old);
-    if (old.loose == loose) return;
-    old.loose.set.removeListener(_draw);
+  void didUpdateWidget(FlowPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.loose == loose) return;
+    oldWidget.loose.set.removeListener(_draw);
     loose.set.addListener(_draw);
   }
 
