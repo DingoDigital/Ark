@@ -3,4 +3,5 @@ A right click, or holding with a finger, shows what can be done with a verse, hi
 A pen in the floating boxes writes a quick note at that verse or paragraph. Notes grow smoothly to the whole screen, their colours are behind a palette, and all your tags are one tap away.
 The Library can show only what you use. Browse shows your pictures and leaves out ticked boxes.
 Windows has a title bar and an installer of its own.
-Mended: a tag, folder or colour changed right after opening something is always kept.Mended: scrolling in the box of a publication is smooth on a phone.
+Mended: a tag, folder or colour changed right after opening something is always kept.
+Mended: scrolling in the box of a publication is smooth on a phone.
