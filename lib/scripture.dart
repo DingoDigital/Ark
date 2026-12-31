@@ -36,6 +36,8 @@ const _also = [
 
 String _bare(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s.]'), '');
 
+/// Every way a book is written, without spaces.
+Map<String, int> get bookNames => _byName;
 final Map<String, int> _byName = {
   for (final b in books) ...{
     for (final a in _also[b.number - 1].split(' ')) if (a.isNotEmpty) a: b.number,

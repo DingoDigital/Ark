@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'ark.dart';
 import 'follow.dart';
 import 'look.dart';
+import 'options.dart';
 import 'parts.dart';
 
 /// Every tag, how much it's on, and what can be done to it.
@@ -71,7 +72,12 @@ class _TagsPageState extends State<TagsPage> {
                       padding: const EdgeInsets.symmetric(vertical: 6),
                       child: Column(children: [
                         for (final t in all)
-                          Line(
+                          Held(title: () => t, all: () => [
+                            if (widget.onOpen != null && use[t] != 0) Opt(Icons.search_rounded, 'Show what has it', () => widget.onOpen!(t)),
+                            Opt(Icons.edit_outlined, 'Rename', () => _rename(t)),
+                            null,
+                            Opt(Icons.delete_outline_rounded, 'Delete', () => _delete(t, use[t]!), grave: true),
+                          ], child: Line(
                             icon: Icons.tag_rounded,
                             title: t,
                             under: use[t] == 0 ? 'Not on anything' : 'On ${use[t]}',
@@ -80,7 +86,7 @@ class _TagsPageState extends State<TagsPage> {
                               IconButton(tooltip: 'Rename $t', icon: Icon(Icons.edit_outlined, size: 20, color: look.quiet), onPressed: () => _rename(t)),
                               IconButton(tooltip: 'Delete $t', icon: Icon(Icons.delete_outline_rounded, size: 21, color: look.quiet), onPressed: () => _delete(t, use[t]!)),
                             ]),
-                          ),
+                          )),
                       ]),
                     ),
                   ),

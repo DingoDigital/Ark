@@ -9,6 +9,7 @@ import 'go.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
+import 'search.dart';
 import 'sound.dart';
 
 /// Where a recording is, to drag along. A recording made in Ark shows how loud
@@ -210,20 +211,48 @@ class ClipCard extends StatelessWidget {
 }
 
 /// Which recording to put in a study.
-Future<String?> pickClip(BuildContext context, Ark ark) => lift<String>(
-      context: context,
-      builder: (context) => SafeArea(
+Future<String?> pickClip(BuildContext context, Ark ark) => lift<String>(context: context, builder: (_) => _Clips(ark));
+
+class _Clips extends StatefulWidget {
+  const _Clips(this.ark);
+  final Ark ark;
+  @override
+  State<_Clips> createState() => _ClipsState();
+}
+
+class _ClipsState extends State<_Clips> {
+  final _words = TextEditingController();
+
+  /// By name and day.
+  late final _index = Index<Recorded>(widget.ark.clips, (c) => [(c.title, 3), (dayName(c.made, DateTime.now()), 1)]);
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), q = _words.text.trim(), clips = widget.ark.clips, all = q.isEmpty ? clips : [for (final h in _index.find(q)) h.item];
+    Widget says(String s) => Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 26), child: Text(s, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)));
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .7),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Padding(padding: EdgeInsets.fromLTRB(18, 18, 18, 8), child: Text('Which recording?', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800))),
-            if (ark.clips.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(18, 4, 18, 26), child: Text('There are none yet. Record something, or add a sound file, in the Audio tab.', style: TextStyle(fontSize: 15, height: 1.45, color: Look.of(context).quiet))),
+            if (clips.isEmpty) says('There are none yet. Record something, or add a sound file, in the Audio tab.') else Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: SearchPill(inset: true, hint: 'Find a recording', controller: _words, onChanged: (_) => setState(() {}))),
+            if (clips.isNotEmpty && all.isEmpty) says('No recording has that in it.'),
             Flexible(
               child: ListView(shrinkWrap: true, padding: const EdgeInsets.only(bottom: 12), children: [
-                for (final c in ark.clips) Line(icon: Icons.graphic_eq_rounded, title: c.title.isEmpty ? 'No name' : c.title, under: [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length)].join(', '), onTap: () => Navigator.pop(context, c.id)),
+                for (final c in all) Line(icon: Icons.graphic_eq_rounded, title: c.title.isEmpty ? 'No name' : c.title, under: [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length)].join(', '), onTap: () => Navigator.pop(context, c.id)),
               ]),
             ),
           ]),
         ),
       ),
     );
+  }
+}

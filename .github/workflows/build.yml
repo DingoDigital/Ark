@@ -118,6 +118,7 @@ jobs:
           flutter create --org "com.dingo" --project-name "ark" --platforms windows .
           git checkout -- .
           flutter pub get
+          node tool/titlebar.mjs
           test -f windows/runner/resources/app_icon.ico && cp icons/app.ico windows/runner/resources/app_icon.ico
           sed -i 's/L"ark"/L"Ark"/' windows/runner/main.cpp
           sed -i 's/^  FlutterWindow window(project);/  project.set_gpu_preference(flutter::GpuPreference::HighPerformancePreference);\n&/' windows/runner/main.cpp
@@ -136,6 +137,9 @@ jobs:
           New-Item -ItemType Directory -Force dist-apps, "$env:RUNNER_TEMP\zip" | Out-Null
           Copy-Item build\windows\x64\runner\Release "$env:RUNNER_TEMP\zip\Ark" -Recurse
           Compress-Archive "$env:RUNNER_TEMP\zip\Ark" dist-apps\Ark-Windows-Portable.zip
+          # The installer's pictures; it reads .bmp only.
+          Add-Type -AssemblyName System.Drawing
+          foreach ($n in 'setup-back', 'setup-boat') { $p = [System.Drawing.Image]::FromFile("$pwd\tool\$n.png"); $b = New-Object System.Drawing.Bitmap $p.Width, $p.Height, ([System.Drawing.Imaging.PixelFormat]::Format24bppRgb); $g = [System.Drawing.Graphics]::FromImage($b); $g.DrawImage($p, 0, 0, $p.Width, $p.Height); $b.Save("$pwd\build\$n.bmp", [System.Drawing.Imaging.ImageFormat]::Bmp) }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           $version = [regex]::Match((Get-Content pubspec.yaml -Raw), '(?m)^version: *([0-9.]+)').Groups[1].Value
@@ -146,16 +150,24 @@ jobs:
         shell: pwsh
         run: |
           $setup = "$pwd\dist-apps\Ark-Windows.exe"; $app = "$env:LOCALAPPDATA\Programs\Ark"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($to) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height; [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\$to") }
           function Running { @(Get-Process ark -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$app\ark.exe" }) }
           $s = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', "/LOG=$pwd\setup1.log" -PassThru
+          # The installer's own window, while it's there.
+          foreach ($n in 1..6) { Start-Sleep -Milliseconds 700; if (-not $s.HasExited) { Shot "setup-$n.png" } }
           if (-not $s.WaitForExit(120000) -or $s.ExitCode) { throw "It didn't install ($($s.ExitCode))" }
           Start-Sleep 12; $old = Running
           if ($old.Count -ne 1) { throw "Ark didn't open, or closed by itself: $($old.Count)" }
           if (-not $old[0].MainWindowTitle) { throw "Ark shows no window" }
           if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Ark.lnk")) { throw "It isn't in the Start menu" }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($i).CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save("$pwd\windows.png")
+          Shot windows.png
+          # Ark's own title bar has to be one to Windows: to drag by, to resize by, and its buttons Ark's.
+          Add-Type -Name W -Namespace Ark -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out System.Drawing.Rectangle r); [DllImport("user32.dll")] public static extern IntPtr SendMessage(IntPtr w, uint m, IntPtr a, IntPtr b); [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr w, uint m, IntPtr a, IntPtr b);' -ReferencedAssemblies System.Drawing, System.Drawing.Primitives
+          $w = $old[0].MainWindowHandle; $r = New-Object System.Drawing.Rectangle; [void][Ark.W]::GetWindowRect($w, [ref]$r)
+          function At($x, $y) { [int][Ark.W]::SendMessage($w, 0x84, [IntPtr]::Zero, [IntPtr](($y -shl 16) -bor ($x -band 0xffff))) }
+          $mid = $r.X + 300; $got = @((At $mid ($r.Y + 20)), (At $mid ($r.Y + 2)), (At ($r.Width - 60) ($r.Y + 20)), (At $mid ($r.Y + 200)))
+          if ("$got" -ne '2 12 1 1') { throw "The title bar isn't one: $got" }
           # The update, the way Ark does it: start the installer, then close.
           Set-Content "$app\data\left-over.txt" "old"
           $s = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$pwd\setup2.log" -PassThru
@@ -174,7 +186,7 @@ jobs:
           $p | Stop-Process
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: windows-launch, path: "windows.png\nsetup1.log\nsetup2.log", if-no-files-found: ignore }
+        with: { name: windows-launch, path: "windows.png\nsetup-*.png\nsetup1.log\nsetup2.log", if-no-files-found: ignore }
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist-apps/ }
 

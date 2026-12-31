@@ -84,7 +84,7 @@ void main() {
       final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
       c.updateSelection(const TextSelection.collapsed(offset: 12), ChangeSource.local);
       await t.pump();
-      await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
+      await t.tap(find.byTooltip('Put something in').hitTestable());
       await settle(t);
       await t.tap(find.text('Bubble').hitTestable());
       await settle(t);

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'ark.dart';
 import 'jw/place.dart';
 import 'look.dart';
+import 'options.dart';
 import 'questions.dart';
 import 'study.dart';
 import 'writing.dart' show SavesItself;
@@ -73,7 +74,7 @@ class _AnswerBoxState extends State<AnswerBox> with WidgetsBindingObserver, Save
     void choose() => compare(context, ark, 'answer/$id');
     OutlineInputBorder edge(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide(color: c, width: w));
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      TextField(
+      TextField(contextMenuBuilder: wordMenu, 
         controller: _text,
         focusNode: _focus,
         style: words,

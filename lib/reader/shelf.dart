@@ -12,7 +12,11 @@ import 'jwpub.dart';
 import 'own.dart';
 import 'pdf.dart';
 import 'quote.dart';
+import '../search.dart' show Index, Pile;
 import 'seek.dart';
+
+/// A paragraph of an article that was read here.
+typedef Para = ({String publication, int document, String title, int? paragraph, String text});
 
 /// Publications from jw.org's public EPUB files, opened a page at a time: only
 /// the part of the file that's being read crosses the network, and it's kept
@@ -502,6 +506,66 @@ class Shelf {
       } catch (_) {} // one that's damaged is fetched again when it's opened
     }
     return out..removeWhere((t) => _noTitle.contains(t.title));
+  }
+
+  Index<Para>? _passages;
+
+  /// The words of the articles read here lately, paragraph by paragraph.
+  Future<Index<Para>> passages({int most = 200}) async {
+    final files = <(DateTime, String)>[], names = {for (final t in await titles()) if (t.document != null) '${t.publication} ${t.document}': t.title};
+    if (await Directory(folder).exists()) {
+      await for (final f in Directory(folder).list(recursive: true)) {
+        if (f is File && RegExp(r'[/\\][A-Za-z0-9-]+-\d+[/\\]\d+\.xhtml$').hasMatch(f.path)) files.add(((await f.stat()).modified, f.path));
+      }
+    }
+    files.sort((a, b) => b.$1.compareTo(a.$1));
+    final paths = [for (final f in files.take(most)) f.$2];
+    if (_passages != null && _passagesOf == paths.join()) return _passages!;
+    final (all, pile) = paths.isEmpty ? (const <Para>[], Pile(const [])) : await _readAll(paths, names);
+    _passagesOf = paths.join();
+    return _passages = Index.of(all, pile);
+  }
+
+  String _passagesOf = '';
+  static Future<(List<Para>, Pile)> _readAll(List<String> paths, Map<String, String> names) => Isolate.run(() {
+        final out = <Para>[], groups = <int>[];
+        for (final (n, path) in paths.indexed) {
+          final parts = path.split(RegExp(r'[/\\]')), at = parts[parts.length - 2], file = parts.last, cut = at.lastIndexOf('-'), key = '${at.substring(0, cut)}|${at.substring(cut + 1)}', id = int.parse(file.split('.').first);
+          try {
+            for (final b in Article.read(id, File(path).readAsStringSync()).blocks) {
+              if (b.kind == BlockKind.answer || b.kind == BlockKind.picture || b.text.trim().length < 20) continue;
+              out.add((publication: key, document: id, title: names['$key $id'] ?? '', paragraph: b.pid, text: b.text));
+              groups.add(n);
+            }
+          } catch (_) {} // one that's damaged is fetched again when it's opened
+        }
+        return (out, Pile([for (final p in out) [(p.text, 1.0)]], groups: groups));
+      });
+
+  /// What jw.org calls [symbols]; asked once a month at most for one it doesn't
+  /// know. Names only.
+  Future<Map<String, String>> called(Iterable<String> symbols) async {
+    final f = File('$folder/names.json'), now = DateTime.now().millisecondsSinceEpoch;
+    var had = <String, Object?>{};
+    try {
+      if (await f.exists()) had = jsonDecode(await f.readAsString()) as Map<String, Object?>;
+    } catch (_) {} // damaged: asked again
+    var fresh = false;
+    for (final s in symbols) {
+      if (!_safe.hasMatch(s) || had[s] is String || had[s] is int && now - (had[s]! as int) < const Duration(days: 30).inMilliseconds) continue;
+      try {
+        final a = jsonDecode(utf8.decode(await _get(Uri.parse('https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&langwritten=E&alllangs=0&pub=$s&fileformat=JWPUB,EPUB,PDF')))) as Map;
+        final name = _plain('${a['pubName'] ?? ''}');
+        had[s] = name.isEmpty ? now : name;
+      } on NotOffered {
+        had[s] = now;
+      } catch (_) {
+        break; // no connection: another time
+      }
+      fresh = true;
+    }
+    if (fresh) await _keep(f, utf8.encode(jsonEncode(had)));
+    return {for (final e in had.entries) if (e.value case final String n) e.key: n};
   }
 
   Map<String, List<Titled>>? _years;

@@ -34,6 +34,8 @@ OutputBaseFilename=Ark-Windows
 Type: filesandordirs; Name: "{app}\data"
 
 [Files]
+Source: "{#Root}\build\setup-back.bmp"; Flags: dontcopy noencryption
+Source: "{#Root}\build\setup-boat.bmp"; Flags: dontcopy noencryption
 Source: "{#Root}\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
 [Icons]
@@ -43,6 +45,104 @@ Name: "{userprograms}\Ark"; Filename: "{app}\ark.exe"
 Filename: "{app}\ark.exe"; Flags: nowait
 
 [Code]
+{ Ark's own window instead of Windows' grey one: the boat sails along the line
+  while the files go in. Nothing to choose, so nothing to press. The pictures are
+  tool/setup-*.png; the numbers here are the places in them. }
+const
+  Paper = $F9EDF1;
+  Ink = $A35870;
+  Quiet = $785A64;
+
+var
+  Boat: TBitmapImage;
+  Done: TPanel;
+  Said: TLabel;
+
+function RoundCorners(Wnd: HWND; What: Integer; var How: Integer; Size: Integer): Integer;
+external 'DwmSetWindowAttribute@dwmapi.dll stdcall delayload setuponly';
+
+function Picture(Name: String; X, Y, W, H: Integer): TBitmapImage;
+begin
+  ExtractTemporaryFile(Name);
+  Result := TBitmapImage.Create(WizardForm);
+  Result.Parent := WizardForm;
+  Result.SetBounds(ScaleX(X), ScaleY(Y), ScaleX(W), ScaleY(H));
+  Result.Stretch := True;
+  Result.Bitmap.LoadFromFile(ExpandConstant('{tmp}\' + Name));
+end;
+
+function Words(Text: String; Y, Size, Colour: Integer): TLabel;
+begin
+  Result := TLabel.Create(WizardForm);
+  Result.Parent := WizardForm;
+  Result.AutoSize := True;
+  Result.Transparent := True;
+  Result.Left := ScaleX(31);
+  Result.Top := ScaleY(Y);
+  Result.Font.Name := 'Segoe UI';
+  Result.Font.Size := Size;
+  Result.Font.Color := Colour;
+  Result.Caption := Text;
+end;
+
+procedure InitializeWizard;
+var
+  I, Two: Integer;
+begin
+  with WizardForm do begin
+    BorderStyle := bsNone;
+    ClientWidth := ScaleX(460);
+    ClientHeight := ScaleY(340);
+    Color := Paper;
+    for I := 0 to ControlCount - 1 do Controls[I].Visible := False;
+    Position := poScreenCenter;
+  end;
+  Picture('setup-back.bmp', 0, 0, 460, 340);
+  if WizardSilent then
+    Said := Words('Bringing Ark up to date', 250, 12, Ink)
+  else
+    Said := Words('Making a place for your notes', 250, 12, Ink);
+  Words('Ark opens by itself in a moment.', 274, 9, Quiet);
+  Done := TPanel.Create(WizardForm);
+  Done.Parent := WizardForm;
+  Done.BevelOuter := bvNone;
+  Done.ParentBackground := False;
+  Done.Color := Ink;
+  Done.SetBounds(ScaleX(30), ScaleY(308), 0, ScaleY(6));
+  Boat := Picture('setup-boat.bmp', 26, 283, 36, 24);
+  Two := 2;
+  try
+    RoundCorners(WizardForm.Handle, 33, Two, 4);
+  except
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  I: Integer;
+begin
+  { The wizard shows its buttons again with every page. }
+  with WizardForm do
+    for I := 0 to ControlCount - 1 do
+      if (Controls[I] is TNewButton) or (Controls[I] is TNewNotebook) or (Controls[I] is TBevel) then Controls[I].Visible := False;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+var
+  At: Integer;
+begin
+  if MaxProgress <= 0 then Exit;
+  At := Round(ScaleX(400) * (CurProgress / MaxProgress));
+  Done.Width := At;
+  At := ScaleX(26) + Round(ScaleX(372) * (CurProgress / MaxProgress));
+  if At <> Boat.Left then Boat.Left := At;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then Said.Caption := 'Opening Ark';
+end;
+
 { An Ark that's updating itself is just closing: give it a moment. }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var

@@ -242,6 +242,27 @@ class Records {
   Record? operator [](String key) => _records[key];
   List<Conflict> get conflicts => [for (final r in all) ...r.conflicts];
 
+  /// How it all looks once [edits] by [who] are in: only to show, while they're
+  /// being written. Nothing here changes, and nothing of it is kept.
+  Records soon(Iterable<({String kind, String id, Map<String, Object?> fields})> edits, String who, {required bool primary}) {
+    final out = Records().._records.addAll(_records).._kinds.addAll(_kinds), now = seen, at = DateTime.now().millisecondsSinceEpoch, fresh = <String>{};
+    for (final (i, e) in edits.indexed) {
+      final key = '${e.kind}/${e.id}', was = out._records[key];
+      if (fresh.add(key)) {
+        final r = out._records[key] = Record(e.kind, e.id);
+        if (was != null) {
+          r
+            .._fields.addAll({for (final f in was._fields.entries) f.key: [...f.value]})
+            ..writers.addAll(was.writers)
+            ..turn = was.turn;
+        }
+        out._kinds[e.kind] = [for (final x in out._kinds[e.kind] ?? const <Record>[]) if (x.id != e.id) x, r];
+      }
+      out._records[key]!.take(Change(device: who, seq: count(who) + i + 1, at: at, kind: e.kind, id: e.id, fields: e.fields, seen: {...now}..remove(who), primary: primary));
+    }
+    return out;
+  }
+
   /// Every change past [from], each after all it builds on.
   List<Change> since(Map<String, int> from) {
     final out = <Change>[], at = {for (final d in _history.keys) d: (from[d] ?? 0).clamp(0, count(d))};

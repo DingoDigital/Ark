@@ -182,12 +182,40 @@
    older Ark can't live with the newer. Ark holds to it: an older one leaves a newer
    file, backup or mailbox alone, waits, and asks for the update; what's written
    meanwhile goes across after. A part of a study it doesn't know stays in it.
-60. [~] 2026-12-30. Settings: a search field as Android has, going to the setting and lighting it
+60. [x] 2026-12-30. Settings: a search field as Android has, going to the setting and lighting it
    up; fewer things to look through (Safety holds backups, lock and key; Updates has its
    own line, and a newer Ark shows on top). It always opens on its first page.
-61. [~] 2026-12-30. Chosen: the colour of new notes and sticky notes, the order of the formatting
+61. [x] 2026-12-30. Chosen: the colour of new notes and sticky notes, the order of the formatting
    buttons, dark from sunset to sunrise, an evening light that grows slowly warmer, how
    long the screen stays on while reading or writing.
-62. [~] 2026-12-30. An olive branch on Home's Bible button, for the rainbow.
-63. [~] 2026-12-30. Playlists: pictures open large, one after the other; a video says so and
+62. [x] 2026-12-30. An olive branch on Home's Bible button, for the rainbow.
+63. [x] 2026-12-30. Playlists: pictures open large, one after the other; a video says so and
    opens on jw.org.
+64. [~] 2026-12-31. Search everywhere is forgiving (wrong spelling, other forms and words, any
+   order, scriptures typed anyhow) and strict about what it shows. One page for
+   notes, Bible and publications, together or apart; well-known stories and
+   subjects go straight to their place.
+65. [~] 2026-12-31. Library: only what's used, still by kind. Publications nobody has a name
+   for are only in Browse. A name Ark doesn't know is asked of jw.org.
+66. [~] 2026-12-31. Browse: ticked boxes aren't typed answers (kept, synced, restored as before);
+   pictures in Files as thumbnails, large at a tap; other files can be saved.
+67. [~] 2026-12-31. Windows: an installer and updater window with the boat; a title bar of Ark's own.
+68. [~] 2026-12-31. Every press is heard: Take in is busy until the card goes, and what's
+   written shows at once, before the disk has it.
+69. [~] 2026-12-31. Notes: going to the whole screen is one smooth movement; no scrolling far past
+   the end; the colour behind a palette button; the New tag chip as wide as its words and
+   staying on its line; "All tags" as the last suggestion, opening all of them.
+70. [~] 2026-12-31. A pen on a scripture's bubble (shows on hovering, over it, without changing its
+   size) and in a floating box beside "Open": a small floating note at that verse,
+   then on with the note one was in.
+71. [ ] 2026-12-31. The text in a floating box can be marked and noted like the page itself.
+72. [ ] 2026-12-31. Studies: linking and bubbles are one window, with the rich search, put in as
+   words or as a bubble. Bubbles, pictures and tables go anywhere and take any size,
+   with the text flowing around them; nothing jumps by itself.
+73. [~] 2026-12-31. Studies: search among recordings; the sticky note search can't be clicked (bug);
+   no study inside a study, a plain note instead.
+74. [~] 2026-12-31. Looks for a newer Ark at every start.
+75. [~] 2026-12-31. Phone: the mark in the bottom bar isn't behind its icon (screenshot).
+76. [~] 2026-12-31. Before the push: a right click (or holding, on Android) opens what can be done, on notes
+   and studies in the lists and wherever else it helps; every menu, also the one for copying
+   text, in Ark's own look.

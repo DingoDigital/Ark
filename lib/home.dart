@@ -11,7 +11,7 @@ import 'ark.dart';
 import 'bookmarks.dart';
 import 'audio.dart';
 import 'backups.dart';
-import 'bible_search.dart';
+import 'find_page.dart';
 import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
@@ -23,6 +23,8 @@ import 'look.dart';
 import 'motion.dart';
 import 'notes.dart';
 import 'olive.dart';
+import 'bubble.dart' show noteName;
+import 'options.dart';
 import 'parts.dart';
 import 'questions.dart';
 import 'reader/quote.dart';
@@ -55,7 +57,10 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   });
 
   late final _minutely = Timer.periodic(const Duration(minutes: 1), (_) => ark.folderOfJw.due().ignore());
-  late final _front = AppLifecycleListener(onResume: () => ark.folderOfJw.due(front: true).ignore());
+  late final _front = AppLifecycleListener(onResume: () {
+    ark.folderOfJw.due(front: true).ignore();
+    ark.updates.back().ignore();
+  });
 
   bool _key(KeyEvent e) {
     final p = pressed(e);
@@ -184,7 +189,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   Future<void> _goes(Widget page, Tab? alone) async {
     final t = _tab, was = _alone;
     if (alone != was) setState(() => _alone = alone);
-    await _navs[t]!.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+    final nav = _navs[t]!.currentState!, from = Grow.from;
+    Grow.from = null;
+    await nav.push(alone != null && from != null ? Grow(page, from, nav.context) : MaterialPageRoute<void>(builder: (_) => page));
     if (mounted && _alone != was) setState(() => _alone = was);
   }
 
@@ -391,8 +398,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           },
           child: Scaffold(
             body: Row(children: [
-              if (wide && !alone)
-                Material(
+              if (wide) _Aside(
+                gone: alone,
+                child: Material(
                   color: look.rail,
                   child: Align(
                   alignment: Alignment.topCenter,
@@ -443,7 +451,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     ),
                   ),
                   ),
-                ),
+                )),
               if (wide && !alone && look.rail == look.page && look.edged) Container(width: 1, color: look.line),
               Expanded(key: const ValueKey('pages'), child: Stack(children: [Positioned.fill(child: body), for (final b in _boxes)
                   Positioned.fill(
@@ -464,7 +472,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             bottomNavigationBar: wide || alone
                 ? null
                 : MediaQuery(
-                    data: MediaQuery.of(context).copyWith(padding: MediaQuery.viewPaddingOf(context)),
+                    // Not the room for the clock: that would push the icons down, away from the mark.
+                    data: MediaQuery.of(context).copyWith(padding: MediaQuery.viewPaddingOf(context).copyWith(top: 0)),
                     child: Material(
                     color: look.card,
                     child: Stack(children: [
@@ -498,6 +507,21 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           ),
         );
       });
+}
+
+/// Ark's own bar at the side, which slides away for a page that's alone.
+class _Aside extends StatelessWidget {
+  const _Aside({required this.gone, required this.child});
+  final bool gone;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder(
+        tween: Tween(end: gone ? 0.0 : 1.0),
+        duration: takes(context, 320),
+        curve: Curves.easeInOutCubic,
+        child: child,
+        builder: (context, v, child) => v == 0 ? const SizedBox.shrink() : ClipRect(child: Align(alignment: Alignment.centerRight, widthFactor: v, child: IgnorePointer(ignoring: gone, child: ExcludeFocus(excluding: gone, child: ExcludeSemantics(excluding: gone, child: child))))),
+      );
 }
 
 /// The books, and beside them on a wide window the chapter.
@@ -534,7 +558,7 @@ class BibleTabState extends State<BibleTab> {
             final ark = widget.ark, study = ark.study, at = _wide ? _at ??= _first() : _at;
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
             final books = Scaffold(
-              appBar: AppBar(title: const Big('Bible'), actions: [if (!_wide) BibleButton(ark: ark), Tops([IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => BibleSearch(ark: ark))))])]),
+              appBar: AppBar(title: const Big('Bible'), actions: [if (!_wide) BibleButton(ark: ark), Tops([IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FindPage(ark: ark, only: const {Among.bible}))))])]),
               body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), below: [
                 if (marks.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 22), child: Heading('Bookmarks', flush: true)),
                 if (marks.isNotEmpty)
@@ -573,7 +597,7 @@ class Dashboard extends StatelessWidget {
                 final wide = box.maxWidth >= 760, big = MediaQuery.textScalerOf(context).scale(10) > 14, side = wide ? 28.0 : 16.0;
                 const gap = SizedBox(width: 14, height: 14);
                 final title = Text(hello, style: TextStyle(fontSize: wide ? 30 : 26, fontWeight: FontWeight.w800, color: look.ink));
-                final search = SearchPill(hint: ark.bible == null ? 'Search notes and studies' : 'Search notes, studies and the Bible', onTap: () => go.tab(Tab.notes, search: true));
+                final search = SearchPill(hint: 'Search everything', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FindPage(ark: ark))));
                 final tiles = [
                   _tile(look, Icons.menu_book_rounded, 'Bible', () => go.tab(Tab.bible), main: true),
                   _tile(look, Icons.auto_stories_rounded, 'Publications', () => go.tab(Tab.library), tone: 1),
@@ -698,7 +722,7 @@ class Dashboard extends StatelessWidget {
         const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Heading('Recent notes', flush: true)),
         if (notes.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 10), child: Text('Your newest notes show up here.', style: TextStyle(fontSize: 14, color: look.quiet))),
         for (final n in notes)
-          InkWell(
+          Held(title: () => noteName(n), all: () => noteOptions(context, ark, n), child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () => Go.of(context).note(n),
             child: Padding(
@@ -714,7 +738,7 @@ class Dashboard extends StatelessWidget {
                 ),
               ]),
             ),
-          ),
+          )),
       ]),
     );
   }
@@ -727,7 +751,7 @@ class Dashboard extends StatelessWidget {
         const Padding(padding: EdgeInsets.symmetric(horizontal: 14), child: Heading('Studies', flush: true)),
         if (pages.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 12), child: Text('For longer writing: talks, projects, studies. With pictures and tables, and only in Ark.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet))),
         for (final p in pages)
-          InkWell(
+          Held(title: () => p.name, all: () => leafOptions(context, ark, p), child: InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () => Go.of(context).page(p),
             child: Padding(
@@ -737,7 +761,7 @@ class Dashboard extends StatelessWidget {
                 Text([if (p.sticky) 'Sticky note', if (p.section.isNotEmpty) folderName(p.section), dayName(p.changed, now)].join(', '), style: TextStyle(fontSize: 13, color: look.quiet)),
               ]),
             ),
-          ),
+          )),
         Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 4), child: TextButton.icon(onPressed: () => Go.of(context).sticky(null), icon: const Icon(Icons.sticky_note_2_outlined, size: 18), label: const Text('New sticky note')))),
       ]),
     );

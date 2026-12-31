@@ -106,6 +106,9 @@ class JwFolder extends ChangeNotifier {
   DateTime? looked;
   bool busy = false;
 
+  /// From the press on Take in until it's all there.
+  bool taking = false;
+
   /// What went wrong at the last look.
   String wrong = '';
 
@@ -114,7 +117,7 @@ class JwFolder extends ChangeNotifier {
 
   /// Asked every minute while Ark is open, and when it comes to the front.
   Future<void> due({bool front = false}) async {
-    if (!possible || every == 0 || busy || ark.locked || ark.stage != Stage.open) return;
+    if (!possible || every == 0 || busy || taking || ark.locked || ark.stage != Stage.open) return;
     final since = looked == null ? null : DateTime.now().difference(looked!);
     if (since == null || since >= Duration(minutes: front ? 1 : every)) await look();
   }
@@ -161,19 +164,26 @@ class JwFolder extends ChangeNotifier {
 
   /// Takes in what's there right now.
   Future<Intake> take({bool sure = false}) async {
-    await saveAll();
-    await look(again: true);
-    final t = _taken;
-    if (wrong.isNotEmpty) throw BackupError(wrong);
-    if (t == null) return const Intake(IntakeResult.done);
-    final (id, name) = source;
-    final done = await ark.takeFolder(t, id: id, name: name, sure: sure);
-    if (done.result != IntakeResult.askFirst) {
-      news = _taken = null;
-      await ark.vault.write(const [], local: {'jw folder seen': t.mark});
-      notifyListeners();
+    if (taking) return const Intake(IntakeResult.done);
+    taking = true;
+    notifyListeners();
+    try {
+      await saveAll();
+      await look(again: true);
+      final t = _taken;
+      if (wrong.isNotEmpty) throw BackupError(wrong);
+      if (t == null) return const Intake(IntakeResult.done);
+      final (id, name) = source;
+      final done = await ark.takeFolder(t, id: id, name: name, sure: sure);
+      if (done.result != IntakeResult.askFirst) {
+        news = _taken = null;
+        await ark.vault.write(const [], local: {'jw folder seen': t.mark});
+      }
+      return done;
+    } finally {
+      taking = false;
+      if (ark.stage == Stage.open) notifyListeners();
     }
-    return done;
   }
 
   /// For finding out whether it works on this PC: names no note, no person.

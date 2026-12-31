@@ -17,6 +17,7 @@ import 'reader/words.dart';
 import 'rich.dart';
 import 'scripture.dart';
 import 'study.dart';
+import 'writing.dart' show Penned;
 
 /// A verse or paragraph with its highlights on the words themselves. In a
 /// selection area its words can be chosen, and a tap on a highlight tells.
@@ -448,7 +449,7 @@ class _CitesState extends State<Cites> {
         if (open)
           Padding(
             padding: EdgeInsets.only(top: all.length > 3 || ark.citesOpen != null ? 4 : 0),
-            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c))]),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Penned(cite: c, child: Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c)))]),
           ),
       ]),
     );

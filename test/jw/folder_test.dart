@@ -224,6 +224,28 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('Take in says it is busy from the press until the card goes, never the button again', (t) async {
+    final jw = running(), ark = await open(t, phone, samples: false);
+    note(jw.db, 'NEW');
+    final f = ark.folderOfJw = JwFolder(ark, packages: jw.packages, possible: true, host: 'x', wait: quick);
+    await does(t, f.look);
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: FolderCard(ark: ark)))).ignore();
+    await settle(t);
+    final button = find.widgetWithText(FilledButton, 'Take in').hitTestable();
+    await t.tap(button);
+    await t.pump();
+    expect((button.evaluate().length, find.byType(TakingIn).evaluate().length), (0, 1), reason: 'heard at once');
+    for (var i = 0; i < 400 && f.taking; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      await t.pump(const Duration(milliseconds: 16));
+      expect(button, findsNothing);
+      if (f.taking) expect(find.byType(TakingIn), findsOneWidget);
+    }
+    await settle(t);
+    expect((f.taking, find.byType(TakingIn).evaluate().length, find.text('JW Library has something new').hitTestable().evaluate().length), (false, 0, 0));
+    expect(ark.study.notes, isNotEmpty);
+  });
+
   testWidgets('the panel fits a small window', (t) async {
     final jw = running(), ark = await open(t, phone, samples: false);
     ark.folderOfJw = JwFolder(ark, packages: jw.packages, possible: true, host: 'x', wait: quick);

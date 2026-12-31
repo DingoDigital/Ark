@@ -15,12 +15,7 @@ void openItem(BuildContext context, Ark ark, List<PlaylistItem> all, PlaylistIte
   final go = Go.of(context), at = i.at;
   if (i.isPicture) {
     final pictures = [for (final p in all) if (p.isPicture) p];
-    Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-      opaque: false,
-      transitionDuration: takes(context, 220),
-      pageBuilder: (context, _, _) => Pictures(ark: ark, all: pictures, first: pictures.indexOf(i)),
-      transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
-    ));
+    openPictures(context, ark, pictures, pictures.indexOf(i));
   } else if (i.isVideo || i.isAudio) {
     lift<void>(context: context, width: 460, builder: (context) => _Plays(ark: ark, item: i));
   } else if (at?.symbol == null) {
@@ -32,9 +27,19 @@ void openItem(BuildContext context, Ark ark, List<PlaylistItem> all, PlaylistIte
   }
 }
 
+void openPictures(BuildContext context, Ark ark, List<PlaylistItem> all, int first, {Future<Uint8List?> Function(PlaylistItem)? get}) => Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
+      opaque: false,
+      transitionDuration: takes(context, 220),
+      pageBuilder: (context, _, _) => Pictures(ark: ark, all: all, first: first, get: get),
+      transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+    ));
+
 /// A playlist's pictures, one at a time.
 class Pictures extends StatefulWidget {
-  const Pictures({super.key, required this.ark, required this.all, required this.first});
+  const Pictures({super.key, required this.ark, required this.all, required this.first, this.get});
+
+  /// Where a picture comes from, if it's not a playlist's.
+  final Future<Uint8List?> Function(PlaylistItem)? get;
   final Ark ark;
   final List<PlaylistItem> all;
   final int first;
@@ -74,7 +79,7 @@ class _PicturesState extends State<Pictures> {
     _got.removeWhere((n, _) => (n - _at).abs() > 2);
   }
 
-  Future<Uint8List?> _picture(int n) => _got[n] ??= widget.ark.media(widget.all[n].file!);
+  Future<Uint8List?> _picture(int n) => _got[n] ??= widget.get?.call(widget.all[n]) ?? widget.ark.media(widget.all[n].file!);
 
   void _go(int by) {
     final to = _at + by;

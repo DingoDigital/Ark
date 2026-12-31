@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +21,7 @@ import 'inside.dart';
 import 'jw/place.dart' as jw;
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'player.dart';
 import 'reading.dart';
@@ -250,8 +252,11 @@ class Sheet {
 /// chosen otherwise: right over the keyboard, and the page keeps its height.
 bool toolsUnder(BuildContext context, Ark ark) => ark.toolsBelow ?? MediaQuery.sizeOf(context).shortestSide < 600;
 
-/// Room after the last line while something's written, so the page can always
-/// go up and the line being written never sits at the very edge.
+/// Room after the last line of a page that's written on: a little air, no more,
+/// so it ends where its words end.
+const airBelow = 44.0;
+
+/// Room under a note between verses while it's written, so the page can go up.
 double roomBelow(double view) => (view * .45).clamp(60, 420);
 
 /// Puts the cursor in a title where it was tapped. False if [at] is elsewhere.
@@ -365,6 +370,15 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         minHeight: minHeight,
         onTapOutsideEnabled: false,
         textSpanBuilder: citedSpan,
+        contextMenuBuilder: (context, s) => WordMenu(s.contextMenuAnchors, [
+          // Without anything chosen there's nothing to cut or copy.
+          for (final i in s.contextMenuButtonItems) if (!sheet.control.selection.isCollapsed || (i.type != ContextMenuButtonType.cut && i.type != ContextMenuButtonType.copy)) i,
+        ], gone: () => s.mounted ? s.hideToolbar(false) : null, more: [
+          if (!sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a scripture', () {
+            s.hideToolbar();
+            putLink(context, sheet);
+          }),
+        ]),
         embedBuilders: PartBuilder.all(sheet.home),
         unknownEmbedBuilder: const PartBuilder(''),
         customStyleBuilder: (a) => richStyle(a.key, a.value, look, size) ?? const TextStyle(),
@@ -393,7 +407,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         ExtendSelectionToNextWordBoundaryOrCaretLocationIntent: _ToTheEnd<ExtendSelectionToNextWordBoundaryOrCaretLocationIntent>(sheet.control),
         DeleteToNextWordBoundaryIntent: _ToTheEnd<DeleteToNextWordBoundaryIntent>(sheet.control),
       },
-      child: written,
+      child: Listener(onPointerDown: _down, onPointerUp: _up, child: written),
     );
     if (sheet.home.isEmpty) return typed;
     // Where something that's dragged would come to stand.
@@ -411,6 +425,24 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         if (_line case final Rect r) Positioned.fromRect(rect: r, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(2))))),
       ]),
     );
+  }
+
+  // A word held while nothing was being written yet: the editor marks it but
+  // shows no menu, so it's asked for here.
+  Offset? _held;
+  void _down(PointerDownEvent e) => _held = e.kind != PointerDeviceKind.mouse && !sheet.focus.hasFocus ? e.position : null;
+  void _up(PointerUpEvent e) {
+    final h = _held;
+    _held = null;
+    if (h == null || (e.position - h).distance > kTouchSlop) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => WidgetsBinding.instance.addPostFrameCallback((_) {
+          // A tap only leaves a cursor.
+          if (!mounted || sheet.control.selection.isCollapsed) return;
+          sheet.focus.requestFocus();
+          WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? sheet.editor.currentState?.showToolbar() : null);
+          WidgetsBinding.instance.ensureVisualUpdate();
+        }));
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   int? _drop;
@@ -656,7 +688,7 @@ class _ToolsState extends State<Tools> {
     Widget opens(IconData icon, String name, String id, {bool on = false}) => button(icon, name, () => setState(() => _open = _open == id ? '' : id), on: on || _open == id);
     final gap = Container(width: 1, height: 20, margin: const EdgeInsets.symmetric(horizontal: 5), color: look.ink.withValues(alpha: .14));
     List<Widget> row() => [
-          if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Add a bubble, sticky note, audio, picture, table or study', 'add'),
+          if (widget.adds != null) opens(Icons.add_circle_outline_rounded, 'Put something in', 'add'),
           ...() {
             final own = ark?.choice('tools order', '').isNotEmpty ?? false, order = toolOrder(ark);
             // The thin lines stand between kinds, as long as those are together.
@@ -820,7 +852,11 @@ class ToolsBelow extends StatelessWidget {
 
 /// Type and pick, right where it is: never a list of everything.
 class TypeAhead extends StatefulWidget {
-  const TypeAhead({super.key, required this.hint, required this.offers, required this.onPick, this.onNew, this.autofocus = false, this.onLeave, this.icon});
+  const TypeAhead({super.key, this.before = const [], this.last, required this.hint, required this.offers, required this.onPick, this.onNew, this.autofocus = false, this.onLeave, this.icon});
+
+  /// What stands on the same line before it, and a last thing to offer.
+  final List<Widget> before;
+  final Widget? last;
   final String hint;
 
   /// At most a handful, for what's typed so far.
@@ -835,15 +871,38 @@ class TypeAhead extends StatefulWidget {
 }
 
 class _TypeAheadState extends State<TypeAhead> {
-  final _words = TextEditingController(), _focus = FocusNode();
+  final _words = TextEditingController(), _focus = FocusNode(), _field = GlobalKey();
   bool _on = false;
+
+  /// As wide as it can get on its line, so it never goes to the next one while
+  /// it's typed in.
+  double? _room;
+  void _measure() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_on) return;
+        final all = context.findRenderObject(), f = _field.currentContext?.findRenderObject();
+        if (all is! RenderBox || f is! RenderBox || !f.hasSize) return;
+        final left = all.size.width - f.localToGlobal(Offset.zero, ancestor: all).dx;
+        if (left != _room) setState(() => _room = left);
+      });
+
+  @override
+  void didUpdateWidget(TypeAhead old) {
+    super.didUpdateWidget(old);
+    if (old.before.length == widget.before.length) return;
+    _room = null;
+    _measure();
+  }
 
   @override
   void initState() {
     super.initState();
     _focus.addListener(() {
       if (!mounted) return;
-      setState(() => _on = _focus.hasFocus);
+      setState(() {
+        _on = _focus.hasFocus;
+        _room = null;
+      });
+      _measure();
       if (!_focus.hasFocus) widget.onLeave?.call();
     });
   }
@@ -884,16 +943,17 @@ class _TypeAheadState extends State<TypeAhead> {
     return TapRegion(
       groupId: _focus,
       onTapOutside: (_) => _focus.unfocus(),
-      child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        Container(
-          constraints: const BoxConstraints(minWidth: 104, maxWidth: 260, minHeight: 34),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+        Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [...widget.before, Container(
+          key: _field,
+          constraints: BoxConstraints(maxWidth: (_room ?? 260).clamp(70, 260), minHeight: 34),
           padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), border: Border.all(color: _on ? look.accent : On.edge(context))),
           child: IntrinsicWidth(
             child: Row(children: [
               if (widget.icon != null) Padding(padding: const EdgeInsets.only(right: 6), child: Icon(widget.icon, size: 17, color: look.quiet)),
               Expanded(
-                child: TextField(
+                child: TextField(contextMenuBuilder: wordMenu, 
                   controller: _words,
                   focusNode: _focus,
                   autofocus: widget.autofocus,
@@ -907,9 +967,17 @@ class _TypeAheadState extends State<TypeAhead> {
               ),
             ]),
           ),
-        ),
-        for (final (name, v) in all) Pill(name, onTap: () => _pick(name, v)),
-        if (fresh) Pill('New: $typed', icon: Icons.add_rounded, onTap: () => _enter(typed)),
+        )]),
+        // Under it, so what's typed in stays where it is.
+        if (_on && (all.isNotEmpty || fresh || widget.last != null))
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              for (final (name, v) in all) Pill(name, onTap: () => _pick(name, v)),
+              if (fresh) Pill('New: $typed', icon: Icons.add_rounded, onTap: () => _enter(typed)),
+              ?widget.last,
+            ]),
+          ),
       ]),
     );
   }
@@ -922,9 +990,9 @@ class TagLine extends StatelessWidget {
   final Set<String> tags;
   final ValueChanged<Set<String>> onChanged;
   @override
-  Widget build(BuildContext context) => Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
-        for (final t in tags) Tag(t, onClose: () => onChanged({...tags}..remove(t))),
-        TypeAhead(
+  Widget build(BuildContext context) => TypeAhead(
+          before: [for (final t in tags) Tag(t, onClose: () => onChanged({...tags}..remove(t)))],
+          last: Pill('All tags', icon: Icons.tag_rounded, onTap: () => pickTags(context, ark, tags, onChanged)),
           hint: 'Add a tag',
           offers: (typed) {
             final q = typed.toLowerCase(), all = {...ark.study.tags, for (final r in ark.records.of('tag')) r.id}.where((t) => !tags.contains(t));
@@ -933,8 +1001,79 @@ class TagLine extends StatelessWidget {
           },
           onPick: (t, _) => onChanged({...tags, t}),
           onNew: (t) => onChanged({...tags, t}),
-        ),
-      ]);
+        );
+}
+
+/// Every tag there is, to put on and take off.
+Future<void> pickTags(BuildContext context, Ark ark, Set<String> on, ValueChanged<Set<String>> onChanged) => pop<void>(context: context, builder: (_) => _AllTags(ark, on, onChanged));
+
+class _AllTags extends StatefulWidget {
+  const _AllTags(this.ark, this.on, this.onChanged);
+  final Ark ark;
+  final Set<String> on;
+  final ValueChanged<Set<String>> onChanged;
+  @override
+  State<_AllTags> createState() => _AllTagsState();
+}
+
+class _AllTagsState extends State<_AllTags> {
+  final _words = TextEditingController();
+  late Set<String> _on = {...widget.on};
+  late final Set<String> _made = {...widget.on};
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  void _turn(String t) {
+    setState(() => _on = _on.contains(t) ? ({..._on}..remove(t)) : {..._on, t});
+    widget.onChanged(_on);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final typed = _words.text.trim(), q = typed.toLowerCase(), every = {...widget.ark.tagUse.keys, ..._made}.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+    final all = every.where((t) => t.toLowerCase().contains(q)).toList(), fresh = typed.isNotEmpty && !every.any((t) => t.toLowerCase() == q);
+    void make() {
+      _made.add(typed);
+      _words.clear();
+      _on.contains(typed) ? setState(() {}) : _turn(typed);
+    }
+
+    return AlertDialog(
+      title: const Text('All tags'),
+      contentPadding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+      content: SizedBox(
+        width: 460,
+        height: 290,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          SearchPill(inset: true, hint: 'Find a tag, or type a new one', controller: _words, onChanged: (_) => setState(() {}), onSubmitted: (_) => fresh ? make() : all.length == 1 ? _turn(all.single) : null),
+          const SizedBox(height: 14),
+          Expanded(
+            child: SingleChildScrollView(
+              child: Wrap(spacing: 7, runSpacing: 7, children: [
+                for (final t in all) Pill(t, on: _on.contains(t), onTap: () => _turn(t)),
+                if (fresh) Pill('New: $typed', icon: Icons.add_rounded, onTap: make),
+              ]),
+            ),
+          ),
+        ]),
+      ),
+      actions: [FilledButton(onPressed: () => Navigator.pop(context), child: const Text('Done'))],
+    );
+  }
+}
+
+/// The colour of a note behind one button.
+class PaletteButton extends StatelessWidget {
+  const PaletteButton({super.key, required this.chosen, required this.none, required this.onPick, this.compact = false});
+  final int chosen;
+  final bool none, compact;
+  final ValueChanged<int> onPick;
+  @override
+  Widget build(BuildContext context) => OptButton(tooltip: 'Colour of the note', icon: Icons.palette_outlined, size: 22, compact: compact, all: () => [OptColours(chosen, onPick, none: none)]);
 }
 
 /// Places for what's typed: a verse, a chapter, or an article Ark knows.
@@ -962,7 +1101,7 @@ List<(String, Object?)> placesFor(Ark ark, String typed) {
 /// A JW Library note, written in place. Formatting stays in Ark; JW Library
 /// gets the plain words (docs/NOTES.md).
 class NoteForm extends StatefulWidget {
-  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.low = false, this.foot = true, this.onColour, this.cursor, this.onWhole});
+  const NoteForm({super.key, required this.ark, required this.id, this.note, this.put, this.sheet, this.quote = '', this.tapped, required this.onDone, this.big = false, this.low = false, this.foot = true, this.jot = false, this.onColour, this.cursor, this.onWhole});
   final Ark ark;
   final String id;
   final Note? note;
@@ -986,6 +1125,9 @@ class NoteForm extends StatefulWidget {
   /// Says itself whether it's kept, and has the button to close it: false
   /// where the buttons under the page do.
   final bool foot;
+
+  /// In a small window of its own, over something else.
+  final bool jot;
   final ValueChanged<int>? onColour;
 
   /// Where the writing goes on.
@@ -1013,7 +1155,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
   late final Sheet _sheet = widget.sheet ?? NoteForm.sheetFor(widget.ark, widget.note, put: widget.put);
   late String _hadTitle = (widget.note?.title ?? '').trim(), _hadText = widget.note?.text ?? '';
-  late Set<String> _tags = {...?widget.note?.tags}, _hadTags = _tags;
+  late Set<String> _tags = {...?widget.note?.tags}, _hadTags = {...?widget.note?.tags};
   late int _colour = widget.note?.colour ?? firstColour(widget.ark, widget.put), _hadColour = widget.note?.colour ?? widget.put?.colour ?? 0;
   late String? _mark = widget.note?.mark ?? widget.put?.mark;
   late Put? _put = widget.put, _hadPut = widget.put;
@@ -1111,6 +1253,13 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   bool get _bible => (_put == null ? widget.note?.at : _put!.place)?.isBible ?? false;
   String get openName => _bible ? 'Open in the Bible' : 'Open the article';
   void move() => setState(() => _placing = !_placing);
+
+  /// A highlight always has a colour, so its note does too.
+  bool get plain => _mark == null || !ark.hasWords(_mark!);
+  void paint(int c) {
+    _set(() => _sheet.colour.value = _colour = c);
+    widget.onColour?.call(c);
+  }
   void read(bool on) => on ? setState(() => _sheet.reading.value = true) : _write();
 
   /// Its earlier versions. It closes first: what's brought back is there when
@@ -1131,6 +1280,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     await _last;
     // Not saved: it stays here, where the words are.
     if (!mounted || saved.value == 'Not saved') return;
+    Grow.leave(widget.big ? Scaffold.of(context).context : context);
     widget.onWhole!(ark.study.notes.where((n) => n.id == widget.id).firstOrNull, _put, _sheet.control.selection);
   }
 
@@ -1173,10 +1323,6 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
       }),
     );
     final leaves = _placing && note?.mark != null && _mark != null && ark.hasWords(_mark!) ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
-    final dots = Dots(chosen: _colour, none: _mark == null || !ark.hasWords(_mark!), onPick: (c) {
-      _set(() => _sheet.colour.value = _colour = c);
-      widget.onColour?.call(c);
-    });
     final tags = TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t));
 
     final sheet = [
@@ -1189,7 +1335,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
         IgnorePointer(
           key: _titleKey,
           ignoring: reading,
-          child: TextField(
+          child: TextField(contextMenuBuilder: wordMenu, 
             controller: _title,
             focusNode: _titleFocus,
             readOnly: reading,
@@ -1213,6 +1359,13 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
         colour: look.paper(_colour),
         padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+          if (widget.jot)
+            Row(children: [
+              Icon(Icons.place_outlined, size: 17, color: look.accent),
+              const SizedBox(width: 6),
+              Expanded(child: Text(_where, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: look.accent))),
+              IconButton(tooltip: 'Close', visualDensity: VisualDensity.compact, icon: const Icon(Icons.close_rounded, size: 21), onPressed: widget.onDone),
+            ]),
           ...sheet,
           Arrive(
             unfold: true,
@@ -1222,10 +1375,11 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
               const SizedBox(height: 10),
               _placing ? placing : tags,
               ?leaves,
-              const SizedBox(height: 6),
-              dots,
+              const SizedBox(height: 4),
               Row(children: [
                 Expanded(child: widget.foot ? SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75)) : const SizedBox.shrink()),
+                if (widget.jot) Lists(sheet: _sheet),
+                PaletteButton(chosen: _colour, none: plain, onPick: paint, compact: widget.jot),
                 if (widget.onWhole != null) IconButton(tooltip: 'Write on the whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: whole),
                 More([
                   if (!_titled || _echo) (Icons.title_rounded, 'Add a title', _retitle),
@@ -1256,8 +1410,6 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
         Divider(height: 1, color: look.ink.withValues(alpha: .12)),
         const SizedBox(height: 12),
         tags,
-        const SizedBox(height: 8),
-        dots,
       ]),
     );
   }
@@ -1389,6 +1541,105 @@ class PageEditor extends StatefulWidget {
   State<PageEditor> createState() => _PageEditorState();
 }
 
+/// A note in a small window over whatever's open, to jot something down and go
+/// on. [put] is where a new one goes.
+Future<void> openJot(BuildContext context, Ark ark, {Note? note, Put? put, String? id, VoidCallback? onKept}) async {
+  final to = note?.id ?? id ?? Ark.newId();
+  await pop<void>(
+    context: context,
+    under: true,
+    builder: (inside) => Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 440),
+        child: SingleChildScrollView(
+          child: Go.pass(context, NoteForm(ark: ark, id: to, note: note, put: note == null ? put ?? const Put(null) : null, jot: true, onDone: () => Navigator.of(inside).maybePop())),
+        ),
+      ),
+    ),
+  );
+  // What was written shows at once, so it's known by now whether there's anything.
+  await Future<void>.delayed(Duration.zero);
+  if (note == null && ark.study.notes.any((n) => n.id == to)) onKept?.call();
+}
+
+/// Where a note on a scripture goes: its first verse.
+Put putAt(Cite c) => Put(jw.Place.verse(c.book, c.chapter), block: c.verses.isEmpty ? null : [2, c.first]);
+
+/// A pen on a scripture's bubble: over its end while the mouse is on it, so
+/// nothing moves. With a finger it's in what holding the bubble shows.
+class Penned extends StatefulWidget {
+  const Penned({super.key, required this.cite, required this.child});
+  final Object cite;
+  final Widget child;
+  @override
+  State<Penned> createState() => _PennedState();
+}
+
+class _PennedState extends State<Penned> {
+  bool _over = false;
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.cite, ark = Go.of(context).ark;
+    List<Object?> all() => citeOptions(context, ark, c);
+    if (c is! Cite) return Held(all: all, title: () => (c as dynamic).name as String, child: widget.child);
+    final look = Look.of(context);
+    void jot() => openJot(context, ark, put: putAt(c)).ignore();
+    return MouseRegion(
+      onEnter: (_) => setState(() => _over = true),
+      onExit: (_) => setState(() => _over = false),
+      child: Held(
+        all: all,
+        title: () => c.name,
+        child: Stack(children: [
+          widget.child,
+          Positioned(
+            right: 3,
+            top: 3,
+            bottom: 3,
+            child: IgnorePointer(
+              ignoring: !_over,
+              child: AnimatedOpacity(
+                opacity: _over ? .92 : 0,
+                duration: takes(context, 140),
+                child: AspectRatio(
+                  aspectRatio: 1,
+                  child: Tooltip(
+                    message: 'Write a note at ${c.name}',
+                    child: Material(color: look.accent, shape: const CircleBorder(), clipBehavior: Clip.antiAlias, child: InkWell(onTap: jot, child: Icon(Icons.edit_rounded, size: 16, color: look.dark ? Colors.black87 : Colors.white))),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The two lists a small note can have.
+class Lists extends StatelessWidget {
+  const Lists({super.key, required this.sheet});
+  final Sheet sheet;
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return ListenableBuilder(
+      listenable: sheet.control,
+      builder: (context, _) {
+        final now = sheet.control.getSelectionStyle().attributes['list']?.value;
+        Widget list(IconData icon, String name, Attribute<Object?> a, bool on) => IconButton(tooltip: name, isSelected: on, icon: Icon(icon), color: on ? look.accent : null, visualDensity: VisualDensity.compact, style: IconButton.styleFrom(backgroundColor: on ? look.ink.withValues(alpha: .1) : null), onPressed: () => sheet.control.formatSelection(on ? Attribute.clone(a, null) : a));
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          list(Icons.format_list_bulleted_rounded, 'List', Attribute.ul, now == 'bullet'),
+          list(Icons.checklist_rounded, 'To do', Attribute.unchecked, now == 'unchecked' || now == 'checked'),
+        ]);
+      },
+    );
+  }
+}
+
 /// Sticky notes open over whatever page is on the screen.
 Future<void> openSticky(BuildContext context, Ark ark, {Leaf? page, String folder = '', String? id, VoidCallback? onKept}) => pop<void>(
       context: context,
@@ -1410,9 +1661,10 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky && widget.cursor == null, home: _id, onPicture: widget.sticky ? null : _picture)
     ..onChange = _typed
     ..onWrite = _write;
-  late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = _section;
-  late Set<String> _tags = {...?widget.page?.tags}, _hadTags = _tags;
-  late int _colour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0), _hadColour = _colour;
+  late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = widget.page?.section ?? widget.folder;
+  late Set<String> _tags = {...?widget.page?.tags}, _hadTags = {...?widget.page?.tags};
+  late int _colour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0);
+  late int _hadColour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0);
   late Map<String, int> _knowing = widget.ark.records.seen;
   bool _deleted = false;
 
@@ -1438,6 +1690,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     saveNow();
     await _last;
     if (!mounted || saved.value == 'Not saved') return;
+    Grow.leave(context);
     widget.onWhole!(ark.study.page(_id), _id, _sheet.reading.value ? null : _sheet.control.selection);
   }
 
@@ -1478,6 +1731,17 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     Go.of(context).sticky(null, id: id, folder: _section, onKept: () {
       if (mounted) insertBubbles(_sheet.control, [Pin(id)]);
     });
+  }
+
+  /// An ordinary note, one that's there or a new one.
+  Future<void> _note() async {
+    final to = await pickNote(context, ark);
+    if (to == null || !mounted) return;
+    if (to.isNotEmpty) return insertBubbles(_sheet.control, [Pin(to)]);
+    final id = Ark.newId();
+    openJot(context, ark, id: id, put: const Put(null), onKept: () {
+      if (mounted) insertBubbles(_sheet.control, [Pin(id)]);
+    }).ignore();
   }
 
   Future<void> _clip() async {
@@ -1530,16 +1794,6 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> _table() async {
     final t = await editTable(context, TablePart(List.generate(3, (_) => List.filled(3, ''))), fresh: true);
     if (t is TablePart && mounted) _add(t);
-  }
-
-  /// A new study in this one, open at once. This one is saved first.
-  void _scroll() {
-    final id = Ark.newId();
-    _add(ScrollPart(id));
-    saveNow();
-    _last.then((_) {
-      if (mounted) Go.of(context).page(null, id: id, under: _id, folder: _section);
-    });
   }
 
   @override
@@ -1595,7 +1849,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Widget _titleField(TextStyle style, bool reading) => IgnorePointer(
         key: _titleKey,
         ignoring: reading,
-        child: TextField(
+        child: TextField(contextMenuBuilder: wordMenu, 
           controller: _title,
           focusNode: _titleFocus,
           readOnly: reading,
@@ -1621,20 +1875,10 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         Flexible(child: SingleChildScrollView(child: SheetField(ark: ark, sheet: _sheet, style: words, minHeight: 90))),
         const SizedBox(height: 10),
         ..._pinned(),
-        Dots(chosen: _colour, none: true, onPick: (c) => _set(() => _colour = c)),
         Row(children: [
           Expanded(child: SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75))),
-          ListenableBuilder(
-            listenable: _sheet.control,
-            builder: (context, _) {
-              final now = _sheet.control.getSelectionStyle().attributes['list']?.value;
-              Widget list(IconData icon, String name, Attribute<Object?> a, bool on) => IconButton(tooltip: name, isSelected: on, icon: Icon(icon), color: on ? look.accent : null, visualDensity: VisualDensity.compact, style: IconButton.styleFrom(backgroundColor: on ? look.ink.withValues(alpha: .1) : null), onPressed: () => _sheet.control.formatSelection(on ? Attribute.clone(a, null) : a));
-              return Row(mainAxisSize: MainAxisSize.min, children: [
-                list(Icons.format_list_bulleted_rounded, 'List', Attribute.ul, now == 'bullet'),
-                list(Icons.checklist_rounded, 'To do', Attribute.unchecked, now == 'unchecked' || now == 'checked'),
-              ]);
-            },
-          ),
+          Lists(sheet: _sheet),
+          PaletteButton(chosen: _colour, none: true, compact: true, onPick: (c) => _set(() => _colour = c)),
           IconButton(visualDensity: VisualDensity.compact, tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
           IconButton(visualDensity: VisualDensity.compact, tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
           IconButton(visualDensity: VisualDensity.compact, tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
@@ -1668,7 +1912,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     _sheet.under = below ? Tools.height : 40;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.noteFace, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table), (Icons.history_edu_rounded, 'Study', _scroll)]);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(
@@ -1701,7 +1945,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                         builder: (scroll) => CustomScrollView(controller: scroll, slivers: [
                           if (!below) RibbonTop(sheet: _sheet, child: tools),
                           SliverPadding(
-                          padding: EdgeInsets.fromLTRB(side, 18, side, reading ? 28 : roomBelow(box.maxHeight)),
+                          padding: EdgeInsets.fromLTRB(side, 18, side, reading ? 28 : airBelow),
                           sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                               if (up != null) Tooltip(message: 'The study it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),

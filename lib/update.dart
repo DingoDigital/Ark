@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'ark.dart';
+import 'backups.dart' show TakingIn;
 import 'look.dart';
 import 'parts.dart';
 import 'version.dart';
@@ -153,9 +154,14 @@ class Updates extends ChangeNotifier {
         return [for (final b in (await sum.hash()).bytes) b.toRadixString(16).padLeft(2, '0')].join() == sha256;
       });
 
+  /// Back in front, which on a phone is what starting it mostly is.
+  Future<void> back() async {
+    if (possible && ark.choice('updates', true) && (_looked == null || DateTime.now().difference(_looked!) > const Duration(minutes: 20))) await look(quiet: true);
+  }
+
   /// Asked every hour while Ark is open.
   Future<void> daily() async {
-    if (possible && ark.choice('updates', true) && (_looked == null || DateTime.now().difference(_looked!) > const Duration(hours: 23))) await look(quiet: true);
+    if (possible && ark.choice('updates', true) && (_looked == null || DateTime.now().difference(_looked!) > const Duration(hours: 5))) await look(quiet: true);
   }
 
   Future<void> look({bool quiet = false}) async {
@@ -283,6 +289,9 @@ class Updates extends ChangeNotifier {
     if (size < n.size) throw const HttpException('short');
   }
 
+  /// Ark is about to close for its update.
+  bool leaving = false;
+
   /// Puts it in. On Windows Ark closes and comes back; on Android the phone
   /// asks first. Says what's wrong, or null.
   Future<String?> put() async {
@@ -306,6 +315,8 @@ class Updates extends ChangeNotifier {
         return answered(how);
       }
       if (ark.tape.going) return 'A recording is being made. Finish it first.';
+      leaving = true;
+      notifyListeners();
       await saveAll();
       // The installer waits until this one is gone, and opens the new one.
       await Process.start(f.path, const ['/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART'], mode: ProcessStartMode.detached);
@@ -314,6 +325,8 @@ class Updates extends ChangeNotifier {
     } on PlatformException catch (e) {
       return e.message;
     } catch (_) {
+      leaving = false;
+      notifyListeners();
       return 'The update couldn\'t be put in. Nothing was changed.';
     }
   }
@@ -374,7 +387,9 @@ class UpdateCard extends StatelessWidget {
               if (u.said.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(u.said, style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
               if (u.portable) Padding(padding: const EdgeInsets.only(top: 6), child: Text('This is the portable Ark: close it, and unpack the new one over it or beside it. Your notes stay.', style: TextStyle(fontSize: 14, height: 1.4, color: look.ink))),
               const SizedBox(height: 14),
-              if (u.going case final double g)
+              if (u.leaving)
+                const TakingIn(words: 'Closing for a moment…')
+              else if (u.going case final double g)
                 Row(children: [Expanded(child: LinearProgressIndicator(value: g, minHeight: 8, borderRadius: BorderRadius.circular(4))), const SizedBox(width: 12), Text('${(g * 100).round()}%', style: TextStyle(fontFamily: round, fontWeight: FontWeight.w700, color: look.ink)), IconButton(tooltip: 'Stop the download', icon: const Icon(Icons.close_rounded, size: 20), onPressed: u.stop)])
               else
                 Wrap(spacing: 10, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [

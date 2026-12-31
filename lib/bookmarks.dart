@@ -6,6 +6,7 @@ import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'study.dart';
 import 'writing.dart' show TypeAhead, placesFor;
@@ -35,45 +36,31 @@ class BookmarkLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context);
-    return Line(
-      icon: Icons.bookmark_rounded,
-      title: bookmarkName(mark),
-      under: [if (mark.title.isNotEmpty && mark.title != putName(Put(mark.at, block: mark.verse == null ? null : [2, mark.verse!])) && mark.at.isBible) putName(Put(mark.at, block: mark.verse == null ? null : [2, mark.verse!])), if (mark.snippet.isNotEmpty) mark.snippet].join('\n'),
-      onTap: onTap ?? () => openBookmark(context, mark),
-      end: Menu(
-        builder: (context, menu, _) => IconButton(tooltip: 'Change ${bookmarkName(mark)}', icon: Icon(Icons.more_vert_rounded, color: look.quiet), onPressed: () => menu.isOpen ? menu.close() : menu.open()),
-        menuChildren: [
-          if (here != null) MenuItemButton(leadingIcon: const Icon(Icons.pin_drop_outlined), onPressed: () => _move(context, here!), child: Text('Move it to ${putName(here!)}')),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.edit_outlined),
-            onPressed: () async {
+    List<Object?> all() => [
+          if (here != null) Opt(Icons.pin_drop_outlined, 'Move it to ${putName(here!)}', () => _move(context, here!)),
+          Opt(Icons.edit_outlined, 'Rename', () async {
               final name = await askWords(context, 'Name of the bookmark', had: bookmarkName(mark), yes: 'Save');
               if (name != null) await ark.setBookmark(mark.id, {'title': name});
-            },
-            child: const Text('Rename'),
-          ),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.drive_file_move_outlined),
-            onPressed: () async {
+            }),
+          Opt(Icons.drive_file_move_outlined, 'Move somewhere else', () async {
               final to = await pop<Put>(context: context, builder: (_) => _Where(ark: ark, from: mark));
               if (to != null && context.mounted) await _move(context, to);
-            },
-            child: const Text('Move somewhere else'),
-          ),
-          MenuItemButton(
-            leadingIcon: const Icon(Icons.delete_outline_rounded),
-            onPressed: () async {
+            }),
+          Opt(Icons.delete_outline_rounded, 'Delete', () async {
               final messenger = ScaffoldMessenger.of(context), a = ark, id = mark.id;
               await a.dropBookmark(id);
               messenger
                 ..hideCurrentSnackBar()
                 ..showSnackBar(SnackBar(content: const Text('Bookmark deleted.'), duration: const Duration(seconds: 8), persist: false, action: SnackBarAction(label: 'Undo', onPressed: () => a.setBookmark(id, const {}))));
-            },
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
+            }, grave: true),
+        ];
+    return Held(title: () => bookmarkName(mark), all: all, child: Line(
+      icon: Icons.bookmark_rounded,
+      title: bookmarkName(mark),
+      under: [if (mark.title.isNotEmpty && mark.title != putName(Put(mark.at, block: mark.verse == null ? null : [2, mark.verse!])) && mark.at.isBible) putName(Put(mark.at, block: mark.verse == null ? null : [2, mark.verse!])), if (mark.snippet.isNotEmpty) mark.snippet].join('\n'),
+      onTap: onTap ?? () => openBookmark(context, mark),
+      end: OptButton(tooltip: 'Change ${bookmarkName(mark)}', icon: Icons.more_vert_rounded, colour: look.quiet, all: all),
+    ));
   }
 
   Future<void> _move(BuildContext context, Put to) async {

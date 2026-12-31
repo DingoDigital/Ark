@@ -5,6 +5,7 @@ library;
 import 'jw/place.dart';
 import 'rich.dart';
 import 'scripture.dart';
+import 'search.dart';
 import 'vault/change.dart';
 
 class Book {
@@ -104,6 +105,10 @@ class Answer {
   const Answer(this.id, this.at, this.box, this.text);
   final String id, box, text;
   final Place at;
+
+  /// A box to tick, not one to write in: JW Library keeps 1 or 0 for it. It's
+  /// kept, sent and restored like the others, but there's nothing to read in it.
+  bool get tick => text == '0' || text == '1';
 }
 
 class Bookmark {
@@ -264,6 +269,14 @@ class Study {
     });
   }
 
+  /// Publications that something was written in or marked, also only a box or a
+  /// bookmark.
+  late final Set<String> used = {
+    for (final p in publications) p.key,
+    for (final all in answers.values) for (final a in all) if (!a.tick) a.at.publication,
+    for (final b in bookmarks) if (!b.at.isBible) b.at.publication,
+  };
+
   /// Publications that hold something, by name.
   late final List<({String key, int notes, int marks})> publications = () {
     final n = <String, int>{}, m = <String, int>{};
@@ -359,16 +372,24 @@ class Study {
     ];
   }
 
-  /// Every word typed must be somewhere in the note, its place or its tags.
-  List<Note> find(String words, {int? colour, String? tag}) {
-    final want = words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-    if (want.isEmpty && colour == null && tag == null) return [...notes];
-    return notes.where((n) {
-      if (colour != null && n.colour != colour) return false;
-      if (tag != null && !n.tags.contains(tag)) return false;
-      final all = '${n.title} ${n.text} ${n.place} ${n.article} ${n.tags.join(' ')}'.toLowerCase();
-      return want.every(all.contains);
-    }).toList();
+  Index<Object>? _index;
+  Future<void>? _making;
+  static List<(String, double)> _says(Object x) => switch (x) {
+        final Note n => [(n.title, 2.5), (n.tags.join(' '), 2), ('${n.place} ${n.article}', 1.4), (n.text, 1)],
+        final Leaf p => [(p.title, 2.5), (p.tags.join(' '), 2), (p.section, 1.4), (p.plain, 1)],
+        _ => const [],
+      };
+
+  /// Gets everything written ready to be searched. A few notes need no wait.
+  bool get searchable => _index != null || notes.length + pages.length < 150;
+  Future<void> prepare() => _making ??= () async {
+        _index ??= await Index.made<Object>([...notes, ...pages], _says);
+      }();
+
+  /// The notes and studies that are meant, the best first.
+  List<Hit<Object>> find(String words, {int most = 300, bool Function(Object)? where}) {
+    if (!searchable) return const [];
+    return (_index ??= Index<Object>([...notes, ...pages], _says)).find(words, most: most, where: where);
   }
 }
 

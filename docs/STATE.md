@@ -1,13 +1,17 @@
-# Where Ark stands (2026-12-30)
+# Where Ark stands (2026-12-31)
 
 **0.8.0** pushed to `main` on his word. New: CHANGELOG 28 to 33.
 
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
-**0.13.2**: settings search, evening light, olive branch, playlist pictures
+**0.13.3**: search, Library filter, Browse, Windows title bar and installer
+(CHANGELOG 64 to 76). Not in it yet, next: 71 (marking and noting text in a floating box)
+and 72 (linking and bubbles in one window; bubbles, pictures and tables placed freely).
+
+**0.13.2** (build 33) is on `main`: settings search, evening light, olive branch, playlist pictures
 (CHANGELOG 60 to 63).
 
-**0.13.1** (build 32) is on `main`: version rules and their guards (CHANGELOG 59, `docs/SYNC.md` "Versions").
+**0.13.1** (build 32): version rules and their guards (CHANGELOG 59, `docs/SYNC.md` "Versions").
 
 **0.13.0** (build 31) was there before (with 0.10.1, 0.11 and 0.12): CHANGELOG 46 to 58. He wants finished versions
 on `main` so Ark offers them, a word when they're there, and no files sent (2026-12-30).

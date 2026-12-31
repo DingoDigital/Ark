@@ -1,7 +1,7 @@
 name: ark
 description: "A private home for your study notes: gathers JW Library backups from every device, merges them, and adds rich notes."
 publish_to: none
-version: 0.13.2+22
+version: 0.13.3+23
 environment:
   sdk: ^3.12.0
 dependencies:

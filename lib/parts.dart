@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'boat.dart';
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart' show wordMenu;
 
 /// Small pieces several screens share.
 class Heading extends StatelessWidget {
@@ -273,7 +274,7 @@ class _WordsState extends State<_Words> {
   Widget build(BuildContext context) => AlertDialog(
         scrollable: true,
         title: Text(widget.title),
-        content: TextField(controller: _c, autofocus: true, textCapitalization: TextCapitalization.sentences, onSubmitted: (_) => _done(), decoration: InputDecoration(hintText: widget.hint, filled: true, fillColor: Look.of(context).soft, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
+        content: TextField(contextMenuBuilder: wordMenu, controller: _c, autofocus: true, textCapitalization: TextCapitalization.sentences, onSubmitted: (_) => _done(), decoration: InputDecoration(hintText: widget.hint, filled: true, fillColor: Look.of(context).soft, border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none))),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
           FilledButton(onPressed: _done, child: Text(widget.yes)),
@@ -394,7 +395,7 @@ class SearchPill extends StatelessWidget {
             Expanded(
               child: c == null
                   ? Padding(padding: const EdgeInsets.symmetric(vertical: 13), child: Text(hint, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, color: look.quiet)))
-                  : TextField(controller: c, focusNode: focus, onChanged: onChanged, onSubmitted: onSubmitted, textInputAction: TextInputAction.search, style: TextStyle(fontSize: 15, color: look.ink), decoration: InputDecoration(border: InputBorder.none, hintText: hint, hintStyle: TextStyle(fontSize: 15, color: look.quiet))),
+                  : TextField(contextMenuBuilder: wordMenu, controller: c, focusNode: focus, onChanged: onChanged, onSubmitted: onSubmitted, textInputAction: TextInputAction.search, style: TextStyle(fontSize: 15, color: look.ink), decoration: InputDecoration(border: InputBorder.none, hintText: hint, hintStyle: TextStyle(fontSize: 15, color: look.quiet))),
             ),
             if (c != null && c.text.isNotEmpty)
               IconButton(tooltip: 'Clear', icon: const Icon(Icons.close_rounded, size: 19), onPressed: () {
@@ -502,61 +503,6 @@ String holds(int notes, int marks) {
     if (notes > 0) '$notes ${notes == 1 ? 'note' : 'notes'}',
     if (marks > 0) '$marks ${marks == 1 ? 'highlight' : 'highlights'}',
   ].join(', ');
-}
-
-/// What's seldom needed, behind three dots.
-class More extends StatelessWidget {
-  const More(this.all, {super.key});
-  final List<(IconData, String, VoidCallback)> all;
-  @override
-  Widget build(BuildContext context) => Menu(
-        builder: (context, menu, _) => IconButton(tooltip: 'More to do', icon: const Icon(Icons.more_horiz_rounded), onPressed: () => menu.isOpen ? menu.close() : menu.open()),
-        menuChildren: [for (final (icon, name, act) in all) MenuItemButton(leadingIcon: Icon(icon, size: 21), onPressed: act, child: Text(name))],
-      );
-}
-
-/// A menu that the Back button closes, and only the menu.
-class Menu extends StatefulWidget {
-  const Menu({super.key, required this.builder, required this.menuChildren});
-  final MenuAnchorChildBuilder builder;
-  final List<Widget> menuChildren;
-  @override
-  State<Menu> createState() => _MenuState();
-}
-
-class _MenuState extends State<Menu> {
-  final _menu = MenuController();
-  LocalHistoryEntry? _back;
-  void _drop() {
-    final b = _back;
-    _back = null;
-    b?.remove();
-  }
-
-  @override
-  void dispose() {
-    // The route may be on its way out as well.
-    final b = _back;
-    _back = null;
-    if (b != null) WidgetsBinding.instance.addPostFrameCallback((_) => b.remove());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => MenuAnchor(
-        controller: _menu,
-        onOpen: () => ModalRoute.of(context)?.addLocalHistoryEntry(_back = LocalHistoryEntry(
-              impliesAppBarDismissal: false,
-              onRemove: () {
-                if (_back == null) return;
-                _back = null;
-                _menu.close();
-              },
-            )),
-        onClose: _drop,
-        builder: widget.builder,
-        menuChildren: widget.menuChildren,
-      );
 }
 
 /// A page whose bar can fold away to the top: [fold] goes from 0 to 1, and

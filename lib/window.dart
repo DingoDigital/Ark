@@ -18,7 +18,19 @@ final class _Placement extends Struct {
   external int minX, minY, maxX, maxY, left, top, right, bottom;
 }
 
-const _hidden = 0, _normal = 1, _max = 3;
+const _hidden = 0, _normal = 1, _max = 3, _min = 6, _back = 9, _closing = 0x10;
+
+/// What the title bar asks of this window. Nothing where there's none.
+class Pane {
+  const Pane();
+  bool get full => Platform.isWindows && Window._zoomed(Window._mine()) != 0;
+  void _do(int how) => Platform.isWindows ? Window._show(Window._mine(), how) : null;
+  void minimise() => _do(_min);
+  void turn() => _do(full ? _back : _max);
+
+  /// Asks, as the cross always did: what's open is saved first.
+  void shut() => Platform.isWindows ? Window._post(Window._mine(), _closing, 0, 0) : null;
+}
 
 class Window {
   Window(String folder) : _file = File('$folder/window.json');
@@ -29,6 +41,10 @@ class Window {
   static final _get = _user.lookupFunction<Int32 Function(IntPtr, Pointer<_Placement>), int Function(int, Pointer<_Placement>)>('GetWindowPlacement');
   static final _set = _user.lookupFunction<Int32 Function(IntPtr, Pointer<_Placement>), int Function(int, Pointer<_Placement>)>('SetWindowPlacement');
   static final _show = _user.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('ShowWindow');
+
+  static final _zoomed = _user.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsZoomed');
+  static final _post = _user.lookupFunction<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr), int Function(int, int, int, int)>('PostMessageW');
+  static const mine = Pane();
 
   String _last = '';
   bool _full = false;

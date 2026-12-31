@@ -1,4 +1,5 @@
 import '../jw/place.dart';
+import '../search.dart' show Hit, Index, realWord, slips;
 import 'article.dart';
 import 'quote.dart';
 import 'shelf.dart';
@@ -18,6 +19,14 @@ class Asked {
   /// Everything else: words of a title.
   final String words;
 
+  /// Whether [t] is in what's asked about: that magazine, that year.
+  bool fits(Titled t) {
+    final [s, i] = t.publication.split('|');
+    final issue = int.parse(i);
+    if (symbols.isNotEmpty && !symbols.contains(s) && !(s == 'wp' && symbols.contains('w')) && !(s == 'it' && symbols.any((x) => x.startsWith('it')))) return false;
+    return (year == null || issue ~/ 10000 == year) && (month == null || issue ~/ 100 % 100 == month);
+  }
+
   bool get dated => year != null || month != null || no != null;
   bool get magazine => symbols.any(_magazines.contains) || symbols.isEmpty && dated;
   static const _magazines = {'w', 'wp', 'g', 'mwb'};
@@ -31,8 +40,21 @@ class Asked {
     'bible teach': 'bh', 'jesus the way': 'jy', 'the way book': 'jy', 'all scripture': 'si', 'proclaimers': 'jv', 'bearing witness': 'bt', 'imitate': 'ia', 'follower': 'cf', 'gods love': 'lvs', 'organized': 'od', 'song': 'sjj', 'songs': 'sjj', //
   };
 
+  static final _said = {for (final k in _called.keys) ...k.split(' '), 'january', 'february', 'march', 'april', 'august', 'september', 'october', 'november', 'december', 'page', 'pages', 'paragraph', 'paragraphs', 'chapter', 'lesson', 'number', 'issue', 'magazine', 'brochure'}.where((w) => w.length > 4).toList();
+
+  /// "Watchtwoer", "feburary", "paragragh": with the slip put right.
+  static String _right(String w) {
+    if (w.length < 5 || _said.contains(w) || realWord(w)) return w;
+    for (var most = 1; most <= (w.length < 7 ? 1 : 2); most++) {
+      for (final s in _said) {
+        if (s[0] == w[0] && slips(w, s, most) <= most) return s;
+      }
+    }
+    return w;
+  }
+
   static Asked read(String typed) {
-    var s = ' ${typed.toLowerCase().replaceAll(RegExp('[’‘]'), "'").replaceAll(RegExp(r'\s+'), ' ')} ';
+    var s = ' ${typed.toLowerCase().replaceAllMapped(RegExp('[a-z]{5,}'), (m) => _right(m[0]!)).replaceAll(RegExp('[’‘]'), "'").replaceAll(RegExp(r'\s+'), ' ')} ';
     Match? take(String what) {
       final m = RegExp(what).firstMatch(s);
       if (m != null) s = '${s.substring(0, m.start)} ${s.substring(m.end)}';
@@ -151,51 +173,31 @@ class Titled {
   /// Null where only the issue is known.
   final int? document;
   late final String _bare = bare(title);
-
-  /// How well it answers [want]; 0 if it doesn't. A word may be half typed.
-  int fits(List<String> want) {
-    if (want.isEmpty) return 0;
-    final has = _bare.split(' ');
-    var n = 0;
-    for (final w in want) {
-      if (has.contains(w)) {
-        n += 6;
-      } else if (has.any((h) => h.startsWith(w))) {
-        n += 4;
-      } else if (w.length > 4 && has.any((h) => _near(w, h))) {
-        n += 2;
-      } else {
-        return 0;
-      }
-    }
-    final all = want.join(' ');
-    return n * 10 ~/ want.length + (_bare == all ? 90 : _bare.startsWith(all) ? 45 : _bare.contains(all) ? 25 : 0) - (has.length - want.length).clamp(0, 12);
-  }
-
-  /// One letter wrong, missing or too many.
-  static bool _near(String a, String b) {
-    if ((a.length - b.length).abs() > 1 || a[0] != b[0]) return false;
-    var i = 0;
-    while (i < a.length && i < b.length && a[i] == b[i]) {
-      i++;
-    }
-    final x = a.substring(i), y = b.substring(i);
-    String cut(String s) => s.isEmpty ? s : s.substring(1);
-    return cut(x) == cut(y) || cut(x) == y || x == cut(y) || x.length > 1 && y.length > 1 && x[0] == y[1] && x[1] == y[0] && x.substring(2) == y.substring(2);
-  }
 }
 
-/// The best titles for [words], one line for each.
-List<Titled> best(Iterable<Titled> all, String words, {int most = 30}) {
-  final want = bare(words).split(' ').where((w) => w.isNotEmpty).toList(), out = <(int, Titled)>[], seen = <String>{};
-  if (want.isEmpty) return const [];
-  for (final t in all) {
-    final n = t.fits(want);
-    if (n > 0) out.add((n, t));
+/// Titles ready to be searched.
+Index<Titled> titleIndex(List<Titled> all) => Index(all, _titleSays);
+Future<Index<Titled>> titleIndexSoon(List<Titled> all) => Index.made(all, _titleSays);
+List<(String, double)> _titleSays(Titled t) => [(t.title, 1)];
+
+/// The best titles for [words], one line for each. Of two as good, the newer.
+List<Hit<Titled>> bestIn(Index<Titled> all, String words, {int most = 30, bool Function(Titled)? where}) {
+  final seen = <String>{}, now = DateTime.now().year, want = bare(words);
+  double worth(Hit<Titled> h) {
+    final y = int.parse(h.item.publication.split('|').last) ~/ 10000;
+    return h.score * (h.item._bare == want ? 1.5 : 1) * (y == 0 ? 1 : 1 - (now - y).clamp(0, 80) / 1000);
   }
-  out.sort((a, b) => a.$1 != b.$1 ? b.$1.compareTo(a.$1) : int.parse(b.$2.publication.split('|').last).compareTo(int.parse(a.$2.publication.split('|').last)));
-  return [for (final (_, t) in out) if (seen.add('${t.publication} ${t._bare}')) t].take(most).toList();
+
+  final got = [for (final h in all.find(words, most: 400, where: where)) if (h.all || h.words.length > 1) (worth(h), h)]..sort((a, b) => b.$1.compareTo(a.$1));
+  return [for (final (_, h) in got) if (seen.add('${h.item.publication} ${h.item._bare}')) h].take(most).toList();
 }
+
+List<Titled> best(Iterable<Titled> all, String words, {int most = 30}) => [for (final h in bestIn(titleIndex(all.toList()), words, most: most)) h.item];
+
+/// Books and brochures by their names, and by what people call them.
+final Index<String> _pubNames = Index([for (final p in publications.keys) if (!Asked._magazines.contains(p) && p != 'ws') p],
+    (s) => [(publications[s]!.name, 1), ('$s ${[for (final e in Asked._called.entries) if (e.value == s) e.key].join(' ')}', .8)]);
+List<String> pubsNamed(String words, {int most = 4}) => [for (final h in _pubNames.find(words, most: most)) if (h.all || h.words.length > 1) h.item];
 
 /// The titles in the list a magazine prints at the end of its year: "Aquaculture,
 /// 5/22", "Benefits of Giving, No. 2", "Do You Remember? Feb., June".

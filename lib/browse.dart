@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
@@ -21,7 +23,7 @@ class BrowsePage extends StatefulWidget {
   State<BrowsePage> createState() => _BrowsePageState();
 }
 
-enum _Part { playlists, answers, bookmarks, favourites, highlights, files }
+enum _Part { playlists, answers, bookmarks, favourites, highlights, publications, files }
 
 class _BrowsePageState extends State<BrowsePage> {
   Extras? _more;
@@ -48,13 +50,36 @@ class _BrowsePageState extends State<BrowsePage> {
     ark.extras(s).then((e) => mounted && _read == s.raw ? setState(() => (_more = e, _wrong = null)) : null, onError: (_) => mounted ? setState(() => _wrong = 'That backup couldn\'t be read.') : null);
   }
 
+  /// The pictures of the backup that's shown, while this page is.
+  Map<String, Uint8List>? _files;
+  String? _filesOf;
+  Source? get _source => ark.sources.where((s) => s.raw == _read).firstOrNull;
+  void _loadFiles() {
+    final s = _source;
+    if (s == null || _filesOf == s.raw) return;
+    _filesOf = s.raw;
+    _files = null;
+    ark.filesOf(s).then((f) => mounted && _filesOf == s.raw ? setState(() => _files = f) : null).ignore();
+  }
+
+  Future<Uint8List?> _file(String path) async => _files?[path] ?? (_source == null ? null : (await ark.filesOf(_source!, only: path))[path]);
+
+  Future<void> _save(String path, String name) async {
+    try {
+      final b = await _file(path);
+      if (b != null && await ark.native.save(name, b) && mounted) say(context, 'Saved.');
+    } catch (_) {
+      if (mounted) say(context, 'That couldn\'t be saved.');
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Follow(
         to: ark,
         builder: (context, _) {
           _load();
           final look = Look.of(context), study = ark.study, sources = ark.sources, more = _more;
-          final counts = {_Part.playlists: _lists?.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.files: more?.files.length ?? 0};
+          final counts = {_Part.playlists: _lists?.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.publications: study.used.length, _Part.files: more?.files.length ?? 0};
           return Scaffold(
             appBar: AppBar(title: const Big('Browse')),
             body: Narrow(width: 860, children: [
@@ -62,7 +87,7 @@ class _BrowsePageState extends State<BrowsePage> {
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Wrap(spacing: 6, runSpacing: 6, children: [
-                  for (final (p, name, icon) in const [(_Part.playlists, 'Playlists', Icons.playlist_play_rounded), (_Part.answers, 'Typed answers', Icons.edit_outlined), (_Part.bookmarks, 'Bookmarks', Icons.bookmark_outline_rounded), (_Part.favourites, 'Favourites', Icons.star_outline_rounded), (_Part.highlights, 'Highlights', Icons.border_color_outlined), (_Part.files, 'Files', Icons.image_outlined)])
+                  for (final (p, name, icon) in const [(_Part.playlists, 'Playlists', Icons.playlist_play_rounded), (_Part.answers, 'Typed answers', Icons.edit_outlined), (_Part.bookmarks, 'Bookmarks', Icons.bookmark_outline_rounded), (_Part.favourites, 'Favourites', Icons.star_outline_rounded), (_Part.highlights, 'Highlights', Icons.border_color_outlined), (_Part.publications, 'Publications', Icons.auto_stories_outlined), (_Part.files, 'Files', Icons.image_outlined)])
                     Pill(counts[p]! > 0 ? '$name ${counts[p]}' : name, icon: icon, on: _part == p, onTap: () => setState(() => _part = p)),
                 ]),
               ),
@@ -97,7 +122,7 @@ class _BrowsePageState extends State<BrowsePage> {
       (_answers(study), 'typed answer', 'typed answers', () => part(_Part.answers)),
       (ark.clips.length, 'recording', 'recordings', () => tab(Tab.audio)),
       (books, 'Bible book used', 'Bible books used', () => tab(Tab.bible)),
-      (study.publications.length, 'publication used', 'publications used', () => tab(Tab.library)),
+      (study.used.length, 'publication used', 'publications used', () => part(_Part.publications)),
     ];
     return Panel(
       padding: const EdgeInsets.fromLTRB(10, 12, 10, 14),
@@ -141,8 +166,8 @@ class _BrowsePageState extends State<BrowsePage> {
   }
 
   /// What Ark takes in itself, whatever device it's from.
-  bool get _own => const {_Part.playlists, _Part.answers, _Part.bookmarks, _Part.highlights}.contains(_part);
-  static int _answers(Study study) => study.answers.values.fold(0, (n, all) => n + all.length);
+  bool get _own => const {_Part.playlists, _Part.answers, _Part.bookmarks, _Part.highlights, _Part.publications}.contains(_part);
+  static int _answers(Study study) => study.answers.values.fold(0, (n, all) => n + all.where((a) => !a.tick).length);
 
   /// Each highlight once, however many verses it runs over: place and colour.
   List<(String, int, Place)> _marks(Study study) => [for (final r in ark.records.of('mark')) if ((r['words'] as List?)?.isNotEmpty ?? true) if (r['place'] case final String k) (r.id, r['colour'] as int? ?? 0, Place.parse(k))];
@@ -173,9 +198,9 @@ class _BrowsePageState extends State<BrowsePage> {
             ]),
         ];
       case _Part.answers:
-        if (study.answers.isEmpty) return [quiet('Nothing typed into publications yet.')];
+        if (_answers(study) == 0) return [quiet('Nothing typed into publications yet.')];
         return [
-          for (final all in study.answers.values)
+          for (final all in study.answers.values.map((all) => [for (final a in all) if (!a.tick) a]).where((all) => all.isNotEmpty))
             panel([
               Line(
                 title: study.titles[all.first.at.key] ?? publicationName(all.first.at.publication),
@@ -237,9 +262,53 @@ class _BrowsePageState extends State<BrowsePage> {
               ),
           ]),
         ];
+      case _Part.publications:
+        if (study.used.isEmpty) return [quiet('No publications used yet.')];
+        final held = {for (final p in study.publications) p.key: p}, all = study.used.toList()..sort((a, b) => hasName(a) != hasName(b) ? (hasName(a) ? -1 : 1) : publicationName(a).toLowerCase().compareTo(publicationName(b).toLowerCase()));
+        // One without a name is known by its articles.
+        String titles(String p) => {for (final e in study.titles.entries) if (e.value.isNotEmpty && e.key.startsWith('$p|')) e.value}.take(3).join(', ');
+        String said(String p) {
+          final h = held[p], n = h?.notes ?? 0, m = h?.marks ?? 0;
+          return [if (!hasName(p) && titles(p).isNotEmpty) titles(p), [if (n > 0) n == 1 ? '1 note' : '$n notes', if (m > 0) m == 1 ? '1 highlight' : '$m highlights'].join(', ')].where((s) => s.isNotEmpty).join('\n');
+        }
+        return [
+          panel([for (final p in all) Line(title: publicationName(p), under: said(p).isEmpty ? null : said(p), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => Go.of(context).publication(p))]),
+        ];
       case _Part.files:
         if (more!.files.isEmpty) return [quiet('No pictures or files in this backup.')];
-        return [panel([for (final f in more.files) Line(icon: f.type.startsWith('image') ? Icons.image_outlined : f.type.startsWith('audio') ? Icons.audiotrack_rounded : f.type.startsWith('video') ? Icons.movie_outlined : Icons.insert_drive_file_outlined, title: f.name, under: megabytes(f.size))])];
+        _loadFiles();
+        final pictures = [for (final f in more.files) if (f.type.startsWith('image')) f], rest = [for (final f in more.files) if (!f.type.startsWith('image')) f];
+        final items = [for (final f in pictures) PlaylistItem(f.name, null, null, f.type, null, file: f.path, fileName: f.name)];
+        return [
+          if (pictures.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+              child: GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                padding: EdgeInsets.zero,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: 8, crossAxisSpacing: 8),
+                itemCount: pictures.length,
+                itemBuilder: (context, i) {
+                  final b = _files?[pictures[i].path], sign = Icon(Icons.image_outlined, color: look.accent);
+                  return Semantics(
+                    button: true,
+                    label: pictures[i].name,
+                    child: Material(
+                      color: look.some,
+                      borderRadius: BorderRadius.circular(14),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => openPictures(context, ark, items, i, get: (p) => _file(p.file!)),
+                        child: b == null ? sign : Ink.image(image: ResizeImage(MemoryImage(b), width: 300, policy: ResizeImagePolicy.fit), fit: BoxFit.cover, onImageError: (_, _) {}),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (rest.isNotEmpty) panel([for (final f in rest) Line(icon: f.type.startsWith('audio') ? Icons.audiotrack_rounded : f.type.startsWith('video') ? Icons.movie_outlined : Icons.insert_drive_file_outlined, title: f.name, under: megabytes(f.size), end: Icon(Icons.save_alt_rounded, size: 20, color: look.quiet), onTap: () => _save(f.path, f.name))]),
+        ];
     }
   }
 

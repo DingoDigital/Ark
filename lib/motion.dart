@@ -204,3 +204,44 @@ Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builde
     builder: (context) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: Builder(builder: builder)),
   );
 }
+
+/// A page that grows out of what it was opened from, and goes back into it.
+/// It has its full size from the start, so no word in it moves to another line.
+class Grow extends PageRouteBuilder<void> {
+  Grow(Widget page, Rect from, BuildContext nav)
+      : super(
+          transitionDuration: takes(nav, 340),
+          reverseTransitionDuration: takes(nav, 280),
+          pageBuilder: (_, _, _) => page,
+          transitionsBuilder: (context, a, _, child) {
+            final box = nav.findRenderObject(), at = box is RenderBox && box.hasSize ? from.shift(-box.localToGlobal(Offset.zero)) : from;
+            return _Growing(CurvedAnimation(parent: a, curve: Curves.easeInOutCubic), at, child);
+          },
+        );
+
+  /// Where the next one comes from, on the screen. Said just before it opens.
+  static Rect? from;
+  static void leave(BuildContext context) => from = switch (context.findRenderObject()) { final RenderBox b when b.hasSize => b.localToGlobal(Offset.zero) & b.size, _ => null };
+}
+
+class _Growing extends AnimatedWidget {
+  const _Growing(Animation<double> a, this.from, this.child) : super(listenable: a);
+  final Rect from;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final v = (listenable as Animation<double>).value, all = Offset.zero & box.biggest, now = Rect.lerp(from, all, v)!;
+        return Stack(clipBehavior: Clip.none, children: [
+          Positioned.fromRect(
+            rect: now,
+            child: DecoratedBox(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(22 * (1 - v)), boxShadow: v == 1 ? null : [BoxShadow(color: Colors.black.withValues(alpha: .22 * (1 - v)), blurRadius: 30)]),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(22 * (1 - v)),
+                child: OverflowBox(alignment: Alignment.topCenter, minWidth: all.width, maxWidth: all.width, minHeight: all.height, maxHeight: all.height, child: child),
+              ),
+            ),
+          ),
+        ]);
+      });
+}

@@ -36,7 +36,7 @@ void main() {
       Future<void> pin(int at) async {
         c.updateSelection(TextSelection.collapsed(offset: at), ChangeSource.local);
         await t.pump();
-        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
+        await t.tap(find.byTooltip('Put something in').hitTestable());
         await settle(t);
         await t.ensureVisible(find.text('Sticky note').last);
         await t.pumpAndSettle();

@@ -5,6 +5,7 @@ import 'ark.dart';
 import 'bubble.dart';
 import 'follow.dart';
 import 'look.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'player.dart';
 import 'rich.dart' show ClipPart;
@@ -137,7 +138,15 @@ class _AudioPageState extends State<AudioPage> {
     final p = ark.player, open = p.id == c.id, here = c.on == ark.vault.device, large = MediaQuery.textScalerOf(context).scale(10) > 14;
     final under = [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length), here ? megabytes(c.size) : 'on ${ark.nameOf(c.on)}'].join(', ');
     final top = open && p.length > Duration.zero ? p.length : c.length;
-    return Panel(
+    List<Object?> options() => [
+          if (here) Opt(open && p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, open && p.playing ? 'Pause' : 'Play', () => _tap(c)),
+          Opt(Icons.edit_outlined, 'Rename', () => _rename(c)),
+          Opt(Icons.history_edu_rounded, 'Put it in a study', () => putInScroll(context, ark, ClipPart(c.id))),
+          if (here) Opt(Icons.save_alt_rounded, 'Save a copy', () => _copy(c)),
+          null,
+          Opt(Icons.delete_outline_rounded, 'Delete', () => _delete(c), grave: true),
+        ];
+    return Held(title: () => c.title, all: options, child: Panel(
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
@@ -158,17 +167,7 @@ class _AudioPageState extends State<AudioPage> {
               ]),
             ),
           ),
-          PopupMenuButton<VoidCallback>(
-            tooltip: 'More for ${c.title}',
-            icon: Icon(Icons.more_vert_rounded, color: look.quiet),
-            onSelected: (f) => f(),
-            itemBuilder: (_) => [
-              PopupMenuItem(value: () => _rename(c), child: const Text('Rename')),
-              PopupMenuItem(value: () => putInScroll(context, ark, ClipPart(c.id)), child: const Text('Put it in a study')),
-              if (here) PopupMenuItem(value: () => _copy(c), child: const Text('Save a copy')),
-              PopupMenuItem(value: () => _delete(c), child: const Text('Delete')),
-            ],
-          ),
+          OptButton(tooltip: 'More for ${c.title}', icon: Icons.more_vert_rounded, colour: look.quiet, all: options),
         ]),
         if (open)
           Padding(
@@ -186,7 +185,7 @@ class _AudioPageState extends State<AudioPage> {
             ]),
           ),
       ]),
-    );
+    ));
   }
 
   Future<void> _rename(Recorded c) async {

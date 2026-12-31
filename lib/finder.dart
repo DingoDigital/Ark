@@ -16,6 +16,10 @@ import 'reader/quote.dart';
 import 'reader/seek.dart';
 import 'reader/shelf.dart';
 import 'scripture.dart';
+import 'find_page.dart' show marked, spotsOf;
+import 'reader/bible.dart' show Verse;
+import 'search.dart';
+import 'topics.dart';
 import 'study.dart';
 import 'writing.dart';
 
@@ -102,8 +106,10 @@ class _LinkFinderState extends State<LinkFinder> {
   late bool _with = ark.choice('link words', true);
   Timer? _soon;
   String _asked = '', _wrong = '', _busy = '';
-  List<({int book, int chapter, int verse, String text})> _verses = const [];
-  List<Titled> _found = const [], _titles = const [];
+  List<Hit<Verse>> _verses = const [];
+  List<Titled> _titles = const [];
+  List<Hit<Titled>> _found = const [];
+  Index<Titled>? _index; // of the titles, and the years' lists
   Map<String, List<Titled>> _years = const {};
   bool _closed = false, _all = false;
   int _done = 0;
@@ -121,12 +127,12 @@ class _LinkFinderState extends State<LinkFinder> {
     super.initState();
     _focus.requestFocus();
     _load().then((_) => _look());
+    ark.bible?.prepare().then((_) => _look()).ignore();
   }
 
   @override
   void dispose() {
     _closed = true;
-    ark.bible?.rest();
     _soon?.cancel();
     _words.dispose();
     _focus.dispose();
@@ -138,7 +144,10 @@ class _LinkFinderState extends State<LinkFinder> {
     if (_closed) return;
     _years = {...years};
     _titles = here;
+    await _sort();
   }
+
+  Future<void> _sort() async => _index = await titleIndexSoon([..._titles, for (final y in _years.values) ...y]);
 
   void _typed() {
     _soon?.cancel();
@@ -151,7 +160,7 @@ class _LinkFinderState extends State<LinkFinder> {
     setState(() {
       if (q != _asked) _wrong = '';
       _asked = q;
-      _verses = _in == _In.pubs || q.length < 3 || ark.bible == null ? const [] : ark.bible!.search(q, most: _in == _In.all ? 40 : 150);
+      _verses = _in == _In.pubs || q.length < 3 || ark.bible == null ? const [] : ark.bible!.search(_words.text, most: 60);
       _found = _in == _In.bible ? const [] : _titled(q);
     });
     // A year's own list is small, and kept from then on.
@@ -163,19 +172,11 @@ class _LinkFinderState extends State<LinkFinder> {
     }
   }
 
-  List<Titled> _titled(String q) {
+  List<Hit<Titled>> _titled(String q) {
     final a = Asked.read(q);
     if (a.words.length < 2) return const [];
-    bool on(Titled t) {
-      final [s, i] = t.publication.split('|');
-      final issue = int.parse(i);
-      if (a.symbols.isNotEmpty && !a.symbols.contains(s) && !(s == 'wp' && a.symbols.contains('w')) && !(s == 'it' && a.symbols.any((x) => x.startsWith('it')))) return false;
-      if (a.year != null && issue ~/ 10000 != a.year) return false;
-      return a.month == null || issue ~/ 100 % 100 == a.month;
-    }
-
     // One that's here says where it is; the same from a list says it again.
-    return best([..._titles.where(on), for (final y in _years.values) ...y.where(on)], a.words, most: 40);
+    return _index == null ? const [] : bestIn(_index!, a.words, most: 40, where: a.fits);
   }
 
   final _asking = <String>{};
@@ -186,6 +187,7 @@ class _LinkFinderState extends State<LinkFinder> {
       final got = await shelf.year(s, y);
       if (_closed) return;
       _years['$s|$y'] = got;
+      await _sort();
     } on ShelfError catch (e) {
       _asking.remove('$s|$y');
       if (!_closed) _wrong = e.message;
@@ -225,6 +227,8 @@ class _LinkFinderState extends State<LinkFinder> {
         } catch (_) {} // one that can't be read is tried again next time
         if (_closed) return;
         _done++;
+        // Not after each: it's a lot to sort by the end.
+        if (_done % 8 == 0 || i >= all) await _sort();
         _look();
       }
     }
@@ -368,6 +372,7 @@ class _LinkFinderState extends State<LinkFinder> {
   Future<void> _fetch(String publication) => _wait('Fetching ${publicationName(publication)}', () async {
         await shelf.full(publication);
         _titles = await shelf.titles();
+        await _sort();
         if (!_closed) _look();
       });
 
@@ -450,7 +455,7 @@ class _LinkFinderState extends State<LinkFinder> {
     final q = _asked, a = Asked.read(q), rows = <Widget Function()>[], bible = ark.bible;
     _first = null;
     void heading(String t) => rows.add(() => Padding(padding: const EdgeInsets.fromLTRB(22, 12, 22, 4), child: Text(t, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: look.quiet))));
-    void row(IconData icon, int tone, String title, String under, VoidCallback tap, {VoidCallback? now, bool words = false, String mark = ''}) {
+    void row(IconData icon, int tone, String title, String under, VoidCallback tap, {VoidCallback? now, bool words = false, Set<String> mark = const {}}) {
       _first ??= tap;
       rows.add(() => _Row(icon: icon, tone: tone, title: title, under: under, onTap: tap, onNow: now, words: words, mark: mark));
     }
@@ -467,26 +472,40 @@ class _LinkFinderState extends State<LinkFinder> {
             if (text != null) _tidy([for (final v in text.entries) if (c.has(v.key)) all || from != last ? '${v.key} ${v.value}' : v.value].join(' ')),
           ]));
     }
+    var aimed = cited.isNotEmpty;
     if (cited.isEmpty && _in != _In.pubs) {
-      if (RegExp(r'^(.*\D)\s*(\d{1,3})\s*:?$').firstMatch(q) case final m? when a.symbols.isEmpty) {
-        final b = bookNamed(m[1]!), c = int.parse(m[2]!);
-        if (b != null && c > 0 && c <= books[b - 1].chapters) row(Icons.menu_book_rounded, 4, '${books[b - 1].name} $c', 'Choose the verses', () => _openVerses(b, c));
+      if (a.symbols.isEmpty) {
+        for (final s in spotsOf(ark, q)) {
+          aimed = true;
+          final v = s.verse, last = s.to ?? v, text = v == null ? null : bible?.chapter(s.book, s.chapter);
+          row(Icons.menu_book_rounded, 4, spotName(s), v == null ? 'Choose the verses' : _tidy(text?[v] ?? ''), () => _openVerses(s.book, s.chapter, v, last), now: v == null ? null : () => _now(spotName(s), [
+                if (text != null) _tidy([for (final e in text.entries) if (e.key >= v && e.key <= last!) last == v ? e.value : '${e.key} ${e.value}'].join(' ')),
+              ]));
+        }
+      }
+      if (!aimed) {
+        for (final t in topicsFor(q)) {
+          for (final c in t.item.at.take(2)) {
+            final (from, to) = c.verses.first;
+            row(Icons.menu_book_rounded, 4, t.item.name, c.name, () => _openVerses(c.book, c.chapter, from, to), now: () => _now(c.name, const []));
+          }
+        }
       }
     }
 
     if (_in != _In.bible) _places(q, a, row);
-    final some = _found.take(_in == _In.all ? 12 : 40).toList();
+    final some = aimed ? const <Hit<Titled>>[] : _found.take(_in == _In.all ? 6 : 40).toList();
     if (some.isNotEmpty) heading('Articles');
-    for (final t in some) {
+    for (final Hit(item: t, :words) in some) {
       final it = t.publication.startsWith('it');
-      row(it ? Icons.travel_explore_rounded : _icon(t.publication), it ? 3 : _tone(t.publication), t.title, publicationName(t.publication), () => _openTitled(t));
+      row(it ? Icons.travel_explore_rounded : _icon(t.publication), it ? 3 : _tone(t.publication), t.title, publicationName(t.publication), () => _openTitled(t), mark: words);
     }
-    if (_verses.isNotEmpty) {
+    if (_verses.isNotEmpty && !aimed) {
       heading('In the Bible');
-      for (final v in _verses) {
+      for (final Hit(item: v, words: found) in _verses.take(_in == _In.all ? 8 : 60)) {
         final name = '${books[v.book - 1].name} ${v.chapter}:${v.verse}';
         if (v.verse == 0) continue;
-        row(Icons.menu_book_rounded, 4, name, _tidy(v.text), () => _openVerses(v.book, v.chapter, v.verse), now: () => _now(name, [_tidy(v.text)]), words: true, mark: q);
+        row(Icons.menu_book_rounded, 4, name, _tidy(v.text), () => _openVerses(v.book, v.chapter, v.verse), now: () => _now(name, [_tidy(v.text)]), words: true, mark: found);
       }
     }
     if (rows.isEmpty || _first == null) rows.add(() => _note(look, _in == _In.bible && bible == null ? 'Words can be searched once a Bible is on this device. A place such as Romans 12:2 works already.' : 'Nothing found for that yet.'));
@@ -517,8 +536,8 @@ class _LinkFinderState extends State<LinkFinder> {
       if (!const {'w', 'wp', 'g', 'mwb'}.contains(s) && (a.words.length < 2 || !s.startsWith('it'))) place('$s|0');
     }
     if (a.words.length > 2 && a.symbols.isEmpty) {
-      for (final t in best([for (final p in publications.entries) if (!const {'w', 'wp', 'g', 'mwb'}.contains(p.key)) Titled('${p.key}|0', p.value.name, null)], a.words, most: 4)) {
-        place(t.publication);
+      for (final s in pubsNamed(a.words)) {
+        place('$s|0');
       }
     }
   }
@@ -671,10 +690,11 @@ class _LinkFinderState extends State<LinkFinder> {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.icon, required this.tone, required this.title, required this.under, required this.onTap, this.onNow, this.words = false, this.mark = ''});
+  const _Row({required this.icon, required this.tone, required this.title, required this.under, required this.onTap, this.onNow, this.words = false, this.mark = const {}});
   final IconData icon;
   final int tone;
-  final String title, under, mark;
+  final String title, under;
+  final Set<String> mark;
   final VoidCallback onTap;
   final VoidCallback? onNow;
 
@@ -697,8 +717,8 @@ class _Row extends StatelessWidget {
             const SizedBox(width: 13),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: words ? 14 : 16, height: 1.25, fontWeight: FontWeight.w700, color: words ? look.accent : look.ink)),
-                if (under.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text.rich(TextSpan(children: _marked(look)), maxLines: words ? 4 : 2, overflow: TextOverflow.ellipsis, style: style)),
+                Text.rich(marked(title, words ? const {} : mark, TextStyle(fontSize: words ? 14 : 16, height: 1.25, fontWeight: FontWeight.w700, color: words ? look.accent : look.ink), look), maxLines: 2, overflow: TextOverflow.ellipsis),
+                if (under.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text.rich(marked(under, words ? mark : const {}, style, look), maxLines: words ? 4 : 2, overflow: TextOverflow.ellipsis)),
               ]),
             ),
             if (onNow != null) IconButton(tooltip: 'Insert $title', icon: Icon(Icons.add_circle_rounded, color: look.accent), onPressed: onNow) else const SizedBox(width: 10),
@@ -706,19 +726,5 @@ class _Row extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  List<TextSpan> _marked(Look look) {
-    final want = mark.toLowerCase().split(RegExp(r'\s+')).where((w) => w.length > 1).map(RegExp.escape).join('|');
-    if (want.isEmpty) return [TextSpan(text: under)];
-    final out = <TextSpan>[];
-    var at = 0;
-    for (final m in RegExp(want, caseSensitive: false).allMatches(under)) {
-      out
-        ..add(TextSpan(text: under.substring(at, m.start)))
-        ..add(TextSpan(text: m[0], style: const TextStyle(fontWeight: FontWeight.w700)));
-      at = m.end;
-    }
-    return out..add(TextSpan(text: under.substring(at)));
   }
 }

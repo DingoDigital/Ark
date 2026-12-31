@@ -5,10 +5,13 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 
+import '../search.dart';
 import '../study.dart';
 
 /// A language jw.org has the Bible in, by its own code (`E`, `S`, `TPO`).
 typedef Tongue = ({String code, String name});
+
+typedef Verse = ({int book, int chapter, int verse, String text});
 
 /// The New World Translation in one language, fetched once from jw.org's
 /// public downloads onto this device. Never in the repo and never through the
@@ -75,49 +78,23 @@ class Bible {
   /// All of its text, verse by verse.
   List<String> get everything => [for (final b in _text) for (final c in b) ...c.values];
 
-  static const most = 200;
-  List<({int book, int chapter, int verse, String text})> find(String words, {int most = most}) {
-    final want = words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
-    final out = <({int book, int chapter, int verse, String text})>[];
-    if (want.isEmpty) return out;
-    for (final (b, book) in _text.indexed) {
-      for (final (c, chapter) in book.indexed) {
-        for (final v in chapter.entries) {
-          final all = v.value.toLowerCase();
-          if (!want.every(all.contains)) continue;
-          out.add((book: b + 1, chapter: c + 1, verse: v.key, text: v.value));
-          if (out.length == most) return out;
-        }
-      }
-    }
-    return out;
-  }
+  Index<Verse>? _index;
+  Future<void>? _making;
 
-  List<({int book, int chapter, int verse, String text, String low})>? _low;
+  /// Whether its words can be searched yet.
+  bool get searchable => _index != null;
 
-  /// The same, the best first: the words just as they were typed, then whole
-  /// words, then parts of words.
-  List<({int book, int chapter, int verse, String text})> search(String words, {int most = most}) {
-    String flat(String s) => s.toLowerCase().replaceAll('’', "'").replaceAll(RegExp('[“”‘"\u200b]'), '').replaceAll(RegExp(r'[\s\u00a0]+'), ' ');
-    final all = flat(words).trim(), want = all.split(' ').where((w) => w.isNotEmpty).toList();
-    if (want.isEmpty) return const [];
-    final verses = _low ??= [
-      for (final (b, book) in _text.indexed)
-        for (final (c, chapter) in book.indexed)
-          for (final v in chapter.entries) (book: b + 1, chapter: c + 1, verse: v.key, text: v.value, low: flat(v.value)),
-    ];
-    final whole = [for (final w in want) RegExp('(?<!\\p{L})${RegExp.escape(w)}(?!\\p{L})', unicode: true)], sorts = [for (var i = 0; i < 3; i++) <({int book, int chapter, int verse, String text})>[]];
-    for (final v in verses) {
-      if (!want.every(v.low.contains)) continue;
-      final sort = want.length > 1 && v.low.contains(all) ? 0 : whole.every(v.low.contains) ? 1 : 2;
-      if (sorts[sort].length < most) sorts[sort].add((book: v.book, chapter: v.chapter, verse: v.verse, text: v.text));
-      if (sorts[0].length == most) break;
-    }
-    return [for (final s in sorts) ...s].take(most).toList();
-  }
+  /// Gets its words ready to be searched, once.
+  Future<void> prepare() => _making ??= () async {
+        _index = await Index.made([
+          for (final (b, book) in _text.indexed)
+            for (final (c, chapter) in book.indexed)
+              for (final v in chapter.entries) (book: b + 1, chapter: c + 1, verse: v.key, text: v.value),
+        ], (v) => [(v.text, 1), ('${name(v.book)} ${v.chapter} ${v.verse}', .3)], group: (v) => v.book * 1000 + v.chapter);
+      }();
 
-  /// Lets go of what only searching needs.
-  void rest() => _low = null;
+  /// The verses that are meant, the best first. Nothing before [prepare].
+  List<Hit<Verse>> search(String words, {int most = 200}) => _index?.find(words, most: most) ?? const [];
 
   static Future<void> drop(String folder, [String code = english]) async {
     if (await _file(folder, code).exists()) await _file(folder, code).delete();

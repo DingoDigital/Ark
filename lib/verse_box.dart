@@ -13,11 +13,13 @@ import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart';
 import 'reader/article.dart';
 import 'reader/quote.dart';
 import 'reader/shelf.dart' show NotOffered, ShelfError;
 import 'reading.dart' show MarkedText;
 import 'scripture.dart';
+import 'writing.dart' show openJot, putAt;
 
 /// Where a box is. It opens in the middle, or a step from the one it was opened
 /// in, and then goes exactly where the mouse or finger takes it.
@@ -208,7 +210,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
       width: widget.width,
       place: widget.place,
       onClose: widget.onClose,
-      buttons: [IconButton(tooltip: 'Open in the Bible', icon: const Icon(Icons.menu_book_rounded, size: 20), onPressed: widget.onOpen)],
+      buttons: [IconButton(tooltip: 'Write a note here', icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => openJot(context, ark, put: putAt(c))), IconButton(tooltip: 'Open in the Bible', icon: const Icon(Icons.menu_book_rounded, size: 20), onPressed: widget.onOpen)],
       children: [
           if (text == null)
             Padding(padding: const EdgeInsets.fromLTRB(8, 0, 8, 12), child: BibleOffer(ark: ark))
@@ -229,7 +231,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(horizontal: side),
                     physics: const ClampingScrollPhysics(),
-                    child: SelectionArea(child: CustomPaint(painter: _Behind(_cited, look.some), child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(selectionRegistrar: SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .3), textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value))))))),
+                    child: SelectionArea(contextMenuBuilder: areaMenu, child: CustomPaint(painter: _Behind(_cited, look.some), child: AnimatedBuilder(animation: _light, builder: (context, _) => RichText(selectionRegistrar: SelectionContainer.maybeOf(context), selectionColor: look.accent.withValues(alpha: .3), textScaler: scale, textDirection: _way, text: TextSpan(style: style, children: _spans(text, look, Curves.easeOut.transform(_light.value))))))),
                   ),
                 ),
               ),
@@ -408,6 +410,12 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
 
   double? _height;
 
+  /// A note at the paragraph the box is about, or on the article.
+  Future<void> _jot(Quote q, PubCite c) async {
+    final bits = c.publication.split('|'), p = q.paragraph ?? c.first;
+    await openJot(context, widget.ark, put: Put(Place(symbol: bits.first, issue: int.tryParse(bits.elementAtOrNull(1) ?? '') ?? 0, language: 0, document: q.document), block: p == null ? null : [1, p], title: q.title));
+  }
+
   /// Which letters of each cited block are meant: all of them, or only those
   /// the reference brought along.
   Map<Block, (int, int)> _meant(List<Block> blocks) {
@@ -511,6 +519,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
       place: widget.place,
       onClose: widget.onClose,
       buttons: [
+        if (q != null && !q.loose) IconButton(tooltip: 'Write a note here', icon: const Icon(Icons.edit_outlined, size: 20), onPressed: () => _jot(q, c)),
         if (q?.loose ?? false) IconButton(tooltip: 'Open on the website', icon: const Icon(Icons.open_in_browser_rounded, size: 20), onPressed: () => launchUrl(online(c), mode: LaunchMode.externalApplication)),
         if (doc != null && !own) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded, size: 19), onPressed: () => ark.native.document(doc)),
         if (doc != null) IconButton(tooltip: 'Open the article', icon: const Icon(Icons.auto_stories_rounded, size: 20), onPressed: () => widget.onOpen(c.publication, doc, q?.paragraph ?? c.first)),
@@ -537,7 +546,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin {
                         if (_slow) Padding(padding: const EdgeInsets.only(top: 12), child: Text('Fetching it from jw.org. Once it\'s here, it opens at once.', textAlign: TextAlign.center, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet))),
                       ]),
                     )
-                  : SelectionArea(
+                  : SelectionArea(contextMenuBuilder: areaMenu, 
                       child: Builder(
                         builder: (context) => q == null
                             ? SingleChildScrollView(

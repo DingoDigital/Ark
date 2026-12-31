@@ -31,6 +31,7 @@ import 'reader/shelf.dart';
 import 'reader/words.dart';
 import 'rich.dart' show Picture;
 import 'scripture.dart';
+import 'search.dart' show realWord;
 import 'sound.dart';
 import 'spell.dart';
 import 'copies.dart';
@@ -238,7 +239,20 @@ class Ark extends ChangeNotifier {
   }
 
   Study? _study;
-  Study get study => _study ??= Study.from(records, own: {for (final f in own) for (final p in f.parts) p.document: p.title});
+
+  /// What's being written this moment. It shows already: nobody waits for the
+  /// disk. One that couldn't be written keeps showing, so the words can still
+  /// be copied; the one who saved it says so.
+  final _onWay = <List<Edit>>[];
+  Future<void> _through(List<Edit> edits, Future<void> Function() write) async {
+    _onWay.add(edits);
+    _study = null;
+    notifyListeners();
+    await write();
+    _onWay.remove(edits);
+  }
+
+  Study get study => _study ??= Study.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), own: {for (final f in own) for (final p in f.parts) p.document: p.title});
   List<Conflict>? _questions;
   List<Conflict> get questions => _questions ??= records.conflicts;
 
@@ -292,9 +306,13 @@ class Ark extends ChangeNotifier {
     }
     locked = lock;
     _study = _questions = null;
+    _onWay.clear();
     _ownChanged();
     _to(Stage.open);
-    unawaited(_wordsOpen = words.open(folder!).then((_) => _tellWords()).onError((_, _) {}));
+    unawaited(_wordsOpen = words.open(folder!).then((_) {
+      realWord = words.knows;
+      _tellWords();
+    }).onError((_, _) {}));
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
@@ -334,7 +352,7 @@ class Ark extends ChangeNotifier {
 
   Future<void> save(List<Edit> edits) async {
     if (edits.isEmpty) return;
-    await vault.write(edits);
+    await _through(edits, () => vault.write(edits));
     _changed();
     _syncSoon();
   }
@@ -432,7 +450,7 @@ class Ark extends ChangeNotifier {
 
   Future<void> _write(List<Edit> edits, Map<String, int>? knowing) async {
     if (edits.isEmpty) return;
-    await vault.write(edits, knowing: knowing);
+    await _through(edits, () => vault.write(edits, knowing: knowing));
     _changed();
     _syncSoon();
     if (knowing != null) await keepBoth();
@@ -873,6 +891,24 @@ class Ark extends ChangeNotifier {
   Future<Extras> extras(Source s) async {
     final raw = await vault.file(s.raw);
     return Isolate.run(() => Backup.open(raw).extras());
+  }
+
+  /// Asks jw.org what the publications are called that this Ark has no name for.
+  Future<void> askNames() async {
+    final odd = {for (final p in study.used) if (!isOwnPlace(p) && p.split('|').first.isNotEmpty && !hasName(p)) p.split('|').first};
+    if (odd.isEmpty) return;
+    final got = await shelf.called(odd);
+    if (got.keys.every(laterNames.containsKey)) return;
+    laterNames = got;
+    _study = null; // sorted by name
+    _changed();
+  }
+
+  /// Files in [s]'s last backup, by their place in it: pictures up to 60 MB, or
+  /// the one that's asked for. Only ever in memory.
+  Future<Map<String, Uint8List>> filesOf(Source s, {String? only}) async {
+    final raw = await vault.file(s.raw);
+    return Isolate.run(() => Backup.open(raw).files(only: only));
   }
 
   // Files of one's own, to read like any publication. The file, its name and

@@ -9,6 +9,7 @@ import 'boat.dart';
 import 'copies.dart';
 import 'joining.dart';
 import 'look.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'update.dart' show UpdateCard;
 
@@ -129,7 +130,7 @@ class _WelcomeState extends State<Welcome> {
                   if (_wrong != null) Text(_wrong!, style: words),
                 ],
                 if (failed) const SizedBox.shrink() else if (_typing) ...[
-                  TextField(
+                  TextField(contextMenuBuilder: wordMenu, 
                     controller: _key,
                     autofocus: true,
                     enabled: !_busy,

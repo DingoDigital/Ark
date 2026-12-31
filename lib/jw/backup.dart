@@ -405,6 +405,16 @@ class Backup {
   /// A chosen bookmark as it should be in the file; null is none.
   static Map<String, Object?>? _bookmark(Record r) => r['gone'] == true || r['place'] == null ? null : {for (final f in const ['place', 'title', 'snippet', 'block']) if (r[f] != null) f: r[f]};
 
+  /// The pictures in it, up to 60 MB together, or the one file at [only].
+  Map<String, Uint8List> files({String? only}) {
+    if (only != null) return {if (_files[only] case final b?) only: Uint8List.fromList(b)};
+    var room = 60000000;
+    return {
+      for (final f in extras().files)
+        if (f.type.startsWith('image') && f.size > 0 && (room -= f.size) > 0) f.path: Uint8List.fromList(_files[f.path]!),
+    };
+  }
+
   /// What JW Library has beyond what Ark takes in: only to look at. Read
   /// loosely, since nothing is ever written from it.
   Extras extras() => _with(database, (db) {
@@ -415,7 +425,7 @@ class Backup {
         final maps = all('TagMap', 'order by TagId, Position');
         return Extras(
           favourites: [for (final t in all('Tag', 'where Type = 0')) for (final m in maps) if (m['TagId'] == t['TagId'] && places[m['LocationId']] != null) places[m['LocationId']]!],
-          files: [for (final m in media.values) (name: '${m['OriginalFilename']}', type: '${m['MimeType']}', size: _files['${m['FilePath']}']?.length ?? 0)],
+          files: [for (final m in media.values) (name: '${m['OriginalFilename']}', type: '${m['MimeType']}', size: _files['${m['FilePath']}']?.length ?? 0, path: '${m['FilePath']}')],
         );
       }).$1;
 
@@ -509,7 +519,7 @@ class Backup {
 class Extras {
   const Extras({this.favourites = const [], this.files = const []});
   final List<(Place, String)> favourites;
-  final List<({String name, String type, int size})> files;
+  final List<({String name, String type, int size, String path})> files;
 }
 
 class PlaylistItem {

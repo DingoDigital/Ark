@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ark/find_page.dart';
 import 'package:ark/inside.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/vault/keys.dart';
@@ -53,7 +54,7 @@ void main() {
     testWidgets('a study with a picture, a table and a study in it (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, native: TestNative()..picture = madeUpPicture());
       Future<void> add(String what) async {
-        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study'));
+        await t.tap(find.byTooltip('Put something in'));
         await settle(t);
         await t.ensureVisible(find.text(what).last);
         await settle(t);
@@ -74,11 +75,15 @@ void main() {
       await settle(t);
       await t.tap(find.text('Done'));
       await settle(t);
-      await add('Study');
-      // It's open at once, inside the other.
-      await t.enterText(find.widgetWithText(TextField, 'Title').last, 'The second journey');
-      await write(t, 'More words');
-      await t.binding.handlePopRoute();
+      // A study in a study isn't offered any more; those from before still work.
+      await t.tap(find.byTooltip('Put something in'));
+      await settle(t);
+      expect((find.text('Study').evaluate().length, find.text('Note').evaluate().length), (0, 1));
+      await t.pump(const Duration(seconds: 2));
+      await settle(t);
+      await t.runAsync(() => ark.savePage('sub', title: 'The second journey', text: 'More words', section: '', under: ark.study.pages.single.id));
+      await settle(t);
+      insertPart(c, const ScrollPart('sub'));
       await settle(t);
       expect(find.widgetWithText(ScrollLink, 'The second journey'), findsOneWidget);
       await t.binding.handlePopRoute();
@@ -132,11 +137,10 @@ void main() {
     final ark = await open(t, phone, bible: true);
     await to(t, 'Notes');
     await t.enterText(find.byType(TextField).first, 'made-up words');
-    await settle(t);
-    expect(find.textContaining('In the Bible: 200 or more'), findsOneWidget);
+    await settle(t, until: () => find.text('In the Bible').evaluate().isNotEmpty);
     await t.tap(find.text('Show all'));
-    await settle(t);
-    expect(find.textContaining('In the Bible').hitTestable(), findsNothing);
+    await settle(t, until: () => find.byType(FindPage).evaluate().isNotEmpty);
+    expect(find.text('In the Bible').hitTestable(), findsNothing);
     expect(find.text('Genesis 1:1'), findsOneWidget);
     await t.binding.handlePopRoute();
     await settle(t);

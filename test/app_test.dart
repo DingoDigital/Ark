@@ -156,11 +156,14 @@ void main() {
     await settle(t);
     await t.drag(find.byType(ListView).hitTestable().first, const Offset(0, 3000));
     await settle(t);
-    await press(t, find.text('Search notes and studies'));
+    await press(t, find.text('Search everything'));
     await t.enterText(find.byType(TextField).hitTestable(), 'lamp psalms');
     await settle(t);
-    expect(find.text('Three parts').hitTestable(), findsNothing);
-    expect(find.text('A lamp, then a light').hitTestable(), findsOneWidget);
+    expect(find.textContaining('Three parts', findRichText: true).hitTestable(), findsNothing);
+    expect(find.textContaining('A lamp, then a light', findRichText: true).hitTestable(), findsOneWidget);
+    // Only the Bible: the notes go.
+    await press(t, find.text('Bible').hitTestable().last);
+    expect(find.textContaining('A lamp, then a light', findRichText: true).hitTestable(), findsNothing);
   });
 
   testWidgets('Surface: books and chapter side by side', (t) async {
@@ -321,6 +324,8 @@ void main() {
   });
 
   testWidgets('a backup is shared to Ark, and a file to restore is made from it', (t) async {
+    // The boat that sails while it's brought in would never let the clock settle.
+    t.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(disableAnimations: true);
     final native = TestNative()..inbox.add(('Made up.jwlibrary', madeUp(made: DateTime.now())));
     final ark = await open(t, phone, samples: false, native: native);
     await settle(t, until: () => find.text('Whose backup is this?').evaluate().isNotEmpty);

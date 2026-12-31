@@ -17,6 +17,7 @@ import 'mark_bar.dart';
 import 'marking.dart';
 import 'motion.dart';
 import 'notes.dart' show NotePage;
+import 'options.dart';
 import 'page_view.dart';
 import 'parts.dart';
 import 'reader/article.dart';
@@ -674,7 +675,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
         final quote = _quote(p, n.mark), full = _full.contains(n.id);
         written.add(_keep(n.id, [n, look, ark.noteLetters, ark.noteFace, ark.bible, widget.preview, ark.bubbles, quote, p.id, full], () => slot(
           n.id,
-          Panel(
+          Held(all: () => widget.preview ? const [] : noteOptions(context, ark, n, open: () => _write(widget.all.where((x) => x.id == p.id).firstOrNull ?? p, n)), child: Panel(
             colour: look.paper(n.colour),
             padding: const EdgeInsets.fromLTRB(16, 11, 16, 11),
             onTapAt: (at) => _tap = at,
@@ -686,7 +687,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
               most: ark.noteLetters * 8,
               child: NoteText(note: n, size: ark.noteLetters * .9, face: ark.noteFace, from: false, quote: quote),
             ),
-          ),
+          )),
         )));
       }
     }

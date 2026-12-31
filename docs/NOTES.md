@@ -147,7 +147,33 @@ How each area works and why. Read the section before changing it.
   is only words, also in JW Library. Titles: what's on the device, then the
   lists at the end of each year; two files at a time, jw.org slows down.
 
+## Search (`lib/search.dart`, `lib/kin.dart`, `lib/topics.dart`)
+- One engine for notes, Bible, titles and names: an index of words by their stems,
+  BM25, plus how many of the words are there, how close and in what order. Passes go
+  from strict to loose and stop at the first that finds something; loose ones show six
+  at most. Settings has its own (`lib/find_setting.dart`).
+- A slip is only guessed at when the word isn't a real one (`realWord`, the speller's
+  list). `kin.dart` holds words that mean the same, and older ones.
+- Big indexes are made on another thread (`prepare`); pages show results once ready.
+- `topics.dart`: stories and subjects with other names and their places. No Bible text.
+- `FindPage` holds all of it. Publications: names, titles that are here, and the
+  paragraphs of the last 200 articles read (`Shelf.passages`).
+
+## Showing before saving (`_through` in `lib/ark.dart`, `Records.soon`)
+- What's being written shows at once, on a copy of the records that's thrown away
+  after. The real ones change only when the disk has it. If that fails the words stay
+  on the screen, and Ark says they aren't saved.
+
+## Menus (`lib/options.dart`)
+- One look for all: `showOptions` with `Opt`s. `Held` opens it at a right click or a held
+  finger; `noteOptions`, `leafOptions`, `pubOptions` and `citeOptions` say what's in it.
+- Words that are chosen: every `TextField` gets `contextMenuBuilder: wordMenu`, a
+  `SelectionArea` gets `areaMenu`, the editor its own list in `SheetField`.
+- `openJot` is a small note over anything; a plain note in a study is a `pin` with the
+  note's id (an older Ark says it isn't there yet, and keeps it).
+
 ## Movement (`lib/motion.dart`)
+- `Grow`: a note goes to the whole window out of where it stood (`Grow.leave` first).
 - No blur, nothing see-through that stays, no clipping of cards. At rest no
   frame is drawn: `test/rest_test.dart` looks at every page. `Give`, `Swap` and
   `Segments` only make something when touched.
@@ -198,6 +224,10 @@ How each area works and why. Read the section before changing it.
 ## Keys, window, files (`lib/desktop.dart`, `lib/window.dart`)
 - Ark's keys are heard after the page had its turn; those with Alt before it.
 - The window's place is in `window.json` beside the vault.
+- The title bar is Ark's (`lib/title_bar.dart`). `tool/titlebar.mjs` changes the made
+  Windows project: the bar still counts as one for Windows, which does the dragging,
+  snapping and resizing. Height and button width stand in both files. The build
+  asks Windows what it sees there. The boat sails while something syncs.
 
 ## Updates (`lib/update.dart`)
 - A download goes on where it stopped (Range), waits longer each time, and is
@@ -205,8 +235,9 @@ How each area works and why. Read the section before changing it.
   version and signer (`tool/MainActivity.kt`). At most one file is kept, and none
   once it's in (`_tidy`, `Replaced`).
 - A newer one shows as an arrow on Settings.
-- Looks at the Releases page once a day. Android asks the person; on Windows the
+- Looks at the Releases page at every start, when Ark comes back to the front (20 minutes apart), and every five hours. Android asks the person; on Windows the
   installer (`tool/windows.iss`) runs silently, waits for Ark to close, and opens the new one.
+  Its window is drawn in `[Code]` over `tool/setup-*.png`; the boat is the progress.
   The portable .zip (no `unins000.exe` beside it) only says there's a newer one.
 
 ## Questions (`lib/questions.dart`)
@@ -235,7 +266,11 @@ How each area works and why. Read the section before changing it.
   10 minutes (Reading).
 
 ## Browse (`lib/browse.dart`)
-- Reads the last backup of each JW Library: favourites and files.
+- Reads the last backup of each JW Library: favourites and files. Its pictures are only
+  in memory, while Files is open.
+- A typed answer that's only 1 or 0 is a ticked box (`Answer.tick`): not shown or counted
+  here, otherwise treated like any other.
+- Publications without a name (`hasName`) are only here, known by their articles.
   Shown, not changed. Playlists, typed answers and bookmarks come from the vault,
   all devices.
 

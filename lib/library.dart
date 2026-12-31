@@ -16,11 +16,13 @@ import 'follow.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'passages.dart';
 import 'reader/article.dart';
 import 'reader/own.dart';
 import 'reader/shelf.dart';
+import 'search.dart' show Index;
 import 'study.dart';
 
 /// A publication's cover, fetched when it comes into sight.
@@ -196,20 +198,25 @@ class LibraryPageState extends State<LibraryPage> {
   final _words = TextEditingController();
   var _order = _Order.newest;
   Sort? _kind;
-  bool _mine = false;
+  /// Only what holds something of his, or was added by him. Kept for next time.
+  late bool _mine = widget.ark.choice('library used', false);
+  void _only(bool on) {
+    setState(() => _mine = on);
+    ark.choose('library used', on);
+  }
   Set<String> _now = const {};
   Ark get ark => widget.ark;
 
-  bool get deeper => _kind != null || _mine || _words.text.isNotEmpty;
+  bool get deeper => _kind != null || _words.text.isNotEmpty;
   void clear() => setState(() {
         _kind = null;
-        _mine = false;
         _words.clear();
       });
 
   @override
   void initState() {
     super.initState();
+    ark.askNames().ignore();
     ark.shelf.week(DateTime.now()).then((w) => mounted ? setState(() => _now = {for (final m in w) m.publication}) : null, onError: (_) {});
   }
 
@@ -228,6 +235,19 @@ class LibraryPageState extends State<LibraryPage> {
     return issue > 0 ? issue : (known?.year ?? 0) * 10000;
   }
 
+  Index<String>? _names;
+  var _namesOf = -1;
+
+  /// Those among [all] that [words] mean: a name, a date, a short sign.
+  Iterable<String> _called(Set<String> all, String words) {
+    final now = Object.hashAll(all);
+    if (_names == null || _namesOf != now) {
+      _namesOf = now;
+      _names = Index(all.toList(), (k) => [(publicationName(k), 1), ('${k.split('|').first} ${sortOf(k).label}', .6)]);
+    }
+    return _names!.find(words, most: 300).map((h) => h.item);
+  }
+
   List<String> _sorted(Iterable<String> keys, Map<String, ({String key, int notes, int marks})> held, [_Order? order]) {
     int many(String k) => (held[k]?.notes ?? 0) * 1000 + (held[k]?.marks ?? 0);
     int byName(String a, String b) => publicationName(a).toLowerCase().compareTo(publicationName(b).toLowerCase());
@@ -244,38 +264,33 @@ class LibraryPageState extends State<LibraryPage> {
   Widget build(BuildContext context) => Follow(
         to: ark,
         builder: (context, _) {
-          final look = Look.of(context), held = {for (final p in ark.study.publications) p.key: p}, words = _words.text.trim().toLowerCase();
-          final own = [for (final f in ark.own) f.key], every = {...own, ..._offered, ...held.keys}, kinds = [for (final s in _order1) if (every.any((k) => sortOf(k) == s)) s];
+          final look = Look.of(context), held = {for (final p in ark.study.publications) if (hasName(p.key)) p.key: p}, words = _words.text.trim(), used = {for (final k in ark.study.used) if (hasName(k)) k};
+          final own = [for (final f in ark.own) f.key], every = {...own, if (!_mine) ..._offered, ...used}, kinds = [for (final s in _order1) if (every.any((k) => sortOf(k) == s)) s];
           final wide = MediaQuery.sizeOf(context).width >= 720;
-          final Widget? back = _kind == null && !_mine ? null : IconButton(tooltip: 'All publications', icon: const Icon(Icons.arrow_back_rounded), onPressed: clear);
+          final Widget? back = _kind == null ? null : IconButton(tooltip: 'All publications', icon: const Icon(Icons.arrow_back_rounded), onPressed: clear);
           return Scaffold(
-            appBar: AppBar(leading: back, title: deeper ? Text(_mine ? 'With my notes' : _kind?.label ?? '') : const Big('Library'), actions: [Tops([
+            appBar: AppBar(leading: back, title: deeper ? Text(_kind?.label ?? 'Library') : const Big('Library'), actions: [Tops([
               addFileButton(context, ark),
               if (deeper)
-                PopupMenuButton<_Order>(
-                  tooltip: 'Sort',
-                  icon: const Icon(Icons.sort_rounded),
-                  initialValue: _order,
-                  onSelected: (o) => setState(() => _order = o),
-                  itemBuilder: (_) => [for (final o in _Order.values) PopupMenuItem(value: o, child: Text(o.label))],
-                ),
+                OptButton(tooltip: 'Sort', icon: Icons.sort_rounded, all: () => [for (final o in _Order.values) Opt(null, o.label, () => setState(() => _order = o), on: o == _order)]),
             ])]),
-            body: CustomScrollView(key: PageStorageKey('$_kind $_mine'), slivers: [
+            body: CustomScrollView(key: PageStorageKey('$_kind'), slivers: [
               SliverList.list(children: [
                 Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: SearchPill(hint: 'Find a publication', controller: _words, onChanged: (_) => setState(() {}))),
                 if (!deeper) Padding(padding: const EdgeInsets.fromLTRB(16, 2, 16, 12), child: ThisWeek(ark: ark, main: true, beside: MediaQuery.sizeOf(context).width >= 760)),
-                _pills(kinds, held.isNotEmpty),
+                _pills(kinds, used.isNotEmpty),
               ]),
               if (!deeper) ...[
-                if (held.isNotEmpty) ..._row(context, look, 'With my notes', _sorted(held.keys, held, _Order.most), held, () => setState(() => _mine = true)),
+                if (held.isNotEmpty && !_mine) ..._row(context, look, 'With my notes', _sorted(held.keys, held, _Order.most), held, () => _only(true)),
                 if (own.isNotEmpty) ..._row(context, look, Sort.own.label, _sorted(own, held, _Order.name), held, () => setState(() => _kind = Sort.own)),
                 for (final s in kinds)
-                  if (_offered.any((k) => sortOf(k) == s)) ..._row(context, look, s.label, _sorted(_offered.where((k) => sortOf(k) == s), held, _Order.newest), held, () => setState(() => _kind = s)),
+                  if (s != Sort.own) ..._row(context, look, s.label, _sorted((_mine ? used : _offered).where((k) => sortOf(k) == s), held, _Order.newest), held, () => setState(() => _kind = s)),
               ] else
                 ..._found(context, look, [
-                  for (final k in _mine ? held.keys : every)
-                    if ((_kind == null || sortOf(k) == _kind) && words.split(RegExp(r'\s+')).every('${publicationName(k)} ${k.split('|').first}'.toLowerCase().contains)) k,
+                  for (final k in words.isEmpty ? every : _called(every, words))
+                    if (_kind == null || sortOf(k) == _kind) k,
                 ], held, kinds),
+              if (_mine && words.isNotEmpty) SliverToBoxAdapter(child: Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 0), child: Align(alignment: Alignment.centerLeft, child: Pill('Also look in all the others', icon: Icons.manage_search_rounded, onTap: () => _only(false))))),
               SliverToBoxAdapter(child: SizedBox(height: wide ? 32 : 24)),
             ]),
           );
@@ -284,7 +299,7 @@ class LibraryPageState extends State<LibraryPage> {
 
   Widget _pills(List<Sort> kinds, bool mine) {
     final all = [
-      if (mine) Pill('With my notes', icon: Icons.sticky_note_2_outlined, on: _mine, onTap: () => setState(() => _mine = !_mine)),
+      if (mine || _mine) Pill('Ones I use', icon: Icons.sticky_note_2_outlined, on: _mine, onTap: () => _only(!_mine)),
       for (final s in kinds) Pill(s.label, on: _kind == s, onTap: () => setState(() => _kind = _kind == s ? null : s)),
     ];
     return ScrollConfiguration(
@@ -423,7 +438,7 @@ class _Book extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), small = TextStyle(fontSize: 12, height: 1.4, color: look.quiet);
-    return InkWell(
+    return Held(title: () => publicationName(publication), all: () => pubOptions(context, publication), child: InkWell(
       borderRadius: look.tileShape,
       onTap: () => Go.of(context).publication(publication),
       child: Padding(
@@ -438,7 +453,7 @@ class _Book extends StatelessWidget {
           if (now) Flexible(child: Text('This week', maxLines: 1, style: small.copyWith(fontWeight: FontWeight.w800, color: look.accent))) else if (held != null) Flexible(child: Text(holds(held!.notes, held!.marks), maxLines: 1, overflow: TextOverflow.ellipsis, style: small)),
         ]),
       ),
-    );
+    ));
   }
 }
 

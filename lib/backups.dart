@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,10 +12,27 @@ import 'parts.dart';
 import 'questions.dart';
 import 'vault/intake.dart';
 
+/// Shows from the press on that something's happening, until [work] is done.
+Future<T> underWay<T>(BuildContext context, Future<T> Function() work) async {
+  final over = OverlayEntry(builder: (context) {
+    final look = Look.of(context);
+    return Stack(children: [
+      const ModalBarrier(dismissible: false, color: Color(0x33000000)),
+      Center(child: Arrive(child: Material(color: look.card, elevation: 6, borderRadius: look.cardShape, child: const Padding(padding: EdgeInsets.fromLTRB(20, 18, 26, 18), child: TakingIn())))),
+    ]);
+  });
+  Overlay.of(context, rootOverlay: true).insert(over);
+  try {
+    return await work();
+  } finally {
+    over.remove();
+  }
+}
+
 /// Takes in a backup: checks it, asks what must be asked, says what changed.
 Future<void> takeBackup(BuildContext context, Ark ark, Uint8List bytes) async {
   try {
-    final b = await Ark.look(bytes);
+    final b = await underWay(context, () => Ark.look(bytes));
     if (!context.mounted) return;
     final known = ark.sources.where((s) => s.id == b.source).firstOrNull;
     final here = Platform.isAndroid ? 'This phone' : 'This PC';
@@ -34,12 +52,12 @@ Future<void> takeBackup(BuildContext context, Ark ark, Uint8List bytes) async {
       );
       if (ours == null || !context.mounted) return;
     }
-    var done = await ark.take(b, ours: ours);
+    var done = await underWay(context, () => ark.take(b, ours: ours!));
     if (!context.mounted) return;
     if (done.result == IntakeResult.askFirst) {
       final sure = await ask(context, 'Was that on purpose?', '${done.missing.length} things are gone from "${b.name}" since its last backup. If an old backup was restored there, tap Cancel. If you deleted them, tap Delete here too.', yes: 'Delete here too');
       if (!sure || !context.mounted) return;
-      done = await ark.take(b, ours: ours, sure: true);
+      done = await underWay(context, () => ark.take(b, ours: ours!, sure: true));
       if (!context.mounted) return;
     }
     tellIntake(context, ark, done);
@@ -97,8 +115,7 @@ class FolderCard extends StatelessWidget {
         listenable: ark.folderOfJw,
         builder: (context, _) {
           final look = Look.of(context), f = ark.folderOfJw, d = f.news;
-          if (d == null) return const SizedBox.shrink();
-          return Padding(
+          return AnimatedSize(duration: takes(context, 260), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: d == null ? const SizedBox(width: double.infinity) : Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Panel(
               colour: look.some,
@@ -108,15 +125,81 @@ class FolderCard extends StatelessWidget {
                   const SizedBox(height: 3),
                   Text('On this PC: ${words(d)}', style: TextStyle(fontSize: 15, height: 1.4, color: look.quiet)),
                 ]),
-                Wrap(spacing: 4, children: [
-                  TextButton(onPressed: f.busy ? null : f.leave, child: const Text('Not these')),
-                  FilledButton(onPressed: f.busy ? null : () => _take(context), child: Text(f.busy ? 'Reading' : 'Take in')),
+                if (f.taking) const TakingIn() else Wrap(spacing: 4, children: [
+                  TextButton(onPressed: f.leave, child: const Text('Not these')),
+                  FilledButton(onPressed: () => _take(context), child: const Text('Take in')),
                 ]),
               ]),
             ),
-          );
+          ));
         },
       );
+}
+
+/// Under way, for as long as it takes: Ark's boat on the waves.
+class TakingIn extends StatefulWidget {
+  const TakingIn({super.key, this.words = 'Taking it in…'});
+  final String words;
+  @override
+  State<TakingIn> createState() => _TakingInState();
+}
+
+class _TakingInState extends State<TakingIn> with SingleTickerProviderStateMixin {
+  late final _go = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    MediaQuery.disableAnimationsOf(context) ? _go.stop() : _go.repeat();
+  }
+
+  @override
+  void dispose() {
+    _go.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context);
+    return Semantics(
+      liveRegion: true,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        RepaintBoundary(child: CustomPaint(size: const Size(64, 38), painter: _Sails(_go, look.accent, look.card))),
+        const SizedBox(width: 12),
+        Text(widget.words, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
+      ]),
+    );
+  }
+}
+
+class _Sails extends CustomPainter {
+  _Sails(this.go, this.colour, this.sail) : super(repaint: go);
+  final Animation<double> go;
+  final Color colour, sail;
+  @override
+  void paint(Canvas canvas, Size s) {
+    canvas.clipRRect(RRect.fromRectAndRadius(Offset.zero & s, const Radius.circular(12)));
+    canvas.drawRect(Offset.zero & s, Paint()..color = colour.withValues(alpha: .16));
+    final t = go.value * 2 * pi;
+    canvas
+      ..save()
+      ..translate(s.width / 2, s.height * .66 + sin(t) * 1.6)
+      ..rotate(sin(t + .8) * .1)
+      ..drawPath(Path()..moveTo(0, -20)..lineTo(-11, -4)..lineTo(11, -4)..close(), Paint()..color = sail)
+      ..drawPath(Path()..moveTo(-16, -5)..lineTo(16, -5)..lineTo(9, 5)..lineTo(-9, 5)..close(), Paint()..color = colour)
+      ..restore();
+    for (final (n, at) in const [(0, .72), (1, .84)]) {
+      final p = Path()..moveTo(0, s.height);
+      for (var x = 0.0; x <= s.width; x += 2) {
+        p.lineTo(x, s.height * at + sin(x / s.width * 4 * pi + t * (n == 0 ? 1 : -1) + n) * 2);
+      }
+      canvas.drawPath(p..lineTo(s.width, s.height)..close(), Paint()..color = colour.withValues(alpha: n == 0 ? .45 : .7));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Sails old) => old.colour != colour || old.sail != sail;
 }
 
 /// Settings: whether and how often Ark looks at JW Library's folder.

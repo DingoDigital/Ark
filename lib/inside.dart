@@ -8,6 +8,7 @@ import 'bubble.dart';
 import 'go.dart';
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'player.dart';
 import 'reading.dart';
@@ -219,7 +220,7 @@ class _PictureSheetState extends State<_PictureSheet> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Segments<String>(all: const [('small', 'Small', null), ('half', 'Medium', null), ('full', 'Full', null)], chosen: _size, onPick: (s) => setState(() => _size = s)),
             const SizedBox(height: 14),
-            TextField(controller: _words, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'Words under it', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
+            TextField(contextMenuBuilder: wordMenu, controller: _words, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'Words under it', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
           ]),
         ),
         actions: [
@@ -313,12 +314,7 @@ class _TableSheetState extends State<_TableSheet> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), big = MediaQuery.textScalerOf(context).scale(10) / 10, cell = 132.0 * big;
-    Widget menu(String name, List<(String, VoidCallback?)> all) => PopupMenuButton<VoidCallback>(
-          tooltip: name,
-          icon: Icon(Icons.more_horiz_rounded, size: 18, color: look.quiet),
-          onSelected: (f) => f(),
-          itemBuilder: (_) => [for (final (n, f) in all) if (f != null) PopupMenuItem(value: f, child: Text(n))],
-        );
+    Widget menu(String name, List<(String, VoidCallback?)> all) => OptButton(tooltip: name, size: 18, colour: look.quiet, all: () => [for (final (n, f) in all) if (f != null) Opt(null, n, f)]);
     return Dialog(
       insetPadding: const EdgeInsets.all(14),
       child: ConstrainedBox(
@@ -350,7 +346,7 @@ class _TableSheetState extends State<_TableSheet> {
                             key: ObjectKey(c),
                             width: cell,
                             margin: const EdgeInsets.only(right: 6),
-                            child: TextField(
+                            child: TextField(contextMenuBuilder: wordMenu, 
                               controller: c,
                               autofocus: widget.fresh && x == 0 && y == 0,
                               minLines: 1,

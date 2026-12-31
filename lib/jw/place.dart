@@ -90,6 +90,12 @@ Map<String, String> ownNames = const {};
 /// A place in a file JW Library doesn't know. It stays between Ark's devices.
 bool isOwnPlace(Object? place) => place is String && place.startsWith('own-');
 
+/// Names jw.org gave for publications that came out after this Ark was made.
+Map<String, String> laterNames = const {};
+
+/// Whether there's a name to show, not only letters such as "pdos".
+bool hasName(String publication) => ownNames.containsKey(publication) || !isOwnPlace(publication) && (_known(publication.split('|').first) != null || laterNames.containsKey(publication.split('|').first));
+
 Sort sortOf(String publication) => ownNames.containsKey(publication) || isOwnPlace(publication) ? Sort.own : _known(publication.split('|').first)?.sort ?? Sort.other;
 
 const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -99,7 +105,7 @@ String publicationName(String publication) {
   if (ownNames[publication] case final String name) return name;
   if (isOwnPlace(publication)) return 'A file on another device';
   final [symbol, issue] = publication.split('|');
-  final name = _known(symbol)?.name ?? (symbol.isEmpty ? 'Other' : 'Publication "$symbol"');
+  final name = _known(symbol)?.name ?? laterNames[symbol] ?? (symbol.isEmpty ? 'Other' : 'Publication "$symbol"');
   final i = int.parse(issue);
   if (i == 0) return name;
   final year = i ~/ 10000, month = i ~/ 100 % 100, day = i % 100;

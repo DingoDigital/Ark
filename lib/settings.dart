@@ -15,6 +15,7 @@ import 'follow.dart';
 import 'go.dart' show Go;
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart';
 import 'parts.dart';
 import 'speed.dart';
 import 'update.dart';
@@ -102,7 +103,7 @@ class SettingsPageState extends State<SettingsPage> {
             builder: (context, _) => ListView(controller: _scroll, padding: const EdgeInsets.fromLTRB(0, 2, 0, 24), keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag, children: [
               Padding(
                 padding: EdgeInsets.fromLTRB(14, 0, right, 14),
-                child: TextField(
+                child: TextField(contextMenuBuilder: wordMenu, 
                   controller: _words,
                   onChanged: (_) => setState(() {}),
                   textInputAction: TextInputAction.search,
@@ -454,7 +455,7 @@ class _CitiesState extends State<_Cities> {
           child: ListView.builder(
             itemCount: all.length + 2,
             itemBuilder: (context, i) => i == 0
-                ? Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: TextField(onChanged: (t) => setState(() => _typed = t), decoration: const InputDecoration(hintText: 'A large city near you', prefixIcon: Icon(Icons.search_rounded))))
+                ? Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 10), child: TextField(contextMenuBuilder: wordMenu, onChanged: (t) => setState(() => _typed = t), decoration: const InputDecoration(hintText: 'A large city near you', prefixIcon: Icon(Icons.search_rounded))))
                 : i == 1
                     ? Line(icon: now.isEmpty ? Icons.check_rounded : Icons.schedule_rounded, title: 'As this device\'s time zone', under: e.zone == null ? null : cityName(e.zone!), onTap: () => pick(''))
                     : Line(title: cityName(all[i - 2]), under: all[i - 2].split('/').first, end: all[i - 2] == now ? Icon(Icons.check_rounded, color: look.accent) : null, onTap: () => pick(all[i - 2])),
@@ -552,7 +553,7 @@ class _NameState extends State<_Name> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('This device\'s name', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
           const SizedBox(height: 8),
-          TextField(
+          TextField(contextMenuBuilder: wordMenu, 
           controller: _words,
           textCapitalization: TextCapitalization.words,
           onSubmitted: (_) => _save(),
@@ -657,7 +658,7 @@ class _MyWordsState extends State<MyWords> {
               return Narrow(children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
-                  child: TextField(
+                  child: TextField(contextMenuBuilder: wordMenu, 
                     controller: _word,
                     autocorrect: false,
                     textInputAction: TextInputAction.done,

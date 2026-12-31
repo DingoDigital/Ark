@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
+import 'package:ark/title_bar.dart';
 import 'package:ark/answer.dart';
 import 'package:ark/ark.dart';
 import 'package:ark/chapter.dart' show BibleButton;
@@ -10,6 +11,7 @@ import 'package:ark/finder.dart';
 import 'package:ark/library.dart' show ArticlePage;
 import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
+import 'package:ark/options.dart';
 import 'package:ark/parts.dart' show Line;
 import 'package:ark/boat.dart';
 import 'package:ark/backups.dart';
@@ -29,7 +31,7 @@ import 'package:ark/rich.dart';
 import 'package:ark/tags.dart';
 import 'package:ark/playlist.dart';
 import 'package:ark/vault/vault.dart' show NewerArk;
-import 'package:ark/writing.dart' show PageEditor, SheetField;
+import 'package:ark/writing.dart' show PageEditor, Penned, SheetField;
 import 'package:ark/update.dart';
 import 'package:ark/verse_box.dart';
 import 'package:flutter/gestures.dart';
@@ -81,6 +83,7 @@ void main() {
   for (final (name, size, mode) in const [('phone', Size(390, 844), Brightness.light), ('phone-dark', Size(390, 844), Brightness.dark), ('surface', Size(1280, 800), Brightness.light), ('surface-dark', Size(1280, 800), Brightness.dark), ('tablet', Size(820, 1180), Brightness.light), ('landscape', Size(844, 390), Brightness.light)]) {
     testWidgets(name, (t) async {
       debugDisableShadows = false;
+      TitleBar.on = size.width > 900;
       final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true);
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
@@ -364,6 +367,11 @@ void main() {
       await part('library', () async {
         await go('Library');
         await shot(t, '$name-05-library');
+        await t.tap(find.text('Ones I use').hitTestable().first);
+        await settle(t);
+        await shot(t, '$name-05a-library-used');
+        await t.tap(find.text('Ones I use').hitTestable().first);
+        await settle(t);
         await t.tap(find.text('Watchtower').hitTestable().first);
         await shot(t, '$name-05b-kind');
         await t.enterText(find.byType(TextField).hitTestable(), '2026');
@@ -383,6 +391,13 @@ void main() {
         await t.enterText(find.byType(TextField).hitTestable(), 'words');
         await settle(t);
         await shot(t, '$name-55-search-words');
+        await t.tap(find.text('Everything').hitTestable());
+        await t.enterText(find.byType(TextField).hitTestable(), 'good samaratin lamp');
+        await settle(t);
+        await shot(t, '$name-55b-search-all');
+        await t.enterText(find.byType(TextField).hitTestable(), 'jhon 3 16');
+        await settle(t);
+        await shot(t, '$name-55c-search-verse');
         await back();
       });
       await part('answers', () async {
@@ -442,9 +457,15 @@ void main() {
       await part('notes', () async {
         await go('Notes');
         await shot(t, '$name-08-notes');
+        deskMenus = wide;
+        wide ? await t.tap(find.textContaining('Pray first').hitTestable().first, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse) : await t.longPress(find.textContaining('Pray first').hitTestable().first);
+        await shot(t, '$name-08e-menu');
+        await t.tapAt(wide ? const Offset(1262, 640) : const Offset(4, 300));
+        await settle(t);
+        deskMenus = false;
         await t.tap(find.text('All tags').hitTestable());
         await shot(t, '$name-08b-tags');
-        await t.tapAt(const Offset(4, 4));
+        await t.tapAt(wide ? const Offset(1262, 640) : const Offset(4, 300));
         await settle(t);
         await t.tap(find.text('Talks').hitTestable().first);
         await shot(t, '$name-08c-folder');
@@ -459,10 +480,46 @@ void main() {
         await shot(t, '$name-09-note-read');
         await tab('Genesis 1:9, 10');
         await shot(t, '$name-11-verse-box');
-        await t.tap(find.byTooltip('Close').hitTestable());
+        await t.tap(find.byTooltip('Close').hitTestable().last);
         await settle(t);
         await t.tap(find.byTooltip('Write').hitTestable());
         await shot(t, '$name-13-note-write');
+        deskMenus = wide;
+        await t.tap(find.byTooltip('Colour of the note').hitTestable());
+        await shot(t, '$name-13b-colour');
+        await t.tapAt(wide ? const Offset(1262, 640) : const Offset(4, 300));
+        await settle(t);
+        final adds = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Add a tag');
+        await t.ensureVisible(adds);
+        await t.tap(adds);
+        await shot(t, '$name-13c-tag');
+        await t.tap(find.text('All tags').hitTestable().last);
+        await shot(t, '$name-13d-tags');
+        await t.tap(find.text('Done').hitTestable().last);
+        await settle(t);
+        final q = find.byType(QuillEditor).last, w = t.getTopLeft(q) + const Offset(40, 12);
+        await t.ensureVisible(q);
+        await settle(t);
+        wide ? await t.tapAt(w, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse) : await t.longPressAt(w);
+        await shot(t, '$name-13e-words');
+        await t.tapAt(wide ? const Offset(1262, 640) : const Offset(4, 300));
+        await settle(t);
+        if (find.byType(Penned).evaluate().isNotEmpty) await t.ensureVisible(find.byType(Penned).first);
+        await settle(t);
+        final p = find.byType(Penned).hitTestable();
+        if (p.evaluate().isNotEmpty) {
+          final m = await t.createGesture(kind: PointerDeviceKind.mouse);
+          wide ? await m.moveTo(t.getCenter(p.first)) : await m.addPointer(location: t.getCenter(p.first));
+          await shot(t, '$name-13f-pen');
+          wide ? await t.tap(find.descendant(of: find.byType(Penned), matching: find.byIcon(Icons.edit_rounded)).hitTestable().first) : null;
+          await shot(t, '$name-13g-jot');
+          await m.removePointer();
+          if (wide) {
+            await t.tap(find.byTooltip('Close').hitTestable().last);
+            await settle(t);
+          }
+        }
+        deskMenus = false;
         if (!wide) await back();
         await tab('A made-up talk');
         await shot(t, '$name-14-page-read');
@@ -496,7 +553,7 @@ void main() {
         await shot(t, '$name-32-study');
         await t.tap(find.byTooltip('Write').hitTestable());
         await settle(t);
-        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
+        await t.tap(find.byTooltip('Put something in').hitTestable());
         await shot(t, '$name-33-study-write');
         await t.drag(find.byType(CustomScrollView).hitTestable().last, const Offset(0, -220));
         await settle(t);
@@ -579,7 +636,7 @@ void main() {
         await back();
         await t.tap(find.byTooltip('Write').hitTestable());
         await settle(t);
-        await t.tap(find.byTooltip('Add a bubble, sticky note, audio, picture, table or study').hitTestable());
+        await t.tap(find.byTooltip('Put something in').hitTestable());
         await shot(t, '$name-64-pin-write');
         await t.tap(find.text('Sticky note').hitTestable().last);
         await shot(t, '$name-65-pin-pick');
@@ -723,6 +780,14 @@ void main() {
         await page(Scaffold(appBar: AppBar(title: const Text('JW Library')), body: Backups(ark: ark)), '57-folder');
         nav.pop();
         await settle(t);
+        // While it comes in; still, as the pictures are.
+        ark.folderOfJw.taking = true;
+        await does(t, () => ark.choose('moves', false));
+        await page(Scaffold(body: ListView(padding: const EdgeInsets.all(16), children: [FolderCard(ark: ark)])), '57-taking-in');
+        ark.folderOfJw.taking = false;
+        await does(t, () => ark.choose('moves', true));
+        nav.pop();
+        await settle(t);
         showKeys(nav.context).ignore();
         await settle(t);
         await shot(t, '$name-58-keys');
@@ -763,6 +828,12 @@ void main() {
         await shot(t, '$name-24-browse');
         await t.tap(find.textContaining('Highlights').hitTestable().last);
         await shot(t, '$name-25-browse-highlights');
+        for (final s in ['Publications', 'Files']) {
+          await t.ensureVisible(find.textContaining(s).last);
+          await t.tap(find.textContaining(s).last);
+          await settle(t);
+          await shot(t, '$name-25-browse-$s');
+        }
       });
       await part('settings', () async {
         if (find.byType(NavigationDestination).evaluate().isNotEmpty) {
