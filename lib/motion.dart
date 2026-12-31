@@ -91,6 +91,10 @@ class _Gliding extends ScrollPositionWithSingleContext {
 /// How long something takes, or no time at all where things should stand still.
 Duration takes(BuildContext context, int ms) => Duration(milliseconds: still(context) ? 0 : ms);
 
+/// The same for an [AnimatedSize], which trips over itself when it has no time
+/// at all.
+Duration grows(BuildContext context, int ms) => Duration(milliseconds: still(context) ? 1 : ms);
+
 /// One thing in the place of another: the new one fades in and grows a little.
 /// Told apart by their keys.
 class Swap extends StatelessWidget {
@@ -120,7 +124,7 @@ class Morph extends StatelessWidget {
   final Alignment align;
   @override
   Widget build(BuildContext context) => AnimatedSize(
-        duration: takes(context, ms),
+        duration: grows(context, ms),
         curve: Curves.easeInOutCubic,
         alignment: align,
         child: AnimatedSwitcher(

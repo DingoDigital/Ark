@@ -703,7 +703,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin, Pi
           )
         else
           AnimatedSize(
-            duration: Duration(milliseconds: still(context) ? 0 : 180),
+            duration: grows(context, 180),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: ConstrainedBox(

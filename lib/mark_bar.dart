@@ -40,7 +40,7 @@ class MarkBar extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
             child: FittedBox(
               fit: BoxFit.scaleDown,
-              child: AnimatedSize(duration: takes(context, 200), curve: Curves.easeOutCubic, child: Row(mainAxisSize: MainAxisSize.min, children: [
+              child: AnimatedSize(duration: grows(context, 200), curve: Curves.easeOutCubic, child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (onColour != null) ...[
                   Dots(chosen: colour, onPick: onColour!, size: 28),
                   Container(width: 1, height: 26, margin: const EdgeInsets.symmetric(horizontal: 4), color: look.line),

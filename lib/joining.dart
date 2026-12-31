@@ -223,7 +223,7 @@ class _Steps extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 8, 24, 28),
         // From the size of one step to that of the next, without a jump.
         child: AnimatedSize(
-          duration: takes(context, 240),
+          duration: grows(context, 240),
           curve: Curves.easeInOutCubic,
           alignment: Alignment.topCenter,
           child: AnimatedSwitcher(

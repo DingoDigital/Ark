@@ -115,7 +115,7 @@ class FolderCard extends StatelessWidget {
         listenable: ark.folderOfJw,
         builder: (context, _) {
           final look = Look.of(context), f = ark.folderOfJw, d = f.news;
-          return AnimatedSize(duration: takes(context, 260), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: d == null ? const SizedBox(width: double.infinity) : Padding(
+          return AnimatedSize(duration: grows(context, 260), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: d == null ? const SizedBox(width: double.infinity) : Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Panel(
               colour: look.some,

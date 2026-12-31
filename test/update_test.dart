@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:ark/update.dart';
 import 'package:cryptography/dart.dart';
+import 'package:ark/version.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -153,16 +154,16 @@ void main() {
   testWidgets('a device that\'s behind says so, and so does the one with a newer file', (t) async {
     final ark = await open(t, const Size(390, 844), samples: false);
     expect(find.text('Update Ark on this device'), findsNothing);
-    ark.updates.behind = 14;
+    ark.updates.behind = arkFormat + 1;
     await settle(t);
     expect(find.text('Update Ark on this device').hitTestable(), findsOneWidget);
     expect(find.textContaining('Nothing is lost'), findsOneWidget);
-    ark.updates.newer = Newer(99, 'Ark 0.14.0 (build 99)', '', Uri.parse(Newer.page), 1000000, '0' * 64);
+    ark.updates.newer = Newer(99, 'Ark 0.${arkFormat + 1}.0 (build 99)', '', Uri.parse(Newer.page), 1000000, '0' * 64);
     ark.updates.behind = null;
     await settle(t);
     expect(find.textContaining('update every device'), findsOneWidget);
-    ark.updates.newer = Newer(99, 'Ark 0.13.9 (build 99)', '', Uri.parse(Newer.page), 1000000, '0' * 64);
-    ark.updates.behind = 14;
+    ark.updates.newer = Newer(99, 'Ark 0.$arkFormat.9 (build 99)', '', Uri.parse(Newer.page), 1000000, '0' * 64);
+    ark.updates.behind = arkFormat + 1;
     ark.updates.behind = null;
     await settle(t);
     expect(find.textContaining('update every device'), findsNothing);

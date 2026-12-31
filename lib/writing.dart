@@ -845,7 +845,7 @@ class _ToolsState extends State<Tools> {
                                 ]),
                               ),
                               button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
-                              AnimatedSize(duration: takes(context, 200), curve: Curves.easeInOutCubic, child: c.hasRedo ? button(Icons.redo_rounded, 'Redo', c.redo) : const SizedBox(height: 40)),
+                              AnimatedSize(duration: grows(context, 200), curve: Curves.easeInOutCubic, child: c.hasRedo ? button(Icons.redo_rounded, 'Redo', c.redo) : const SizedBox(height: 40)),
                               ]))),
                               if (widget.ark case final a?) SizedBox(width: 30, child: Center(child: SaveState(saved: widget.sheet.saved, ark: a, colour: look.ink.withValues(alpha: .7)))),
                               if (widget.onClose case final f?) button(Icons.close_rounded, 'Close', f),
@@ -1004,7 +1004,7 @@ class _TypeAheadState extends State<TypeAhead> {
         )]),
         // Under it, so what's typed in stays where it is.
         AnimatedSize(
-          duration: takes(context, 200),
+          duration: grows(context, 200),
           curve: Curves.easeOutCubic,
           alignment: Alignment.topLeft,
           child: !_on || (all.isEmpty && !fresh && widget.last == null) ? const SizedBox(width: double.infinity) : Padding(

@@ -582,7 +582,7 @@ class _LinkFinderState extends State<LinkFinder> {
                 ),
               ),
             ),
-            AnimatedSize(duration: takes(context, 200), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: _foot(look, step)),
+            AnimatedSize(duration: grows(context, 200), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: _foot(look, step)),
           ]),
         ),
       ),

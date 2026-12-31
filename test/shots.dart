@@ -5,6 +5,9 @@ import 'dart:ui' as ui;
 
 import 'package:ark/title_bar.dart';
 import 'package:ark/answer.dart';
+import 'package:ark/safe.dart';
+import 'package:ark/taking_out.dart';
+import 'package:ark/written.dart';
 import 'package:ark/ark.dart';
 import 'package:ark/chapter.dart' show BibleButton;
 import 'package:ark/finder.dart';
@@ -898,6 +901,57 @@ void main() {
         await settle(t);
         await shot(t, '$name-58-keys');
         await t.tap(find.text('Close'));
+        await settle(t);
+      });
+      await part('safe', () async {
+        final nav = t.state<NavigatorState>(find.byType(Navigator).last), now = DateTime.now().millisecondsSinceEpoch, day = 86400000;
+        Future<void> page(Widget w, String n) async {
+          nav.push(MaterialPageRoute<void>(builder: (_) => w)).ignore();
+          await settle(t, until: () => !ark.copies.proving);
+          await shot(t, '$name-$n');
+          await back();
+        }
+
+        await t.runAsync(() async {
+          await ark.vault.receive([
+            Change(device: 'zz', seq: 1, at: now - 19 * day, kind: 'setting', id: 'from:zz', fields: const {'name': 'Tablet'}),
+            Change(device: 'yy', seq: 1, at: now - 3600000, kind: 'setting', id: 'from:yy', fields: const {'name': 'Surface'}),
+          ], local: () => {'sync on': true, 'synced': now});
+          ark.syncState = 'In step at 9:41';
+          await ark.copies.make();
+          await ark.copies.prove();
+        });
+        ark.steps.tell();
+        await go('Home');
+        await shot(t, '$name-B0-safe-home');
+        await page(Scaffold(appBar: AppBar(title: const Text('Safety')), body: Safekeeping(ark: ark)), 'B1-safety');
+        await page(SafePage(ark: ark), 'B2-safe-look');
+        await t.runAsync(() async {
+          await ark.leaveOut('zz');
+          for (final s in ark.sources) {
+            await ark.leaveOut(s.id, library: true);
+          }
+          // No real mailbox here: it would try for ever.
+          await ark.setSync(false);
+          await ark.vault.receive(const [], local: () => {'sync on': true});
+          ark.syncState = 'In step at 9:41';
+        });
+        await page(SafePage(ark: ark), 'B3-safe-well');
+        await page(TakeOutPage(ark: ark), 'B4-take-out');
+        await t.runAsync(() => ark.setSync(false));
+      });
+      await part('written', () async {
+        await t.runAsync(() async {
+          await ark.saveNote('w1', title: 'A new way of thinking', text: 'Romans 12:2 speaks of a change that goes on and on.', put: Put(const Place.verse(49, 4), block: const [2, 23]));
+          await ark.savePage('w2', title: 'Talk: Not like the world', text: 'Read Romans 12:1-3 and ask what shapes us.\n', section: 'Talks');
+        });
+        Go.of(t.element(find.byType(Scaffold).last)).verse(45, 12);
+        await settle(t);
+        await shot(t, '$name-C0-mentioned');
+        showWritten(t.element(find.byType(Scaffold).last), ark, const Place.verse(45, 12), 2).ignore();
+        await settle(t);
+        await shot(t, '$name-C1-written');
+        t.state<NavigatorState>(find.byType(Navigator).first).pop();
         await settle(t);
       });
       await part('questions', () async {

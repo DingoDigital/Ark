@@ -228,7 +228,7 @@ class SafeCard extends StatelessWidget {
         builder: (context, _) {
           final look = Look.of(context), c = due(ark);
           return AnimatedSize(
-            duration: takes(context, 260),
+            duration: grows(context, 260),
             curve: Curves.easeOutCubic,
             alignment: Alignment.topCenter,
             child: c == null
