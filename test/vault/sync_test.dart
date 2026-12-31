@@ -183,7 +183,7 @@ void main() {
       await sync(phone, box);
       await phone.write([note('a', {'text': '2'})]);
       await sync(phone, box);
-      box.lost = 1;
+      box.lost = box.box.length - 1; // the first of the two about the note
       final late = await sync(surface, box);
       expect(late.waiting, 1);
       expect(surface.records['note/a'], isNull);

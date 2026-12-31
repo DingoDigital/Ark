@@ -325,11 +325,12 @@ class Backup {
         if (was['title'] != (r['title'] ?? '') || was['text'] != (r['text'] ?? '')) {
           db.execute('update Note set Title = ?, Content = ?, LastModified = ? where NoteId = ?', [r['title'] ?? '', r['text'] ?? '', modified, id]);
         }
-        // Only a note that was given another place in Ark goes there. Its
-        // highlight stays where it was.
-        if (r['moved'] == true && (was['place'] != r['place'] || canonical(was['block']) != canonical(_block(r)))) {
+        // Only a note that was given another place in Ark goes there.
+        // Its highlight stays where it was, and it hangs on the one it was given there, if any.
+        final on = records['mark/${r['mark']}']?.gone ?? true ? null : r['mark'];
+        if (r['moved'] == true && (was['place'] != r['place'] || canonical(was['block']) != canonical(_block(r)) || on != was['mark'] && _tint(r, records) == null)) {
           final block = _block(r), at = r['place'] as String?;
-          db.execute('update Note set LocationId = ?, UserMarkId = null, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), block?[0] ?? 0, block?[1], modified, id]);
+          db.execute('update Note set LocationId = ?, UserMarkId = ?, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), marks[on], block?[0] ?? 0, block?[1], modified, id]);
         }
         // One that an earlier file left without a verse gets it now.
         if (_onFirst(r) && was['block'] == null && was['place'] == r['place']) db.execute('update Note set BlockType = 2, BlockIdentifier = 1 where NoteId = ?', [id]);

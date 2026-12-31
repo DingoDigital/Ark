@@ -379,7 +379,7 @@ class Ark extends ChangeNotifier {
     final fields = <String, Object?>{
       if (fresh) ...{'title': '', 'text': '', 'created': now},
       'title': ?title, 'text': ?text, 'rich': ?rich, 'before': ?before, //
-      if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': null} else if (put.mark != null) 'mark': put.mark},
+      if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': put.mark} else if (put.mark != null) 'mark': put.mark},
       if (colour != null && mark == null) 'tint': colour,
     };
     final at = put?.place, bare = mark != null && !hasWords(mark);
@@ -419,13 +419,13 @@ class Ark extends ChangeNotifier {
       ]);
 
   /// Marks words in [colour]. Gives back the highlight's id.
-  Future<String> highlight(Put put, List<Words> words, int colour, {Map<int, List<bool>> solid = const {}}) async {
+  Future<String> highlight(Put put, List<Words> words, int colour, {Map<int, List<bool>> solid = const {}, bool keep = true}) async {
     final at = put.place!, plan = marking(marks: records.of('mark'), notes: records.of('note'), place: at.key, words: words, colour: colour, solid: solid);
     await _write([
       if (put.title.isNotEmpty && !at.isBible && !isOwn(at.publication) && records['place/${at.key}'] == null) (kind: 'place', id: at.key, fields: {'title': put.title}),
       ...plan.edits,
     ], null);
-    if (ink != colour) await choose('ink', colour);
+    if (keep && ink != colour) await choose('ink', colour);
     return plan.id;
   }
 

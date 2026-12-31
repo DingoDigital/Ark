@@ -126,11 +126,9 @@ void main() {
     await t.tap(find.widgetWithText(Pill, 'Picture'));
     await settle(t);
     await t.tap(find.text('Camera'));
-    await settle(t);
-    await settle(t);
+    // The picture is read and kept outside the test's own clock: as long as that takes.
+    await settle(t, until: () => ark.study.page('talk')!.rich.lines.any((l) => l.part is Picture));
     expect(native.photos, [true]);
-    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1500)));
-    await settle(t);
     expect(ark.study.page('talk')!.rich.lines.where((l) => l.part is Picture), hasLength(1));
   });
 }

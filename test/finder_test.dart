@@ -1,9 +1,12 @@
 import 'package:ark/ark.dart';
 import 'package:ark/finder.dart';
+import 'package:ark/jw/place.dart';
+import 'package:ark/notes.dart' show NotePage;
 import 'package:ark/reader/seek.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
@@ -76,10 +79,10 @@ void main() {
       await settle(t);
       expect(find.text('Genesis 1:2'), findsOneWidget, reason: 'how it will be written');
       // One more verse is taken along.
-      final next = find.textContaining('3  ', findRichText: true).first;
-      await t.ensureVisible(next);
+      final next = find.textContaining('3  ', findRichText: true);
+      await t.dragUntilVisible(next, find.descendant(of: find.byType(LinkFinder), matching: find.byType(CustomScrollView)), const Offset(0, -60));
       await settle(t);
-      await t.tap(next);
+      await t.tap(next.first);
       await settle(t);
       expect(find.text('Genesis 1:2, 3'), findsOneWidget);
       await t.tap(find.text('Insert'));
@@ -120,6 +123,113 @@ void main() {
     expect(text[1], startsWith('SOME words'));
     expect(t.takeException(), isNull);
   });
+
+  /// Where [word] stands in the line that has [line] in it.
+  Offset word(WidgetTester t, String line, String word) {
+    final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byType(LinkFinder), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains(line))).first);
+    final at = p.text.toPlainText().indexOf(word), b = p.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + word.length)).first;
+    return p.localToGlobal(b.toRect().center);
+  }
+
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('the quoted words are chosen one by one, and the reference stays at the paragraph (${size.width.toInt()})', (t) async {
+      final (ark, sheet) = await note(t, size);
+      await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+      await settle(t);
+      await look(t, 'watchtower february 2026');
+      await t.tap(find.textContaining('See what').first);
+      await settle(t, until: () => find.text('Choose an article').evaluate().isNotEmpty);
+      await t.tap(find.text('A Made-up Article'));
+      await settle(t, until: () => find.textContaining('SOME words').evaluate().isNotEmpty);
+      final line = t.renderObject<RenderParagraph>(find.descendant(of: find.textContaining('SOME words'), matching: find.byType(RichText)).first).text.toPlainText(), all = line.replaceFirst(RegExp(r'^\d+  '), '');
+      final some = RegExp(r'\w+').allMatches(all).map((m) => m[0]!).toList();
+      await t.tap(find.textContaining('SOME words'));
+      await settle(t);
+      String called() => t.widgetList<Text>(find.descendant(of: find.byType(LinkFinder), matching: find.byWidgetPredicate((w) => w is Text && w.maxLines == 2))).last.data!;
+      await settle(t, until: () => called().isNotEmpty);
+      final whole = called();
+      // The second word, then the third: both, and the same reference.
+      await t.tapAt(word(t, 'SOME words', some[1]));
+      await settle(t);
+      await t.tapAt(word(t, 'SOME words', some[2]));
+      await settle(t);
+      expect(find.text('All its words'), findsOneWidget);
+      expect(called(), whole);
+      await t.tap(find.text('Insert'));
+      await settle(t, until: () => sheet.control.document.toPlainText().trim() != 'Think of this');
+      final text = sheet.control.document.toPlainText().split('\n');
+      expect(text.first, endsWith(whole));
+      expect(ark.refs(whole), hasLength(1));
+      expect(text[1], '${some[1]} ${some[2]}');
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('words are drawn over, across verses, and all of them are one tap away', (t) async {
+    final (ark, sheet) = await note(t, const Size(1280, 800));
+    await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+    await settle(t);
+    await look(t, 'gen 1:2');
+    await t.tap(find.text('Genesis 1:2'));
+    await settle(t);
+    final one = ark.bible!.chapter(1, 1)[2]!, two = ark.bible!.chapter(1, 1)[3]!, a = one.split(' ').last.replaceAll(RegExp(r'\W'), ''), b = two.split(' ').first;
+    final g = await t.startGesture(word(t, 'for verse 2', a));
+    await t.pump(const Duration(milliseconds: 700));
+    await g.moveTo(word(t, 'for verse 3', b));
+    await t.pump();
+    await g.up();
+    await settle(t);
+    await t.tap(find.text('Insert'));
+    await settle(t);
+    final text = sheet.control.document.toPlainText().split('\n');
+    expect(text.first, contains('Genesis 1:2, 3'));
+    expect(text[1], matches('^2 $a\\W* 3 $b\$'));
+    expect(t.takeException(), isNull);
+  });
+
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('a note is moved onto words of an article, and back to its own (${size.width.toInt()})', (t) async {
+      final ark = await open(t, size, samples: false, bible: true);
+      await t.runAsync(() async {
+        const at = Put(Place.verse(1, 1), block: [2, 2]);
+        await ark.saveNote('n', title: 'Mine', text: 'Alpha', colour: 3, put: at.on(await ark.highlight(at, [[2, 2, 0, 2]], 3), 3));
+      });
+      t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => NotePage(ark: ark, id: 'n', note: ark.study.notes.single, quote: 'old words'))).ignore();
+      await settle(t);
+      Future<void> move() async {
+        await t.tap(find.byTooltip('More to do').hitTestable().last);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Move to another place'));
+        await settle(t);
+      }
+
+      await move();
+      expect(find.textContaining('Its highlight stays there.'), findsOneWidget);
+      await look(t, 'watchtower february 2026');
+      await t.tap(find.textContaining('See what').first);
+      await settle(t, until: () => find.text('Choose an article').evaluate().isNotEmpty);
+      await t.tap(find.text('A Made-up Article'));
+      await settle(t, until: () => find.textContaining('SOME words').evaluate().isNotEmpty);
+      await t.tap(find.textContaining('SOME words'));
+      await settle(t);
+      await t.tapAt(word(t, 'SOME words', 'words'));
+      await settle(t);
+      await t.tap(find.text('Put it here'));
+      await settle(t, until: () => ark.study.notes.single.at?.document != null);
+      final n = ark.study.notes.single, m = ark.records['mark/${n.mark}']!;
+      expect((n.at!.symbol, n.paragraph != null, n.colour, n.text), ('w', true, 3, 'Alpha'));
+      expect(((m['words']! as List).length, m['colour'], m['place']), (1, 3, n.at!.key));
+      expect(ark.records.of('mark').where((m) => !m.gone), hasLength(2), reason: 'the old highlight stayed');
+      expect(find.text('words', findRichText: true), findsWidgets);
+
+      await move();
+      await t.tap(find.text('On its own'));
+      await settle(t, until: () => ark.study.notes.single.at == null);
+      expect((ark.study.notes.single.at, ark.study.notes.single.mark, ark.study.notes.single.colour), (null, null, 3));
+      expect(ark.records.of('mark').where((m) => !m.gone), hasLength(2));
+      expect(t.takeException(), isNull);
+    });
+  }
 
   testWidgets('the same window puts a bubble in, and turns a written reference into one', (t) async {
     final (ark, sheet) = await note(t, const Size(1280, 800));

@@ -78,6 +78,22 @@ void main() {
     expect(h.length, b.read().length);
   });
 
+  test('a note moved onto other words hangs on them in the file, in the same verse too', () async {
+    final b = await take(madeUp()), old = b.read()['mark/M-1'];
+    Edit mark(String id, Place at, List<int> words) => (kind: 'mark', id: id, fields: {'colour': 4, 'place': at.key, 'words': [words]});
+    Edit moved(Place at, List<int> block, String? mark) => (kind: 'note', id: 'N-1', fields: {'place': at.key, 'block': block, 'mark': mark, 'moved': true});
+    final was = Place.parse(b.read()['note/N-1']!['place']! as String);
+    for (final (id, at, block, words) in [('X-1', const Place.verse(1, 1), [2, 5], [2, 5, 1, 3]), ('X-2', was, [2, 2], [2, 2, 12, 14])]) {
+      await vault.write([mark(id, at, words), moved(at, block, id)]);
+      final h = Backup.open(b.merged(vault.records, now).$1).read();
+      expect([h['note/N-1']!['place'], h['note/N-1']!['block'], h['note/N-1']!['mark']], [at.key, block, id]);
+      expect([h['mark/$id']!['words'], h['mark/M-1']], [[words], old]);
+    }
+    // Its new highlight taken off again: the note stays, on none.
+    await vault.write([(kind: 'mark', id: 'X-2', fields: {'gone': true})]);
+    expect(Backup.open(b.merged(vault.records, now).$1).read()['note/N-1']!['mark'], isNull);
+  });
+
   test('a formatted note reaches JW Library as plain words only', () async {
     final b = await take(madeUp());
     await vault.write([(kind: 'note', id: 'N-1', fields: {'text': 'Plain', 'rich': '[{"insert":"Plain","attributes":{"bold":true}}]', 'tint': 3, 'modified': '2026-12-30T00:00:00Z'})]);

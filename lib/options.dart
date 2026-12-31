@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'bubble.dart' show noteName;
+import 'finder.dart' show placeNote;
 import 'go.dart';
 import 'history.dart';
 import 'jw/place.dart' show isOwnPlace, publicationName;
@@ -350,8 +351,8 @@ List<Object?> noteOptions(BuildContext context, Ark ark, Note n, {VoidCallback? 
       changed?.call();
     }),
     Opt(Icons.drive_file_move_outlined, 'Move to another place', () async {
-      final to = await _where(context, ark, n);
-      if (to != null) await then(ark.saveNote(n.id, put: to, colour: n.mark == null ? null : n.colour));
+      final to = await placeNote(context, ark, colour: n.colour, about: '${noteName(n)} is at ${n.where}.${n.mark == null || !ark.hasWords(n.mark!) ? '' : ' Its highlight stays there.'}');
+      if (to != null) await then(ark.saveNote(n.id, put: to.put, colour: n.mark == null || to.put.mark != null ? null : n.colour));
     }),
     Opt(Icons.copy_rounded, 'Copy the words', () => copyWords(context, [if (n.title.isNotEmpty) n.title, if (n.text.isNotEmpty) n.text].join('\n'))),
     Opt(Icons.ios_share_rounded, 'Print or share', () => shareNote(context, ark, n)),
@@ -422,20 +423,3 @@ List<Object?> citeOptions(BuildContext context, Ark ark, Object c) {
   ];
 }
 
-/// Where else a note goes.
-Future<Put?> _where(BuildContext context, Ark ark, Note n) => pop<Put>(
-      context: context,
-      builder: (context) => AlertDialog(
-        scrollable: true,
-        title: const Text('Move the note'),
-        content: SizedBox(
-          width: 420,
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${noteName(n)} is at ${n.where}.${n.mark == null ? '' : ' Its highlight stays there.'}', style: TextStyle(fontSize: 14, height: 1.4, color: Look.of(context).quiet)),
-            const SizedBox(height: 12),
-            TypeAhead(hint: 'A verse or article', autofocus: true, icon: Icons.place_outlined, offers: (t) => placesFor(ark, t), onPick: (_, p) => Navigator.pop(context, p! as Put)),
-          ]),
-        ),
-        actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))],
-      ),
-    );

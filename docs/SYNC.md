@@ -81,8 +81,11 @@ by editing it.
 
 To raise it: `arkFormat` + 1 and the version to match. Old changes are never
 rewritten (two devices would have two versions of one change): read the older form in
-`Change.fromJson`, for good. Keep a new sample beside `kept_0_13.json`, and keep the old
+`Change.fromJson`, for good. Keep a new sample beside `kept_0_13.json` and `kept_0_14.json`, and keep the old
 ones passing. Write in `whatsnew.txt` that every device needs it.
+
+**Raised so far:** 14 (0.14.0): a note that was moved can hang on a new highlight. An older
+Ark took it as standing on none, and refused to make a file for JW Library.
 
 **What an older Ark does with what's newer** (from 0.13.1):
 - Its own file (put back an older Ark on Windows): the first piece an Ark of a higher

@@ -51,6 +51,21 @@ void main() {
     await b.close();
   });
 
+  test('what 0.14.0 kept is read the very same: a note moved onto other words', () async {
+    final kept = jsonDecode(File('test/vault/kept_0_14.json').readAsStringSync()) as Map<String, Object?>;
+    File('${dir.path}/a').writeAsBytesSync(base64Decode(kept['vault']! as String));
+    final a = await open('a'), box = TestBox()..box.addAll([for (final l in kept['letters']! as List) base64Decode(l as String)]), b = await open('b');
+    final r = await sync(b, box);
+    expect((r.unreadable, r.newer, r.disagree), (0, null, false));
+    final held = await Vault.readCopy(base64Decode(kept['copy']! as String), secret);
+    for (final records in [a.records, b.records, held]) {
+      expect(records.digest, kept['digest']);
+      expect((records['note/n']!['mark'], records['note/n']!['moved'], records['mark/old']!.gone), ('new', true, false));
+    }
+    await a.close();
+    await b.close();
+  });
+
   test('who decides about what is as it was in 0.13', () {
     // Another rule here gives two versions two results: raise the middle number.
     expect({for (final e in rules.entries) e.key: e.value.name}, {

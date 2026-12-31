@@ -662,8 +662,37 @@ void main() {
         await settle(t);
         await t.tap(find.text('Genesis 1:3-5').last);
         await shot(t, '$name-84-verses');
+        Offset word(String line, String word) {
+          final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byType(LinkFinder), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains(line))).first), at = p.text.toPlainText().indexOf(word);
+          return p.localToGlobal(p.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + word.length)).first.toRect().center);
+        }
+
+        final words = ark.bible!.chapter(1, 1)[4]!.split(' ');
+        await t.tapAt(word(words.take(3).join(' '), words[1]));
+        await settle(t);
+        await t.tapAt(word(words.take(3).join(' '), words[4]));
+        await shot(t, '$name-84b-words');
         await t.tap(find.text('Insert'));
         await shot(t, '$name-85-inserted');
+        await back();
+        final moving = ark.study.notes.firstWhere((n) => n.at != null);
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => NotePage(ark: ark, id: moving.id, note: moving))).ignore();
+        await settle(t);
+        await t.tap(find.byTooltip('More to do').hitTestable().last);
+        await t.pumpAndSettle();
+        await t.tap(find.text('Move to another place'));
+        await shot(t, '$name-86-move');
+        await t.enterText(field, 'gen 1:3');
+        await settle(t);
+        await t.tap(find.text('Genesis 1:3').last);
+        await settle(t);
+        final to = ark.bible!.chapter(1, 1)[3]!.split(' ');
+        await t.tapAt(word(to.take(3).join(' '), to[2]));
+        await settle(t);
+        await t.tapAt(word(to.take(3).join(' '), to[3]));
+        await shot(t, '$name-87-move-words');
+        await t.tap(find.text('Put it here'));
+        await shot(t, '$name-88-moved');
         await back();
       });
       await part('tags', () async {

@@ -1202,7 +1202,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   late bool _carried;
   late String? _before = widget.note?.before;
   late bool _titled = widget.big || widget.note == null || widget.note!.title.isNotEmpty;
-  bool _placing = false, _deleted = false;
+  bool _deleted = false;
 
   /// The title is only the highlighted words: the quotation stands for it,
   /// until it gets one of its own.
@@ -1290,7 +1290,25 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   bool get placed => (_put == null ? widget.note?.at : _put!.place) != null;
   bool get _bible => (_put == null ? widget.note?.at : _put!.place)?.isBible ?? false;
   String get openName => _bible ? 'Open in the Bible' : 'Open the article';
-  void move() => setState(() => _placing = !_placing);
+
+  /// To another place: found in the same window as something to link to.
+  Future<void> move() async {
+    final stays = _mark != null && ark.hasWords(_mark!) ? ' Its highlight stays there.' : '';
+    final to = await placeNote(context, ark, colour: _colour, about: placed ? 'It\'s at $_where.$stays' : '');
+    if (to == null || !mounted) return;
+    _set(() {
+      _put = to.put;
+      _mark = to.put.mark;
+      _quote = to.quote;
+      if (_colour == 0 && to.put.mark != null) _sheet.colour.value = _colour = to.put.colour;
+      _echo = false;
+      _sheet.where.value = _where;
+    });
+    widget.onColour?.call(_colour);
+  }
+
+  /// The highlighted words it's about.
+  late String _quote = widget.quote;
 
   /// A highlight always has a colour, so its note does too.
   bool get plain => _mark == null || !ark.hasWords(_mark!);
@@ -1356,27 +1374,13 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     final words = big ? TextStyle(fontFamily: face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0) : noteWords(face, size, look);
     final head = big ? words.copyWith(fontSize: size * 1.25, height: 1.25, fontWeight: FontWeight.w700) : noteTitle(face, size, look);
 
-    final placing = TypeAhead(
-      hint: 'A verse or article',
-      autofocus: true,
-      icon: Icons.place_outlined,
-      offers: (t) => placesFor(ark, t),
-      onLeave: () => mounted ? setState(() => _placing = false) : null,
-      onPick: (_, p) => _set(() {
-        _put = p! as Put;
-        _mark = null;
-        _placing = false;
-        _sheet.where.value = _where;
-      }),
-    );
-    final leaves = _placing && note?.mark != null && _mark != null && ark.hasWords(_mark!) ? Padding(padding: const EdgeInsets.only(top: 6), child: Text('It leaves its highlight, which stays where it is.', style: TextStyle(fontSize: 13, color: look.ink))) : null;
     final tags = TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t));
 
     final sheet = [
-      if (widget.quote.isNotEmpty)
+      if (_quote.isNotEmpty)
         ListenableBuilder(
           listenable: _title,
-          builder: (context, _) => Echo.of(_title.text, widget.quote) == Echo.more ? const SizedBox.shrink() : GestureDetector(onTap: _echo && !reading ? _retitle : null, child: Quoted(widget.quote, colour: _colour, size: size, face: face)),
+          builder: (context, _) => Echo.of(_title.text, _quote) == Echo.more ? const SizedBox.shrink() : GestureDetector(onTap: _echo && !reading ? _retitle : null, child: Quoted(_quote, colour: _colour, size: size, face: face)),
         ),
       if (_titled && !_echo)
         IgnorePointer(
@@ -1420,8 +1424,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
               const SizedBox(height: 10),
               Divider(height: 1, color: look.ink.withValues(alpha: .14)),
               const SizedBox(height: 10),
-              _placing ? placing : tags,
-              ?leaves,
+              tags,
               const SizedBox(height: 4),
               Row(children: [
                 Expanded(child: widget.foot ? SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75)) : const SizedBox.shrink()),
@@ -1447,7 +1450,6 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        if (_placing) ...[placing, ?leaves, const SizedBox(height: 12)],
         GestureDetector(
           key: const ValueKey('sheet'),
           behavior: HitTestBehavior.opaque,
