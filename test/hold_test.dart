@@ -36,7 +36,9 @@ void main() {
       await to(t, 'Notes');
     await settle(t, until: () => find.text('First note').hitTestable().evaluate().isNotEmpty);
       Future<void> menu(String name) async {
-        await settle(t, until: () => find.text(name).hitTestable().evaluate().isNotEmpty);
+        await settle(t, until: () => find.text(name).evaluate().isNotEmpty);
+        // Written at the same moment, either can be the last in the list.
+        await t.ensureVisible(find.text(name).first);
         wide ? await t.tap(find.text(name).hitTestable().first, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse) : await t.longPress(find.text(name).hitTestable().first);
         await settle(t);
         expect(find.byType(MenuCard), findsOneWidget);
