@@ -4,11 +4,11 @@
 
 **0.10.0** (with 0.9.0) pushed to `main` on his word, 2026-12-30: CHANGELOG 34 to 45.
 
-**0.13.3**: search, Library filter, Browse, Windows title bar and installer
+**0.13.3** (build 37) is on `main`: search, Library filter, Browse, Windows title bar and installer
 (CHANGELOG 64 to 77). Not in it yet, next: 71 (marking and noting text in a floating box)
 and 72 (linking and bubbles in one window; bubbles, pictures and tables placed freely).
 
-**0.13.2** (build 33) is on `main`: settings search, evening light, olive branch, playlist pictures
+**0.13.2** (build 33): settings search, evening light, olive branch, playlist pictures
 (CHANGELOG 60 to 63).
 
 **0.13.1** (build 32): version rules and their guards (CHANGELOG 59, `docs/SYNC.md` "Versions").
@@ -17,6 +17,7 @@ and 72 (linking and bubbles in one window; bubbles, pictures and tables placed f
 on `main` so Ark offers them, a word when they're there, and no files sent (2026-12-30).
 
 Waits for him:
+0. On the phone: is scrolling in the box of that older Watchtower smooth now (77)?
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
 2. Settings, Appearance on the phone: how many pictures a second. Tell the hub.
 3. A new highlight made in Ark, restored in JW Library: on the same words?
