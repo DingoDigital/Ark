@@ -657,7 +657,7 @@ class ToolOrder extends StatelessWidget {
         builder: (context, _) {
           final look = Look.of(context), all = toolOrder(ark);
           return Scaffold(
-            appBar: AppBar(title: const Text('Order of the buttons'), actions: [
+            appBar: AppBar(title: const Whole(Text('Order of the buttons')), actions: [
               if (ark.choice('tools order', '').isNotEmpty) TextButton(onPressed: () => ark.choose('tools order', ''), child: const Text('As it was')),
               const SizedBox(width: 8),
             ]),

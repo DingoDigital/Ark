@@ -450,7 +450,7 @@ class _CitiesState extends State<_Cities> {
     final all = [for (final c in cities) if (c.toLowerCase().replaceAll('_', ' ').contains(_typed.trim().toLowerCase())) c];
     void pick(String c) => widget.ark.choose('sun city', c).then((_) => context.mounted ? Navigator.of(context).pop() : null);
     return Scaffold(
-      appBar: AppBar(title: const Text('Sunset in')),
+      appBar: AppBar(title: const Whole(Text('Sunset in'))),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 720),
@@ -650,7 +650,7 @@ class _MyWordsState extends State<MyWords> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('My dictionary')),
+        appBar: AppBar(title: const Whole(Text('My dictionary'))),
         body: SafeArea(
           top: false,
           child: Follow(

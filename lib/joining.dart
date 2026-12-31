@@ -458,5 +458,5 @@ class _AddDeviceState extends State<AddDevice> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Text('Add a device')), body: SafeArea(child: _body(context)));
+  Widget build(BuildContext context) => Scaffold(appBar: AppBar(title: const Whole(Text('Add a device'))), body: SafeArea(child: _body(context)));
 }

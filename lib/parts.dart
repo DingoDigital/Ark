@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -159,7 +161,15 @@ class Segments<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context), large = MediaQuery.textScalerOf(context).scale(10) > 14, at = all.indexWhere((a) => a.$1 == chosen);
     return LayoutBuilder(builder: (context, box) {
-      final icons = box.maxWidth / all.length > 104;
+      // One size for all of them: the longest decides.
+      final style = DefaultTextStyle.of(context).style.merge(const TextStyle(fontFamily: round, fontSize: 14, fontWeight: FontWeight.w800)), room = (box.maxWidth - 8) / all.length - 13;
+      var widest = 1.0;
+      for (final (_, name, _) in all) {
+        final p = TextPainter(text: TextSpan(text: name, style: style), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
+        widest = max(widest, p.width);
+        p.dispose();
+      }
+      final icons = box.maxWidth / all.length > 104 && !large && widest + 25 <= room, size = 14.0 * min(1.0, room / widest);
       return DecoratedBox(
         decoration: BoxDecoration(color: look.some, borderRadius: BorderRadius.circular(24)),
         child: Padding(
@@ -196,8 +206,8 @@ class Segments<T> extends StatelessWidget {
                         child: FittedBox(
                           fit: BoxFit.scaleDown,
                           child: Row(mainAxisSize: MainAxisSize.min, children: [
-                            if (icon != null && icons && !large) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 18, color: v == chosen ? look.accent : look.quiet)),
-                            AnimatedDefaultTextStyle(duration: takes(context, 200), style: TextStyle(fontFamily: round, fontSize: 14, fontWeight: FontWeight.w800, color: v == chosen ? look.ink : look.quiet), child: Text(name)),
+                            if (icon != null && icons) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 18, color: v == chosen ? look.accent : look.quiet)),
+                            AnimatedDefaultTextStyle(duration: takes(context, 200), style: TextStyle(fontFamily: round, fontSize: size, fontWeight: FontWeight.w800, color: v == chosen ? look.ink : look.quiet), child: Text(name, maxLines: 1)),
                           ]),
                         ),
                       ),
@@ -314,7 +324,7 @@ class Pill extends StatelessWidget {
                 Flexible(child: () {
                   final style = TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: ink);
                   Widget say(String s) => Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, semanticsLabel: s == text ? null : text, style: style);
-                  if (less == null || less == text) return say(text);
+                  if (less == null) return say(text);
                   return LayoutBuilder(builder: (context, box) {
                     final all = TextPainter(text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
                     final fits = all.width <= box.maxWidth;

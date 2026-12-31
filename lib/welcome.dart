@@ -83,7 +83,7 @@ class _WelcomeState extends State<Welcome> {
         canPop: false,
         onPopInvokedWithResult: (_, _) => setState(() => _joining = false),
         child: Scaffold(
-          appBar: AppBar(leading: BackButton(onPressed: () => setState(() => _joining = false)), title: const Text('Join your other device')),
+          appBar: AppBar(leading: BackButton(onPressed: () => setState(() => _joining = false)), title: const Whole(Text('Join your other device'))),
           body: SafeArea(child: JoinPage(ark: ark, onType: () => setState(() {
             _joining = false;
             _typing = true;

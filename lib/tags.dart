@@ -58,7 +58,7 @@ class _TagsPageState extends State<TagsPage> {
           final all = use.keys.where((t) => t.toLowerCase().contains(q)).toList()
             ..sort((a, b) => _byUse && use[a] != use[b] ? use[b]!.compareTo(use[a]!) : a.toLowerCase().compareTo(b.toLowerCase()));
           return Scaffold(
-            appBar: AppBar(title: const Text('Tags'), actions: [FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded, size: 19), label: const Text('New tag')), const SizedBox(width: 12)]),
+            appBar: AppBar(title: const Whole(Text('Tags')), actions: [FilledButton.icon(onPressed: _new, icon: const Icon(Icons.add_rounded, size: 19), label: const Text('New tag')), const SizedBox(width: 12)]),
             body: SafeArea(
               top: false,
               child: Narrow(children: [

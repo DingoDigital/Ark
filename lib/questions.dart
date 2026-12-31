@@ -96,7 +96,7 @@ class Questions extends StatelessWidget {
             if (m.record.kind == 'answer') (boxes[m.record.id.substring(0, m.record.id.lastIndexOf(' '))] ??= []).add(m);
           }
           return Scaffold(
-            appBar: AppBar(title: const Text('Questions')),
+            appBar: AppBar(title: const Whole(Text('Questions'))),
             body: every.isEmpty && marks.isEmpty
                 ? const Empty('All answered.', icon: Icons.check_rounded)
                 : Narrow(children: [

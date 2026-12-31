@@ -148,7 +148,7 @@ class _FindPageState extends State<FindPage> {
           final typed = _asked.trim();
           if (typed.length > 1) _find(look, typed, one, rows);
           return Scaffold(
-            appBar: AppBar(title: const Text('Search')),
+            appBar: AppBar(title: const Whole(Text('Search'))),
             body: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),

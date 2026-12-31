@@ -121,7 +121,7 @@ class Lately extends StatelessWidget {
   final Ark ark;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('What was done lately')),
+        appBar: AppBar(title: const Whole(Text('What was done lately'))),
         body: Follow(
           to: ark,
           builder: (context, _) {
@@ -157,7 +157,7 @@ class Versions extends StatelessWidget {
   final Record of;
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Earlier versions')),
+        appBar: AppBar(title: const Whole(Text('Earlier versions'))),
         body: Follow(
           to: ark,
           builder: (context, _) {
@@ -267,7 +267,7 @@ class _GoBackState extends State<GoBack> {
           subtitle: Text(under, style: TextStyle(fontSize: 14, color: look.quiet)),
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('Go back to a day')),
+      appBar: AppBar(title: const Whole(Text('Go back to a day'))),
       body: Narrow(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),

@@ -173,15 +173,15 @@ class DailyPage extends StatelessWidget {
         builder: (context, _) {
           final d = ark.daily, p = d.plan;
           if (p == null) {
-            return Scaffold(appBar: AppBar(title: const Text('Daily reading')), body: PlanForm(ark: ark, onDone: (p) => ark.setPlan(p)));
+            return Scaffold(appBar: AppBar(title: const Whole(Text('Daily reading'))), body: PlanForm(ark: ark, onDone: (p) => ark.setPlan(p)));
           }
-          void change() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => Scaffold(appBar: AppBar(title: const Text('Your plan')), body: PlanForm(ark: ark, had: p, onDone: (p) {
+          void change() => Navigator.of(context).push(MaterialPageRoute<void>(builder: (context) => Scaffold(appBar: AppBar(title: const Whole(Text('Your plan'))), body: PlanForm(ark: ark, had: p, onDone: (p) {
                 ark.setPlan(p);
                 Navigator.of(context).pop();
               }))));
           final today = _Today(ark: ark, d: d, onChange: change), days = _Days(ark: ark), ahead = d.finished ? null : _Ahead(d: d);
           return Scaffold(
-            appBar: AppBar(title: const Text('Daily reading'), actions: [
+            appBar: AppBar(title: const Whole(Text('Daily reading')), actions: [
               Tops([
                 IconButton(tooltip: 'Your plan', icon: const Icon(Icons.tune_rounded), onPressed: change),
                 More([(Icons.delete_outline_rounded, 'Stop the plan', () => _stop(context, p))]),

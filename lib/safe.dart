@@ -135,7 +135,7 @@ class _SafePageState extends State<SafePage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Is everything safe?')),
+        appBar: AppBar(title: const Whole(Text('Is everything safe?'))),
         body: Follow(
           to: Listenable.merge([ark, ark.copies, ark.steps, ark.folderOfJw, ark.updates]),
           builder: (context, _) {

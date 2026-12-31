@@ -106,7 +106,7 @@ class _TakeOutPageState extends State<TakeOutPage> {
           ]),
         );
     return Scaffold(
-      appBar: AppBar(title: const Text('Take everything out')),
+      appBar: AppBar(title: const Whole(Text('Take everything out'))),
       body: Narrow(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),

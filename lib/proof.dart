@@ -153,7 +153,7 @@ class _ProofPageState extends State<ProofPage> {
     final look = Look.of(context), p = _proof, quiet = TextStyle(fontSize: 15, height: 1.45, color: look.quiet), green = look.dark ? const Color(0xff7fd1a0) : const Color(0xff2f7d55);
     String n(int n) => n == 1 ? '1 highlight' : '$n highlights';
     return Scaffold(
-      appBar: AppBar(title: const Text('Are highlights in place?')),
+      appBar: AppBar(title: const Whole(Text('Are highlights in place?'))),
       body: Narrow(children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
