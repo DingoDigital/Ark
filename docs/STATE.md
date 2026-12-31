@@ -17,8 +17,8 @@ Left, and why: the first opening of Library and Bible takes one long picture (on
 nothing for one press; the caret on a line with a card is drawn at its right edge; a first picture of a large note (~200 ms
 in debug) is the layout itself.
 
-**iPhone** (90): `tool/native.mjs ios` has no permission texts and there's no native part like `MainActivity.kt`;
-`lib/native.dart` falls back to Windows' ways there. The build job is ready, never run.
+**Next: 0.15.1**, on the working branch, waits for "push" (CHANGELOG 98 to 100): the midweek meeting plan, the reminder, and the
+iPhone's part (`docs/IPHONE.md`).
 
 Waits for him:
 0. On the phone: is scrolling in the box of that older Watchtower smooth now (77)?

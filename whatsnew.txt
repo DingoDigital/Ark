@@ -1,9 +1,2 @@
-Update every device: this Ark keeps things in a new way. Until all have it they wait for each other, and nothing is lost.
-Daily reading: plan how you read the Bible, mark today's part done, see where your pace takes you and a calendar that lights up. It's on Home.
-A note opens to the whole screen from where it sits, without the stutter. Saving, opening Ark, searching and long lists are quicker too.
-Reading and editing a note look exactly the same: nothing moves when you tap to write.
-Scriptures and links lie on a soft bubble instead of a line.
-Your devices wait until you stop typing before they share it, and need far less room for it.
-Safer: what you write is never covered by older words from another device, also with a poor connection, a full disk or when Ark is closed right after the last letter.
-Small phones with large letters: nothing is cut off.
-Mended: Back always leads somewhere sensible, and asks before it drops a table; recordings can't replace each other; numbered lists inside lists; joining a device after a failed try; stopping an update that hangs.
+Read for the midweek meeting: Ark takes the week's chapters from the workbook and spreads them over the days before your meeting. Choose it in the daily reading, under "What do you want to read?". Your own plan waits until you go back to it.
+A reminder for the daily reading, at the time you choose. It stays quiet on days when it's done. Each device has its own.

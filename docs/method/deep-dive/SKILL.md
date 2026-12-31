@@ -23,7 +23,7 @@ understand it, how you'll know it's better, what's in and what's out.** Speak up
 - **aimed at the wrong thing**: say what's really behind it, with what you've seen.
 - **not possible to check here** (a real phone, an account): say what you can do instead.
 
-Without a goal, offer three from the planner and what you know, with a pick.
+Without a goal, take the planner's suggested deep dive (`meta/deepdive`), and name two others.
 Ask only what would send the whole night the wrong way: one message, each question
 with your pick, and "I'll start with that". **Then start at once; don't wait for the
 answer.** An answer that comes later is worked in. Anything that must be allowed,
@@ -66,7 +66,6 @@ finds nothing, and that proves nothing. Change the glasses each time, for exampl
 - a layer down: the framework, the package, the build, the system it runs on
 - fresh eyes: one agent that gets the goal and the map but **not** your findings or
   conclusions. Check what it says before believing it. One or two in a dive, not a crowd.
-- a monkey: a throwaway test that taps, types, drags, turns and goes back at random, with a seed
 - the other way round: assume that it's still bad, and prove it
 
 ## 5. When to stop
@@ -105,6 +104,9 @@ Short, for a phone, most important first:
 - How it ended: "two passes found nothing more", or honestly "time ran out, this
   part of the map wasn't reached".
 - The one question or word that's needed from Luca, if any.
+
+Then put the next suggestion in the planner's one slot (`planner/README.md`, "The suggested
+deep dive"): what you now know would gain most.
 
 A lesson that's true for other projects goes into the method (`LESSONS.md`). If a deep
 dive on the same goal still finds something big later, add the glasses that would have

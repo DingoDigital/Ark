@@ -713,6 +713,16 @@ class Shelf {
     ];
   }
 
+  /// What the workbook has read in each week of [monday]'s issue, as it's
+  /// written there ("ISAIAH 17-20").
+  Future<Map<DateTime, String>> readings(DateTime monday) async {
+    final v = await _light('mwb|${monday.year}${'${monday.month.isEven ? monday.month - 1 : monday.month}'.padLeft(2, '0')}00');
+    return {
+      for (final m in await weeks(v))
+        m.monday: switch (RegExp('<h2[^>]*>(.*?)</h2>', dotAll: true).firstMatch(utf8.decode(await _file(v, '${m.document}.xhtml', 'OEBPS/${m.document}.xhtml')))) { final h? => _plain(h[1]!), _ => '' },
+    };
+  }
+
   /// What's studied in the week of [monday]: `w` or `mwb`. Null if there's
   /// nothing, or it isn't out yet.
   Future<Meeting?> meeting(String symbol, DateTime monday) async {

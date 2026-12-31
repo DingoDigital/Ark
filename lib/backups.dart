@@ -35,7 +35,7 @@ Future<void> takeBackup(BuildContext context, Ark ark, Uint8List bytes) async {
     final b = await underWay(context, () => Ark.look(bytes));
     if (!context.mounted) return;
     final known = ark.sources.where((s) => s.id == b.source).firstOrNull;
-    final here = Platform.isAndroid ? 'This phone' : 'This PC';
+    final here = Platform.isAndroid ? 'This phone' : Platform.isIOS ? 'This device' : 'This PC';
     var ours = known?.ours;
     if (ours == null) {
       ours = await pop<bool>(
@@ -279,7 +279,7 @@ class _FolderPanelState extends State<FolderPanel> {
 }
 
 /// How a backup gets here, on this kind of device.
-final howToBring = Platform.isAndroid ? 'In JW Library, open Backup and restore, make a backup and share it to Ark. Or choose a file here.' : 'In JW Library, open Settings, then Backup and restore, and make a backup. Then choose it here, or drop it on Ark.';
+final howToBring = Platform.isAndroid || Platform.isIOS ? 'In JW Library, open Backup and restore, make a backup and share it to Ark. Or choose a file here.' : 'In JW Library, open Settings, then Backup and restore, and make a backup. Then choose it here, or drop it on Ark.';
 
 Future<void> pickBackup(BuildContext context, Ark ark) async {
   try {
@@ -333,7 +333,7 @@ class _BackupsState extends State<Backups> {
       builder: (context) => AlertDialog(
         scrollable: true,
         title: const Text('The file is ready'),
-        content: Text(s.ours ? 'Share it and choose JW Library to restore it right away, or save it on this phone.' : 'It\'s for JW Library on "${s.name}". Share it to get it there, or save it on this phone.', style: const TextStyle(height: 1.45)),
+        content: Text(s.ours ? 'Share it and choose JW Library to restore it right away, or save it on this device.' : 'It\'s for JW Library on "${s.name}". Share it to get it there, or save it on this device.', style: const TextStyle(height: 1.45)),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, 'save'), child: const Text('Save')),
           FilledButton.icon(onPressed: () => Navigator.pop(context, 'share'), icon: const Icon(Icons.share_rounded, size: 20), label: const Text('Share')),

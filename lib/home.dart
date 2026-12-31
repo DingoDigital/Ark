@@ -16,10 +16,10 @@ import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
 import 'cover.dart';
-import 'daily.dart';
 import 'daily_page.dart';
 import 'desktop.dart';
 import 'follow.dart';
+import 'window.dart';
 import 'go.dart';
 import 'jw/place.dart' show hasName;
 import 'library.dart';
@@ -61,12 +61,14 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   late final _hourly = Timer.periodic(const Duration(hours: 1), (_) {
     ark.copies.daily().ignore();
     ark.updates.daily().ignore();
+    ark.learnMeetings().ignore();
   });
 
   late final _minutely = Timer.periodic(const Duration(minutes: 1), (_) => ark.folderOfJw.due().ignore());
   late final _front = AppLifecycleListener(onResume: () {
     ark.folderOfJw.due(front: true).ignore();
     ark.updates.back().ignore();
+    ark.learnMeetings().ignore();
   });
 
   bool _key(KeyEvent e) {
@@ -138,6 +140,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     FocusManager.instance
       ..removeEarlyKeyEventHandler(_early)
       ..removeLateKeyEventHandler(_late);
+    ark.reminder.end();
     _minutely.cancel();
     _front.dispose();
     _hourly.cancel();
@@ -166,13 +169,29 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     ark.folderOfJw.due().ignore();
     // The covers of what he uses, once the start is over: then they're there when the Library is opened.
     _covers;
-    ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null);
+    ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null, reminded: _reminded);
+    ark.reminder.begin();
+    ark.learnMeetings().ignore();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _incoming();
+      if (ark.reminder.at != null && await ark.native.wasReminded().onError((_, _) => false)) _reminded();
       final f = widget.opened;
       if (f == null) return;
       final bytes = await f.readAsBytes();
       if (mounted) await takeBackup(context, ark, bytes);
+    });
+  }
+
+  /// A reminder was tapped: to the reading, unless that's open already.
+  void _reminded() {
+    if (!mounted) return;
+    Window.mine.front();
+    _go(Tab.home);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final nav = _navs[Tab.home]?.currentState;
+      if (nav == null) return;
+      nav.popUntil((r) => r.isFirst);
+      openDaily(nav.context, ark);
     });
   }
 
@@ -648,7 +667,7 @@ Widget _daily(BuildContext context, Ark ark) {
         icon: Icons.wb_sunny_rounded,
         tone: 3,
         title: 'Daily reading',
-        under: d.plan == null ? 'Set a pace, and keep your place' : d.finished ? 'All of it is read' : d.doneToday ? 'Done for today' : Chapters.names(d.open, d.bible),
+        under: d.plan == null ? 'Set a pace, and keep your place' : dailyHead(d, open: true),
         end: Icon(Icons.chevron_right_rounded, color: Look.of(context).quiet),
         onTap: () => openDaily(context, ark),
       ),
@@ -674,7 +693,7 @@ class Dashboard extends StatelessWidget {
               child: LayoutBuilder(builder: (context, box) {
                 final wide = box.maxWidth >= 760, big = MediaQuery.textScalerOf(context).scale(10) > 14, side = wide ? 28.0 : 16.0;
                 const gap = SizedBox(width: 14, height: 14);
-                final title = Text(hello, style: TextStyle(fontSize: wide ? 30 : 26, fontWeight: FontWeight.w800, color: look.ink));
+                final title = Whole(Text(hello, maxLines: 1, style: TextStyle(fontSize: wide ? 30 : 26, fontWeight: FontWeight.w800, color: look.ink)));
                 final search = SearchPill(hint: 'Search everything', onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FindPage(ark: ark))));
                 final tiles = [
                   _tile(look, Icons.menu_book_rounded, 'Bible', () => go.tab(Tab.bible), main: true),

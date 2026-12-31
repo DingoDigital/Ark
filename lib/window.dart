@@ -26,6 +26,15 @@ class Pane {
   bool get full => Platform.isWindows && Window._zoomed(Window._mine()) != 0;
   void _do(int how) => Platform.isWindows ? Window._show(Window._mine(), how) : null;
   void minimise() => _do(_min);
+
+  /// Over the other windows, also when it was put away.
+  void front() {
+    if (!Platform.isWindows) return;
+    final w = Window._mine();
+    if (Window._small(w) != 0) Window._show(w, _back);
+    Window._over(w);
+  }
+
   void turn() => _do(full ? _back : _max);
 
   /// Asks, as the cross always did: what's open is saved first.
@@ -42,6 +51,8 @@ class Window {
   static final _set = _user.lookupFunction<Int32 Function(IntPtr, Pointer<_Placement>), int Function(int, Pointer<_Placement>)>('SetWindowPlacement');
   static final _show = _user.lookupFunction<Int32 Function(IntPtr, Int32), int Function(int, int)>('ShowWindow');
 
+  static final _small = _user.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsIconic');
+  static final _over = _user.lookupFunction<Int32 Function(IntPtr), int Function(int)>('SetForegroundWindow');
   static final _zoomed = _user.lookupFunction<Int32 Function(IntPtr), int Function(int)>('IsZoomed');
   static final _post = _user.lookupFunction<Int32 Function(IntPtr, Uint32, IntPtr, IntPtr), int Function(int, int, int, int)>('PostMessageW');
   static const mine = Pane();

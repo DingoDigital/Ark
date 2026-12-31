@@ -7,6 +7,7 @@ import 'package:ark/ark.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/main.dart';
 import 'package:ark/native.dart';
+import 'package:ark/reminder.dart';
 import 'package:ark/sound.dart';
 import 'package:ark/study.dart';
 import 'package:ark/vault/join.dart';
@@ -66,7 +67,22 @@ class TestNative extends Native {
   final opened = <String>[];
   void Function()? ready;
   @override
-  void listen(void Function() ready, {void Function(String)? installed}) => this.ready = ready;
+  void listen(void Function() ready, {void Function(String)? installed, void Function()? reminded}) {
+    this.ready = ready;
+    this.reminded = reminded;
+  }
+
+  void Function()? reminded;
+  bool? lets;
+  List<Notice> notices = const [];
+  @override
+  bool get notifies => lets != null;
+  @override
+  Future<bool> mayNotify() async => lets ?? false;
+  @override
+  Future<void> remind(List<Notice> all) async => notices = all;
+  @override
+  Future<bool> wasReminded() async => false;
   final installs = <String>[];
   @override
   Future<void> forgetInstalls() async {}

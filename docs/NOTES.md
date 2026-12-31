@@ -356,6 +356,15 @@ How each area works and why. Read the section before changing it.
 - By minutes, by chapters or until a date. A missed day moves the plan on; it never piles up.
 - A date to finish by that has passed spreads the rest again, not all of it on today.
 
+### For the midweek meeting, and the reminder
+- `Plan.meeting` is the evening of the meeting (1 is Monday). The rest of the plan stays underneath and comes back when it's
+  switched off. The chapters come from the workbook's weeks (`Shelf.readings`), kept as `setting/meetings`, so another device has
+  them without a connection. After the meeting the next week's chapters start.
+- Reminders (`lib/reminder.dart`) are set 14 days ahead, only for days with something open, and set again after each change. So a
+  phone that wasn't opened doesn't know what was read elsewhere. With Ark locked the chapters aren't named.
+- Android: `Reminders` in `MainActivity.kt` keeps the list and has only the next one set. Windows: `lib/toasts.dart`. iPhone:
+  `docs/IPHONE.md`.
+
 ## What stays still
 - **Whole screen** (`lib/steady.dart`): what lies under a page that covers everything, and the
   tabs that aren't shown, keep their size and aren't laid out or painted. The note grows out

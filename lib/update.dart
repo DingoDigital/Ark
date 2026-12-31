@@ -387,7 +387,7 @@ class UpdateCard extends StatelessWidget {
                 const SizedBox(height: 14),
                 Wrap(spacing: 10, runSpacing: 6, children: [
                   if (u.possible) FilledButton(onPressed: u.looking ? null : u.look, child: Text(u.looking ? 'Looking…' : 'Look for it')),
-                  TextButton(onPressed: () => launchUrl(Uri.parse(Newer.page), mode: LaunchMode.externalApplication), child: const Text('Releases page')),
+                  if (Platform.isIOS) Text('The newer one is in TestFlight.', style: TextStyle(fontSize: 14.5, color: look.quiet)) else TextButton(onPressed: () => launchUrl(Uri.parse(Newer.page), mode: LaunchMode.externalApplication), child: const Text('Releases page')),
                 ]),
               ]),
             );
@@ -437,7 +437,7 @@ class UpdateLine extends StatelessWidget {
           return Column(mainAxisSize: MainAxisSize.min, children: [
             Line(
               title: 'Newer versions',
-              under: !u.possible ? 'This copy of Ark doesn\'t look for them.' : u.looking ? 'Looking…' : u.newer != null ? '${u.newer!.name} is out.' : u.said.isEmpty ? 'From Ark\'s releases page.' : u.said,
+              under: Platform.isIOS ? 'They come through TestFlight.' : !u.possible ? 'This copy of Ark doesn\'t look for them.' : u.looking ? 'Looking…' : u.newer != null ? '${u.newer!.name} is out.' : u.said.isEmpty ? 'From Ark\'s releases page.' : u.said,
               end: !u.possible ? null : TextButton(onPressed: u.looking ? null : u.look, child: const Text('Look now')),
             ),
             if (u.possible)

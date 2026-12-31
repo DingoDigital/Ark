@@ -26,7 +26,7 @@ if (what === 'android') {
     fs.copyFileSync(at('tool/MainActivity.kt'), at('android/app/src/main/kotlin/com/dingo/ark/MainActivity.kt'));
     const takes = (action, extra, types) => `<intent-filter><action android:name="android.intent.action.${action}"/><category android:name="android.intent.category.DEFAULT"/>${extra}${types.map(t => `<data android:mimeType="${t}"/>`).join('')}</intent-filter>`;
     change(m, '</activity>', takes('SEND', '', ['application/*', 'text/html']) + takes('SEND_MULTIPLE', '', ['application/*', 'text/html']) + takes('VIEW', '<data android:scheme="content"/>', ['application/octet-stream', 'application/zip', 'application/pdf', 'application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document']) + '\n        </activity>');
-    change(m, '<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application android:allowBackup="false" android:fullBackupContent="false"');
+    change(m, '<application', '<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <uses-permission android:name="android.permission.RECORD_AUDIO"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>\n    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>\n    <application android:allowBackup="false" android:fullBackupContent="false"');
   }
   // Ark: lets the app chosen in the share menu read the one file that's handed to it.
   if (flutter) {
@@ -37,6 +37,11 @@ if (what === 'android') {
   if (flutter) change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <service android:name=".RecordingService" android:exported="false" android:foregroundServiceType="microphone"/>\n    </application>');
   // Ark: throws the update's file away as soon as it's in.
   if (flutter) change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <receiver android:name=".Replaced" android:exported="false"><intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED"/></intent-filter></receiver>\n    </application>');
+  // Ark: the reminder for the daily reading, and its little boat (Android shows only its shape).
+  if (flutter) {
+    change(at('android/app/src/main/AndroidManifest.xml'), '</application>', '    <receiver android:name=".Reminders" android:exported="false"><intent-filter>' + ['BOOT_COMPLETED', 'MY_PACKAGE_REPLACED', 'TIME_SET', 'TIMEZONE_CHANGED'].map(a => `<action android:name="android.intent.action.${a}"/>`).join('') + '</intent-filter></receiver>\n    </application>');
+    fs.writeFileSync(path.join(res, 'drawable/ic_notice.xml'), '<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M11.4,3 L11.4,14.2 L5,12.4 Z M12.6,3 L19,12.4 L12.6,14.2 Z M2,11.6 L12,15.8 L22,11.6 L17.4,19.5 L6.6,19.5 Z"/></vector>\n');
+  }
   // Signing: the private upload key when the build has it, else the public test key (installs, but never for a store).
   const test = {file: at('tool/test-key.bin'), pass: 'test-key', alias: 'test'}, key = process.env.KEYSTORE ? {file: process.env.KEYSTORE, pass: null, alias: process.env.KEYSTORE_ALIAS || 'upload'} : test;
   const pass = key.pass ? JSON.stringify(key.pass) : 'System.getenv("KEYSTORE_PASSWORD")';
@@ -56,7 +61,30 @@ if (what === 'android') {
   fs.writeFileSync(path.join(icons, 'Contents.json'), JSON.stringify({images: [{idiom: 'universal', platform: 'ios', size: '1024x1024', filename: 'app.png'}], info: {author: 'xcode', version: 1}}));
   const plist = path.join(app, 'Info.plist');
   change(plist, /(<key>CFBundleDisplayName<\/key>\s*<string>)[^<]*/, `$1${project.name.replace(/&/g, '&amp;').replace(/</g, '&lt;')}`);
-  if (!read(plist).includes('ITSAppUsesNonExemptEncryption')) change(plist, /<dict>/, '<dict>\n\t<key>ITSAppUsesNonExemptEncryption</key>\n\t<false/>');
+  // Ark: its own native part, what it's allowed for, and the files it opens. Whether its encryption needs papers is asked by
+  // App Store Connect, not claimed here (docs/IPHONE.md).
+  if (flutter) {
+    fs.copyFileSync(at('tool/AppDelegate.swift'), path.join(app, 'AppDelegate.swift'));
+    const text = (k, v) => `\t<key>${k}</key>\n\t<string>${v}</string>\n`, list = all => `<array>${all.map(x => `<string>${x}</string>`).join('')}</array>`;
+    // Kinds iOS doesn't know by itself. JW Library may have a name of its own for them, so Ark also takes any file that's sent to it.
+    const kinds = [['jwlibrary', 'JW Library backup', 'public.zip-archive'], ['jwpub', 'JW Library publication', 'public.zip-archive'], ['arkcopy', 'Ark backup', 'public.data']];
+    change(plist, /<\/dict>\s*<\/plist>/, [
+      text('NSCameraUsageDescription', 'To take a photo for a study, or to read the code when you add a device.'),
+      text('NSMicrophoneUsageDescription', 'To record talks and thoughts into your notes.'),
+      text('NSFaceIDUsageDescription', 'To open Ark when you have locked it.'),
+      '\t<key>UIBackgroundModes</key>\n\t' + list(['audio']) + '\n',
+      '\t<key>LSSupportsOpeningDocumentsInPlace</key>\n\t<false/>\n',
+      '\t<key>CFBundleDocumentTypes</key>\n\t<array>' + [['Backups and publications', 'Alternate', kinds.map(k => 'com.dingo.ark.' + k[0])], ['Files to read', 'Alternate', ['org.idpf.epub-container', 'com.adobe.pdf', 'org.openxmlformats.wordprocessingml.document', 'public.html', 'public.plain-text', 'public.data']]]
+        .map(([n, rank, of]) => `<dict><key>CFBundleTypeName</key><string>${n}</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>${rank}</string><key>LSItemContentTypes</key>${list(of)}</dict>`).join('') + '</array>\n',
+      '\t<key>UTImportedTypeDeclarations</key>\n\t<array>' + kinds.map(([end, n, as]) => `<dict><key>UTTypeIdentifier</key><string>com.dingo.ark.${end}</string><key>UTTypeDescription</key><string>${n}</string><key>UTTypeConformsTo</key>${list([as])}<key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key>${list([end])}</dict></dict>`).join('') + '</array>\n',
+    ].join('') + '</dict>\n</plist>');
+    // The opening screen: our colour, then the app.
+    const rgb = [1, 3, 5].map(i => (parseInt(project.colour.slice(i, i + 2), 16) / 255).toFixed(4));
+    change(path.join(app, 'Base.lproj/LaunchScreen.storyboard'), /<color key="backgroundColor"[^>]*\/>/, `<color key="backgroundColor" red="${rgb[0]}" green="${rgb[1]}" blue="${rgb[2]}" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>`);
+    // The same colour for the cover over a locked Ark.
+    const ground = path.join(app, 'Assets.xcassets/Ground.colorset'); fs.mkdirSync(ground, {recursive: true});
+    fs.writeFileSync(path.join(ground, 'Contents.json'), JSON.stringify({colors: [{idiom: 'universal', color: {'color-space': 'srgb', components: {red: rgb[0], green: rgb[1], blue: rgb[2], alpha: '1.000'}}}], info: {author: 'xcode', version: 1}}));
+  }
   const pbx = at(flutter ? 'ios/Runner.xcodeproj/project.pbxproj' : 'ios/App/App.xcodeproj/project.pbxproj');
   if (!flutter) { change(pbx, /MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${version};`); change(pbx, /CURRENT_PROJECT_VERSION = [^;]+;/g, `CURRENT_PROJECT_VERSION = ${build};`); }
   console.log(`ios ${version} (${build})`);

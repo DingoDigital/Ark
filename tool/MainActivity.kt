@@ -2,6 +2,7 @@ package com.dingo.ark
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -45,7 +46,10 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.renderer.FlutterUiDisplayListener
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.util.Calendar
 import kotlin.concurrent.thread
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Takes in shared files, and saves or shares files as Luca says (lib/native.dart). */
 class MainActivity : FlutterFragmentActivity() {
@@ -58,6 +62,8 @@ class MainActivity : FlutterFragmentActivity() {
     private var taking: MethodChannel.Result? = null
     private var photo: File? = null
     private var saving: MethodChannel.Result? = null
+    private var allowing: MethodChannel.Result? = null
+    private var reminded = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -116,7 +122,10 @@ class MainActivity : FlutterFragmentActivity() {
             override fun onFlutterUiNoLongerDisplayed() {}
         })
         // Opened again from the recent apps: that share was dealt with then.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) incoming.addAll(filesIn(intent))
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
+            incoming.addAll(filesIn(intent))
+            reminded = intent.hasExtra(Reminders.TAPPED)
+        }
         line = MethodChannel(engine.dartExecutor.binaryMessenger, "ark").also {
             it.setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -143,6 +152,9 @@ class MainActivity : FlutterFragmentActivity() {
                     }
                     "zone" -> result.success(java.util.TimeZone.getDefault().id)
                     "install" -> install(File(call.arguments as String), result)
+                    "may notify" -> mayNotify(result)
+                    "remind" -> { Reminders.set(this, call.arguments as List<*>); result.success(null) }
+                    "was reminded" -> { result.success(reminded); reminded = false }
                     "forget installs" -> { forget(); result.success(null) }
                     "recording" -> {
                         val service = Intent(this, RecordingService::class.java)
@@ -159,6 +171,7 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasExtra(Reminders.TAPPED)) line?.invokeMethod("reminded", null)
         val files = filesIn(intent)
         if (files.isEmpty()) return
         incoming.addAll(files)
@@ -241,10 +254,25 @@ class MainActivity : FlutterFragmentActivity() {
 
     override fun onRequestPermissionsResult(code: Int, asked: Array<out String>, answers: IntArray) {
         super.onRequestPermissionsResult(code, asked, answers)
+        if (code == NOTIFY) {
+            allowing?.success(answers.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+            allowing = null
+            return
+        }
         if (code != PHOTO) return
         if (answers.firstOrNull() == PackageManager.PERMISSION_GRANTED) return takePhoto(true)
         taking?.error("photo", "Ark may not use the camera. Allow it in the phone's settings, Apps, Ark, Permissions.", null)
         taking = null
+    }
+
+    /** Asks once; after a no Android doesn't ask again, and the answer is no at once. */
+    private fun mayNotify(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return result.success(getSystemService(NotificationManager::class.java).let { Build.VERSION.SDK_INT < 24 || it.areNotificationsEnabled() })
+        }
+        allowing?.success(false)
+        allowing = result
+        requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), NOTIFY)
     }
 
     private fun tookPhoto(answer: Int, data: Intent?) {
@@ -481,6 +509,7 @@ class MainActivity : FlutterFragmentActivity() {
         const val PICK = 7302
         const val SHARE = 7303
         const val PHOTO = 7304
+        const val NOTIFY = 7305
     }
 }
 
@@ -502,5 +531,53 @@ class RecordingService : Service() {
 class Replaced : BroadcastReceiver() {
     override fun onReceive(context: Context, news: Intent) {
         if (news.action == Intent.ACTION_MY_PACKAGE_REPLACED) File(context.filesDir, "update").deleteRecursively()
+    }
+}
+
+/** The reminders that are still to come, as Ark set them. Only the next one waits with Android; it sets the one after.
+ * Times are the clock's on the wall, so they stay right in another time zone. */
+class Reminders : BroadcastReceiver() {
+    override fun onReceive(context: Context, news: Intent) {
+        // Set by Ark, or: the phone was started again, its clock was changed, or Ark was updated.
+        if (news.action == null) show(context)
+        next(context)
+    }
+
+    companion object {
+        const val TAPPED = "reminded"
+        private const val ID = 2
+        private fun kept(c: Context) = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
+        private fun all(c: Context) = JSONArray(kept(c).getString("all", "[]")).let { a -> (0 until a.length()).map { a.getJSONObject(it) } }
+        private fun time(o: JSONObject) = o.getJSONArray("when").let { w -> Calendar.getInstance().apply { clear(); set(w.getInt(0), w.getInt(1) - 1, w.getInt(2), w.getInt(3), w.getInt(4)) }.timeInMillis }
+        private fun ring(c: Context) = PendingIntent.getBroadcast(c, 0, Intent(c, Reminders::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+        fun set(c: Context, all: List<*>) {
+            val a = JSONArray()
+            all.forEach { a.put(JSONObject(it as Map<*, *>)) }
+            kept(c).edit().putString("all", a.toString()).apply()
+            // What was said already is read now, or old.
+            c.getSystemService(NotificationManager::class.java).cancel(ID)
+            next(c)
+        }
+
+        private fun next(c: Context) {
+            val alarms = c.getSystemService(AlarmManager::class.java)
+            val now = System.currentTimeMillis()
+            val at = all(c).map { time(it) }.filter { it > now }.minOrNull()
+            // To the minute isn't worth a permission of its own.
+            if (at == null) alarms.cancel(ring(c)) else alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, ring(c))
+        }
+
+        private fun show(c: Context) {
+            val now = System.currentTimeMillis()
+            val o = all(c).filter { time(it) <= now + 60000 }.maxByOrNull { time(it) } ?: return
+            // Hours late, the phone was off: not in the middle of something else.
+            if (now - time(o) > 3 * 3600000) return
+            val notes = c.getSystemService(NotificationManager::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) notes.createNotificationChannel(NotificationChannel("reading", "Daily reading", NotificationManager.IMPORTANCE_DEFAULT))
+            val open = PendingIntent.getActivity(c, 1, Intent(c, MainActivity::class.java).putExtra(TAPPED, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            @Suppress("DEPRECATION") val b = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(c, "reading") else Notification.Builder(c)
+            notes.notify(ID, b.setSmallIcon(R.drawable.ic_notice).setContentTitle(o.getString("title")).setContentText(o.getString("text")).setStyle(Notification.BigTextStyle().bigText(o.getString("text"))).setContentIntent(open).setAutoCancel(true).build())
+        }
     }
 }

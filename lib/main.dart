@@ -109,6 +109,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     if (state == AppLifecycleState.hidden) {
       _left = DateTime.now();
       widget.ark.leaving();
+      widget.ark.reminder.leaving();
     }
     if (state == AppLifecycleState.resumed && _left != null) {
       if (DateTime.now().difference(_left!) >= Duration(seconds: widget.ark.lockAfter)) widget.ark.lockNow();

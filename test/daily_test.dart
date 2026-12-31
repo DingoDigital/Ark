@@ -1,6 +1,7 @@
 import 'package:ark/daily.dart';
 import 'package:ark/daily_page.dart';
 import 'package:ark/go.dart';
+import 'package:ark/reminder.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -45,6 +46,80 @@ void main() {
     expect((d.doneToday, d.lit(now), d.kept(now), d.run), (true, Lit.whole, false, 1));
     // A part marked later doesn't put a light out.
     expect(at(plan(), {0: {0, 1, 2}}, {0}).mark(now, [7]).containsKey('whole') && at(plan(), {0: {0, 1, 2}}, {0}).mark(now, [7])['whole'] == false, false);
+  });
+
+  test('what the workbook writes over a week, as chapters', () {
+    String? of(String s) => switch (weekReading(s)) { null => null, final l => Chapters.names(l) };
+    expect(of('ISAIAH 17-20'), 'Isaiah 17 to 20');
+    expect(of('PSALM\u00a018'), 'Psalms 18');
+    expect(of('SONG OF SOLOMON 1-2'), 'Song of Solomon 1, 2');
+    expect(of('2\u00a0CHRONICLES 17-19'), '2 Chronicles 17 to 19');
+    expect(of('PSALM 119:57-120'), 'Psalms 119');
+    expect(of('1 KINGS 1:1–2:9'), '1 Kings 1, 2');
+    expect(of('OBADIAH 1–JONAH 4'), 'Obadiah 1; Jonah 1 to 4');
+    expect(of('2 JOHN 1–JUDE'), '2 John 1; 3 John 1; Jude 1');
+    expect(of('JUDE'), 'Jude 1');
+    expect([of('MONDAY, MARCH 18'), of('INITIAL CALL'), of(''), of('ISAIAH 99')], [null, null, null, null]);
+  });
+
+  group('for the midweek meeting', () {
+    // The meeting is on Thursday the 11th; the one before was on the 4th.
+    final isaiah = Chapters.at(23, 17), mine = Plan(from: 0, to: last, start: 0, begun: now, amount: 3, meeting: DateTime.thursday, days: 127);
+    Daily on(int day, {Map<int, Set<int>> read = const {}, Plan? plan, Map<String, List<int>>? weeks}) => Daily(plan ?? mine, {for (final e in read.entries) '2027-03-${'${e.key}'.padLeft(2, '0')}': {for (final c in e.value) isaiah + c}}, const {}, now: DateTime(2027, 3, day), weeks: weeks ?? {'2027-03-08': [for (var i = 0; i < 4; i++) isaiah + i], '2027-03-15': [isaiah + 4, isaiah + 5]});
+    List<int> its(Iterable<int> l) => [for (final c in l) c - isaiah];
+
+    test('the chapters are spread over the days up to it', () {
+      expect(its(on(5).portion), [0]);
+      expect([for (final (d, l) in on(5).coming) [d.day, its(l)]], [[6, [1]], [7, [2]], [8, [3]]]);
+      // Two days left, nothing read: two each.
+      expect(its(on(9).portion), [0, 1]);
+      expect(its(on(10).portion), [0, 1, 2, 3]);
+      expect(its(on(11).portion), [0, 1, 2, 3], reason: 'what is left on the day itself');
+      // A new week begins, and what wasn't read isn't carried along.
+      expect(its(on(12).portion), [4]);
+    });
+
+    test('once it is read it rests, and the days in a row hold', () {
+      final read = {5: {0, 1}, 6: {2}, 7: {3}};
+      final d = on(9, read: read);
+      expect((d.resting, d.doneToday, d.finished, d.part), (true, false, false, 1.0));
+      expect(its(d.next), [4]);
+      expect([for (final (day, l) in d.coming) [day.day, its(l)]], [[12, [4]], [13, [5]]]);
+      expect(Daily(mine, d.read, {'2027-03-05', '2027-03-06', '2027-03-07'}, now: DateTime(2027, 3, 9), weeks: d.weeks).run, 3);
+      // Read ahead on a free day: that lights up, and counts next week.
+      expect(d.mark(d.today, [isaiah + 4]), {'c${isaiah + 4}': true, 'whole': true});
+      expect(its(on(12, read: {...read, 9: {4}}).portion), [5]);
+    });
+
+    test('only on the days chosen, and a week without one', () {
+      final p = Plan(from: 0, to: last, start: 0, begun: now, meeting: 4, days: 1 | 4); // Monday and Wednesday
+      expect(its(on(8, plan: p).portion), [0, 1]);
+      expect([for (final (d, l) in on(8, plan: p).coming) [d.day, its(l)]], [[10, [2, 3]]]);
+      final none = on(8, weeks: {'2027-03-08': []}), unknown = on(8, weeks: {});
+      expect([none.resting, none.weekOf(none.today)], [true, isEmpty]);
+      expect((unknown.resting, unknown.weekOf(unknown.today)), (true, null));
+      expect([none.end(), none.pace, none.next], [null, null, isEmpty]);
+    });
+
+    test('the own plan stays underneath', () {
+      final back = Plan.of(mine.fields)!;
+      expect((back.meeting, back.at(null).meeting, back.amount), (4, null, 3));
+    });
+  });
+
+  test('reminders: only for days with something open, two weeks ahead', () {
+    final d = at(plan(days: 31), {0: {0, 1, 2}});
+    final all = Reminder.notices(d, 19 * 60, DateTime(2027, 3, 10, 12));
+    expect(d.doneToday, true);
+    expect(all.first.when, DateTime(2027, 3, 11, 19), reason: 'today is read');
+    expect(all.first.text, startsWith('Genesis 4 to 6, about '));
+    expect(all.map((n) => n.when.weekday).toSet(), {1, 2, 3, 4, 5});
+    expect(all.last.text, all.first.text, reason: 'nothing was read meanwhile');
+    final open = at(plan());
+    expect(Reminder.notices(open, 11 * 60, DateTime(2027, 3, 10, 12)).first.when.day, 11, reason: 'that time is past');
+    expect(Reminder.notices(open, 13 * 60, DateTime(2027, 3, 10, 12)).first.when.day, 10);
+    expect(Reminder.notices(open, 13 * 60, DateTime(2027, 3, 10, 12), hide: true).first.text, 'Tap to read on.');
+    expect(Reminder.notices(at(null), 1, now), isEmpty);
   });
 
   test('begun again on the day it was finished: nothing counts yet, until it\'s read again', () {
@@ -130,6 +205,8 @@ void main() {
     await settle(t);
     await t.tap(find.text('Daily reading'));
     await settle(t);
+    await t.ensureVisible(find.text('Chapters'));
+    await settle(t);
     await t.tap(find.text('Chapters').hitTestable());
     await settle(t);
     await t.ensureVisible(find.byTooltip('Less'));
@@ -194,5 +271,43 @@ void main() {
     await settle(t);
     expect(find.text('At my pace'), findsOneWidget);
     expect(t.takeException(), null);
+  });
+
+  testWidgets('the meeting plan is chosen, learned and gone back from; the reminder follows', (t) async {
+    final native = TestNative()..lets = true, ark = await open(t, phone, samples: false, bible: true, native: native);
+    final today = dayOf(DateTime.now());
+    await t.runAsync(() => ark.setPlan(Plan(from: 0, to: last, start: 0, begun: today, amount: 3)));
+    openDaily(t.element(find.byType(Scaffold).first), ark);
+    await settle(t);
+    await t.tap(find.byTooltip('Your plan'));
+    await settle(t);
+    await t.tap(find.text('For the midweek meeting'));
+    await settle(t);
+    expect(find.text('How much?'), findsNothing);
+    await t.tap(find.text('Save'));
+    await settle(t, until: () => ark.noMeetings);
+    expect((ark.daily.weekly, ark.noMeetings), (true, true));
+    expect(find.text('Try again'), findsOneWidget);
+    final to = ark.daily.meetingAfter(today);
+    await t.runAsync(() => ark.save([(kind: 'setting', id: 'meetings', fields: {for (var i = 0; i < 3; i++) dayKey(dayAfter(to, 1 - to.weekday + 7 * i)): [700 + i * 3, 701 + i * 3, 702 + i * 3]})]));
+    await settle(t);
+    expect(find.text('Try again'), findsNothing);
+    expect(ark.daily.portion.first, 700);
+    await t.scrollUntilVisible(find.text('Remind me'), 200, scrollable: find.byType(Scrollable).last);
+    await settle(t);
+    await t.ensureVisible(find.text('Remind me'));
+    await settle(t);
+    await t.tap(find.text('Remind me'));
+    await settle(t, until: () => native.notices.isNotEmpty);
+    expect(ark.reminder.at, 1200);
+    expect(native.notices, isNotEmpty);
+    expect(native.notices.first.title, 'Reading for the meeting');
+    native.lets = false;
+    await t.runAsync(() => ark.reminder.set(null));
+    expect(native.notices, isEmpty);
+    expect(await t.runAsync(() => ark.reminder.set(600)), false);
+    // Back to the own plan: where it was.
+    await t.runAsync(() => ark.setPlan(ark.daily.plan!.at(null)));
+    expect([ark.daily.weekly, ark.daily.portion], [false, [0, 1, 2]]);
   });
 }

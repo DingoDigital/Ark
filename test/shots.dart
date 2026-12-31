@@ -959,6 +959,30 @@ void main() {
         await settle(t);
         await shot(t, '$name-D7-daily-foot');
         await go('Home');
+        // For the midweek meeting, with a reminder.
+        (ark.native as TestNative).lets = true;
+        await t.runAsync(() async {
+          final now = dayOf(DateTime.now()), to = dayAfter(now, 4), p = ark.daily.plan!;
+          await ark.save([(kind: 'setting', id: 'meetings', fields: {for (var i = 0; i < 3; i++) dayKey(dayAfter(to, 1 - to.weekday + 7 * i)): [for (var c = 0; c < 4; c++) Chapters.at(23, 17 + i * 4 + c)]})]);
+          await ark.setPlan(p.at(to.weekday));
+          await ark.choose('remind', 19 * 60);
+        });
+        await settle(t);
+        await shot(t, '$name-D8-meeting-home');
+        nav.push(MaterialPageRoute<void>(builder: (_) => DailyPage(ark: ark))).ignore();
+        await settle(t);
+        await shot(t, '$name-D9-meeting');
+        await t.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, -900));
+        await settle(t);
+        await shot(t, '$name-Da-meeting-low');
+        await t.tap(find.byTooltip('Your plan'));
+        await settle(t);
+        await shot(t, '$name-Db-meeting-plan');
+        await back();
+        await back();
+        await t.runAsync(() => ark.markRead(ark.daily.weekOf(ark.daily.today)!));
+        await settle(t);
+        await shot(t, '$name-Dc-meeting-read');
       });
       await part('safe', () async {
         final nav = t.state<NavigatorState>(find.byType(Navigator).last), now = DateTime.now().millisecondsSinceEpoch, day = 86400000;

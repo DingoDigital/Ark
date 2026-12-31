@@ -169,7 +169,7 @@ class SettingsPageState extends State<SettingsPage> {
         _Sized(title: 'Size of the app', under: 'Menus and buttons. The text you read has its own size, in Reading.', value: ark.appSize, min: .85, max: 1.4, steps: 11, show: (v) => '${(v * 100).round()}%', onEnd: (v) => ark.choose('app size', v)),
         Pick(title: 'Movement', chosen: ark.moves, all: const [(true, 'On'), (false, 'Off')], onPick: (v) => ark.choose('moves', v)),
         if (Platform.isAndroid) Pick(title: 'Smoothness', under: '60 spares the battery', chosen: ark.fast, all: const [(true, 'Fastest'), (false, '60 Hz')], onPick: ark.setFast),
-        if (Platform.isAndroid) SpeedLine(ark: ark),
+        if (ark.native.phone) SpeedLine(ark: ark),
       ]),
       _panel([
         Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -420,7 +420,7 @@ class SettingsPageState extends State<SettingsPage> {
   Widget _updates(BuildContext context) => Narrow(children: [
         if (ark.updates.newer != null || ark.updates.behind != null) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: UpdateCard(updates: ark.updates)),
         _panel([
-          Line(icon: Icons.sailing_rounded, title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : 'For Android'),
+          Line(icon: Icons.sailing_rounded, title: 'Ark $appVersion', under: Platform.isWindows ? 'For Windows' : Platform.isIOS ? 'For iPhone and iPad' : 'For Android'),
           UpdateLine(updates: ark.updates),
         ]),
       ]);

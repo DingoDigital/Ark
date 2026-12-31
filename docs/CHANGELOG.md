@@ -256,3 +256,9 @@
    a small phone; the way back is always there. Recordings can't land on one another; a deleted one goes on every device.
    A table isn't lost to Back; numbered lists count each depth; joining works after a failed try; an update can be stopped.
    What was found and why: `docs/STATE.md`.
+98. [x] 2026-12-31 (0.15.1). "build the reading reminder and the midweek meeting plan. add notification support": a plan of its
+   own kind, from the workbook, up to the evening of the meeting; "Remind me" under the daily reading, on each device.
+99. [x] "new static item for all planners: suggested future deep dive": one slot, changed after each dive (the hub put it everywhere).
+100. [ ] "Lets get an iPhone build going ... as smooth as possible, ask the hub for tips ... then let's get it on testflight":
+   its native part, a try in a simulator with pictures, the parts signed as Apple wants (`docs/IPHONE.md`). TestFlight waits for the
+   four secrets, the app in App Store Connect and "push".

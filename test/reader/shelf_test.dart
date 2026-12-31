@@ -114,6 +114,9 @@ void main() {
       print('${w.publication} ${a.id} ${a.title}: ${a.blocks.length} blocks, ${a.asides.length} asides');
       expect(a.blocks.where((b) => b.pid != null).length, greaterThan(10));
     }
+    final read = await s.readings(DateTime(2025, 12, 29));
+    expect(read.length, 9);
+    expect(read[DateTime(2025, 12, 29)], 'ISAIAH 14-16');
     final book = await s.open('lff|0');
     expect(book.contents.length, greaterThan(60));
     expect((await s.cover(book)).length, greaterThan(10000));

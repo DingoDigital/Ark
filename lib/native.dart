@@ -6,14 +6,36 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-/// What Ark asks of the phone or PC. The Android side is `tool/MainActivity.kt`.
+import 'reminder.dart' show Notice;
+import 'toasts.dart';
+
+/// What Ark asks of the phone or PC. The Android side is `tool/MainActivity.kt`,
+/// the iPhone's `tool/AppDelegate.swift`.
 class Native {
   const Native();
   static const _line = MethodChannel('ark');
 
   /// Calls [ready] whenever something was shared to Ark or opened with it, and
-  /// [installed] with what became of an update.
-  void listen(void Function() ready, {void Function(String)? installed}) => _line.setMethodCallHandler((c) async => switch (c.method) { 'incoming' => ready(), 'install' => installed?.call('${c.arguments}'), _ => null });
+  /// [installed] with what became of an update, [reminded] when a reminder was tapped.
+  void listen(void Function() ready, {void Function(String)? installed, void Function()? reminded}) {
+    Toasts.opened = reminded;
+    _line.setMethodCallHandler((c) async => switch (c.method) { 'incoming' => ready(), 'install' => installed?.call('${c.arguments}'), 'reminded' => reminded?.call(), _ => null });
+  }
+
+  // Reminders
+
+  bool get notifies => phone || Platform.isWindows;
+
+  /// Asks to be let, where the device wants that. False if Ark isn't.
+  Future<bool> mayNotify() async => Platform.isWindows ? Toasts.can() : await _line.invokeMethod<bool>('may notify') ?? false;
+
+  /// What the device says by itself from now on, in place of what it had.
+  Future<void> remind(List<Notice> all) async => Platform.isWindows
+      ? Toasts.set(all)
+      : _line.invokeMethod<void>('remind', [for (final n in all) {'when': [n.when.year, n.when.month, n.when.day, n.when.hour, n.when.minute], 'title': n.title, 'text': n.text}]);
+
+  /// Whether a tap on a reminder started Ark. Says so once.
+  Future<bool> wasReminded() async => Platform.isWindows ? Toasts.started() : phone && (await _line.invokeMethod<bool>('was reminded') ?? false);
 
   /// Has Android take in the newer Ark at [path]: 'asked', or 'allow' when Ark
   /// must be let first.
@@ -23,22 +45,23 @@ class Native {
   Future<void> forgetInstalls() => _line.invokeMethod<void>('forget installs');
 
   /// The next file that was shared, with its name; each comes once.
-  Future<(String, Uint8List)?> incoming() async => Platform.isAndroid ? _named(await _line.invokeMapMethod<String, Object?>('take')) : null;
+  Future<(String, Uint8List)?> incoming() async => phone ? _named(await _line.invokeMapMethod<String, Object?>('take')) : null;
 
-  /// Android's own list of files, with every file in it: it doesn't know kinds
+  /// The phone's own list of files, with every file in it: it doesn't know kinds
   /// like .jwlibrary and .jwpub, so asked for those it greys them out, and the
   /// usual way of choosing one gives it another ending and leaves a copy behind.
-  Future<(String, Uint8List)?> _choose() async => _named(await _line.invokeMapMethod<String, Object?>('pick'));
+  Future<(String, Uint8List)?> _choose([String? kind]) async => _named(await _line.invokeMapMethod<String, Object?>('pick', kind));
   static (String, Uint8List)? _named(Map<String, Object?>? f) => f == null ? null : (f['name']! as String, f['bytes']! as Uint8List);
 
   Future<Uint8List?> pick() async {
-    if (Platform.isAndroid) return (await _choose())?.$2;
+    if (phone) return (await _choose())?.$2;
     final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'JW Library backup', extensions: ['jwlibrary'])]);
     return f?.readAsBytes();
   }
 
   /// A backup made by Ark, and where it lies if that can be known.
   Future<(String, Uint8List)?> pickCopy() async {
+    if (Platform.isIOS) return _choose();
     final f = await openFile(acceptedTypeGroups: [if (!Platform.isAndroid) const XTypeGroup(label: 'Ark backup', extensions: ['arkcopy'])]);
     return f == null ? null : (f.path, await f.readAsBytes());
   }
@@ -54,6 +77,7 @@ class Native {
 
   /// A sound file, and its name.
   Future<(String, Uint8List)?> pickSound() async {
+    if (Platform.isIOS) return _choose('sound');
     final f = await openFile(acceptedTypeGroups: const [XTypeGroup(label: 'Audio', extensions: ['m4a', 'mp3', 'wav', 'aac', 'ogg', 'opus', 'flac', 'mp4'], mimeTypes: ['audio/*'])]);
     if (f == null) return null;
     if (await f.length() > 300000000) throw PlatformException(code: 'big', message: 'That file is over 300 MB, which is too big for now.');
@@ -62,7 +86,7 @@ class Native {
 
   /// A file to read, and its name.
   Future<(String, Uint8List)?> pickBook() async {
-    if (Platform.isAndroid) return _choose();
+    if (phone) return _choose();
     final f = await openFile(acceptedTypeGroups: const [
       XTypeGroup(label: 'Publications', extensions: ['epub', 'docx', 'txt', 'html', 'htm', 'pdf', 'jwpub'], mimeTypes: ['application/epub+zip', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'text/plain', 'text/html', 'application/pdf', 'application/octet-stream']),
     ]);
@@ -71,14 +95,14 @@ class Native {
     return (f.name, await f.readAsBytes());
   }
 
-  /// Keeps the microphone on while the phone's screen is off.
+  /// Keeps the microphone on while the phone's screen is off. An iPhone does so by itself.
   Future<void> recording(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('recording', on) : null;
 
   static const _kinds = {'jwlibrary': 'JW Library backup', 'arkcopy': 'Ark backup', 'pdf': 'PDF', 'docx': 'Word file', 'html': 'Web page', 'txt': 'Text', 'zip': 'Zip file'};
 
   /// Asks where to put it. False if that was cancelled.
   Future<bool> save(String name, Uint8List bytes) async {
-    if (Platform.isAndroid) return await _line.invokeMethod<bool>('save', {'name': name, 'bytes': bytes}) ?? false;
+    if (phone) return await _line.invokeMethod<bool>('save', {'name': name, 'bytes': bytes}) ?? false;
     final type = name.split('.').last, to = await getSaveLocation(suggestedName: name, acceptedTypeGroups: [XTypeGroup(label: _kinds[type] ?? 'Audio', extensions: [type])]);
     if (to == null) return false;
     await File(to.path).writeAsBytes(bytes, flush: true);
@@ -89,7 +113,7 @@ class Native {
   Future<bool> saveFile(String name, String path) async => await _line.invokeMethod<bool>('save', {'name': name, 'path': path}) ?? false;
 
   /// Whether there's a camera app to take a photo with.
-  bool get camera => Platform.isAndroid;
+  bool get camera => phone;
 
   /// Whether this is a phone or a tablet, which sleeps when it isn't looked at.
   bool get phone => Platform.isAndroid || Platform.isIOS;
@@ -97,10 +121,10 @@ class Native {
   /// One of the phone's photos, or a new one from its camera.
   Future<Uint8List?> photo({required bool camera}) async => _named(await _line.invokeMapMethod<String, Object?>('photo', camera))?.$2;
 
-  /// Prints a PDF. Android has a window for it; on Windows it opens in the
+  /// Prints a PDF. A phone has a window for it; on Windows it opens in the
   /// program for PDFs, to print from there. False if there's none.
   Future<bool> print(String name, Uint8List pdf) async {
-    if (Platform.isAndroid) return await _line.invokeMethod<bool>('print', {'name': name, 'bytes': pdf}) ?? false;
+    if (phone) return await _line.invokeMethod<bool>('print', {'name': name, 'bytes': pdf}) ?? false;
     final at = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}ark-print');
     // What was printed before isn't needed any more, unless it's still open.
     if (await at.exists()) await at.delete(recursive: true).catchError((_) => at);
@@ -111,9 +135,9 @@ class Native {
   }
 
   /// Whether a file can go straight to another app.
-  bool get shares => Platform.isAndroid;
+  bool get shares => phone;
 
-  /// Android's share menu with this file. True once an app was chosen.
+  /// The share menu with this file. True once an app was chosen.
   Future<bool> share(String name, Uint8List bytes) async => await _line.invokeMethod<bool>('share', {'name': name, 'bytes': bytes}) ?? false;
 
   /// The screen's fastest rate, or 60 a second to spare the battery.
@@ -121,13 +145,13 @@ class Native {
 
   /// Keeps the screen from going dark by itself.
   Future<void> awake(bool on) async {
-    if (Platform.isAndroid) return _line.invokeMethod<void>('awake', on);
+    if (phone) return _line.invokeMethod<void>('awake', on);
     if (Platform.isWindows) DynamicLibrary.open('kernel32.dll').lookupFunction<Uint32 Function(Uint32), int Function(int)>('SetThreadExecutionState')(on ? 0x80000002 : 0x80000000);
   }
 
   /// This device's time zone, such as `Europe/Rome`.
   Future<String?> zone() async {
-    if (Platform.isAndroid) return _line.invokeMethod<String>('zone');
+    if (phone) return _line.invokeMethod<String>('zone');
     if (!Platform.isWindows) return null;
     // Windows has names of its own for them; its own ICU knows the usual one.
     final get = DynamicLibrary.open('icu.dll').lookupFunction<Int32 Function(Pointer<Uint16>, Int32, Pointer<Int32>), int Function(Pointer<Uint16>, int, Pointer<Int32>)>('ucal_getDefaultTimeZone');
@@ -142,18 +166,18 @@ class Native {
     }
   }
 
-  /// A page of jw.org in the browser. On Android in a tab of it over Ark: the
+  /// A page of jw.org in the browser. On a phone in a tab of it over Ark: the
   /// plain way would hand it to JW Library.
-  Future<bool> site(Uri page) => launchUrl(page, mode: Platform.isAndroid ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication);
+  Future<bool> site(Uri page) => launchUrl(page, mode: phone ? LaunchMode.inAppBrowserView : LaunchMode.externalApplication);
 
-  /// What Android says about the screen's rate, and whether it saves battery.
+  /// What the phone says about the screen's rate, and whether it saves battery.
   Future<({double now, double best, bool saver})?> rate() async {
-    final r = Platform.isAndroid ? await _line.invokeMapMethod<String, Object?>('rate') : null;
+    final r = phone ? await _line.invokeMapMethod<String, Object?>('rate') : null;
     return r == null ? null : (now: r['now']! as double, best: r['best']! as double, saver: r['saver'] == true);
   }
 
-  /// Whether Ark's screen is kept out of the recent apps and screenshots.
-  Future<void> private(bool on) async => Platform.isAndroid ? _line.invokeMethod<void>('private', on) : null;
+  /// Whether Ark's screen is kept out of the recent apps, and on Android out of screenshots.
+  Future<void> private(bool on) async => phone ? _line.invokeMethod<void>('private', on) : null;
 
   /// Windows keeps a program's old icon for as long as it likes. This tells it
   /// to look again. True once it's been told.

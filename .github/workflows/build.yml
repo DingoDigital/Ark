@@ -215,8 +215,33 @@ jobs:
         run: |
           flutter create --org "com.dingo" --project-name "ark" --platforms ios .
           git checkout -- .
-          flutter pub get
+          flutter pub get --enforce-lockfile
       - run: node tool/native.mjs ios
+      # A simulator can't tell whether it's smooth, but it does tell whether the parts that aren't Dart are there.
+      - name: Try it in a simulator, and look at it on an iPhone and an iPad
+        timeout-minutes: 45
+        run: |
+          set -o pipefail
+          new() { xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const all=Object.entries(d).filter(([k])=>k.includes("iOS")).sort(([a],[b])=>b.localeCompare(a,"en",{numeric:true})).flatMap(([,v])=>v);console.log(all.find(x=>x.name.startsWith(process.argv[1])).udid)' "$1"; }
+          PHONE=$(new "iPhone"); PAD=$(new "iPad")
+          xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b
+          flutter test integration_test/device_test.dart -d "$PHONE" --dart-define=JWPUB="$JWPUB"
+          flutter build ios --simulator --debug --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
+          for one in "phone $PHONE" "pad $PAD"; do
+            set -- $one
+            xcrun simctl boot "$2" 2>/dev/null || true; xcrun simctl bootstatus "$2" -b
+            xcrun simctl uninstall "$2" com.dingo.ark || true
+            xcrun simctl install "$2" build/ios/iphonesimulator/Runner.app
+            xcrun simctl launch "$2" com.dingo.ark
+            ok=; for i in $(seq 40); do xcrun simctl spawn "$2" log show --last 5m --style compact --predicate 'process == "Runner"' > "ios-$1.txt" 2>/dev/null || true; grep -q "App: first frame" "ios-$1.txt" && ok=1 && break; sleep 3; done
+            sleep 4; xcrun simctl io "$2" screenshot "ios-$1.png"
+            grep "flutter:" "ios-$1.txt" | tail -20 || true
+            [ -n "$ok" ] || { echo "::error::Ark never drew its first screen ($1)"; exit 1; }
+            xcrun simctl shutdown "$2"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: ios-launch, path: "ios-*.png\nios-*.txt" }
       - run: flutter build ios --release --no-codesign --build-number="$BUILD" --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
       - name: Archive, unsigned
         run: |
@@ -224,6 +249,18 @@ jobs:
           xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release -destination 'generic/platform=iOS' \
             -archivePath "$RUNNER_TEMP/App.xcarchive" CODE_SIGNING_ALLOWED=NO archive | tail -n 40
           test -d "$RUNNER_TEMP/App.xcarchive"
+      # What others signed is signed again with our name at the export; their old mark is refused (90035). And Apple wants the
+      # symbols of every part.
+      - name: Tidy the parts that came ready-made
+        run: |
+          app=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app)
+          for f in "$app"/Frameworks/*.framework; do
+            n=$(basename "$f" .framework); echo "$n: $(lipo -archs "$f/$n"), $(du -sh "$f" | cut -f1)"
+            codesign --remove-signature "$f/$n" 2>/dev/null || true; rm -rf "$f/_CodeSignature"
+            [ -d "$RUNNER_TEMP/App.xcarchive/dSYMs/$n.framework.dSYM" ] || dsymutil "$f/$n" -o "$RUNNER_TEMP/App.xcarchive/dSYMs/$n.framework.dSYM" 2>/dev/null || true
+          done
+          ls "$app/Frameworks" | grep -qi pdfium || { echo "::error::PDFium isn't in the app: PDFs wouldn't open"; exit 1; }
+          du -sh "$app"
       - name: Is App Store Connect ready?
         id: store
         if: github.ref == 'refs/heads/main'

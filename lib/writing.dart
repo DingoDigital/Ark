@@ -1978,7 +1978,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         builder: (context) => SafeArea(
           top: false,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            Line(title: 'Photos', under: 'One that\'s on this phone', icon: Icons.photo_library_outlined, tone: 1, onTap: () => Navigator.pop(context, false)),
+            Line(title: 'Photos', under: 'One that\'s on this device', icon: Icons.photo_library_outlined, tone: 1, onTap: () => Navigator.pop(context, false)),
             Line(title: 'Camera', under: 'Take one now', icon: Icons.photo_camera_outlined, tone: 3, onTap: () => Navigator.pop(context, true)),
             const SizedBox(height: 12),
           ]),

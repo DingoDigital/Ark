@@ -35,6 +35,7 @@ import 'search.dart' show realWord;
 import 'sound.dart';
 import 'spell.dart';
 import 'daily.dart';
+import 'reminder.dart';
 import 'copies.dart';
 import 'study.dart';
 import 'recount.dart';
@@ -52,7 +53,7 @@ import 'vault/vault.dart';
 class KeyPlace {
   const KeyPlace();
   // Never throw the key away because reading it failed once.
-  static const _store = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false));
+  static const _store = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false), iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device));
   Future<String?> read() => _store.read(key: 'ark');
   Future<void> write(String v) => _store.write(key: 'ark', value: v);
 }
@@ -287,7 +288,46 @@ class Ark extends ChangeNotifier {
     if (d.doneToday && !d.kept(d.today)) await save([(kind: 'setting', id: 'read ${dayKey(d.today)}', fields: {'whole': true})]);
   }
 
-  Future<void> setPlan(Plan? p) => save([(kind: 'setting', id: 'reading', fields: p?.fields ?? const {'off': true})]);
+  Future<void> setPlan(Plan? p) async {
+    await save([(kind: 'setting', id: 'reading', fields: p?.fields ?? const {'off': true})]);
+    unawaited(learnMeetings(now: true));
+  }
+
+  late final reminder = Reminder(this);
+
+  DateTime? _askedMeetings;
+
+  /// Ark is getting the weeks' reading, or couldn't.
+  bool askingMeetings = false, noMeetings = false;
+
+  /// Which chapters this week's meeting and the next two have, from the
+  /// workbook; only for who follows them. Kept with everything else, so
+  /// another device knows them too.
+  Future<void> learnMeetings({bool now = false}) async {
+    final d = daily, t = DateTime.now();
+    if (!d.weekly || askingMeetings || !now && _askedMeetings != null && t.difference(_askedMeetings!) < const Duration(minutes: 50)) return;
+    final to = d.meetingAfter(d.today), mondays = [for (var i = 0; i < 3; i++) dayAfter(to, 1 - to.weekday + 7 * i)];
+    if (mondays.every((m) => d.weeks.containsKey(dayKey(m)))) return;
+    _askedMeetings = t;
+    askingMeetings = true;
+    noMeetings = false;
+    notifyListeners();
+    final found = <String, List<int>>{};
+    for (final m in mondays) {
+      if (d.weeks.containsKey(dayKey(m)) || found.containsKey(dayKey(m))) continue;
+      try {
+        final all = {for (final e in (await shelf.readings(m)).entries) dayKey(e.key): weekReading(e.value)};
+        // A week without one has none; nothing anywhere means it wasn't understood.
+        if (all.values.any((l) => l != null)) {
+          found.addAll({for (final e in all.entries) if (e.key.compareTo(dayKey(mondays.first)) >= 0 && !d.weeks.containsKey(e.key)) e.key: e.value ?? const []});
+        }
+      } catch (_) {} // not out yet, or no connection
+    }
+    askingMeetings = false;
+    noMeetings = !d.weeks.containsKey(dayKey(mondays.first)) && !found.containsKey(dayKey(mondays.first));
+    if (found.isEmpty) return notifyListeners();
+    await save([(kind: 'setting', id: 'meetings', fields: found)]);
+  }
 
   /// [some] chapters were read on [day], or not after all.
   Future<void> markRead(Iterable<int> some, {DateTime? day, bool on = true, bool whole = false}) {
@@ -347,7 +387,7 @@ class Ark extends ChangeNotifier {
     _vault = v;
     _secret = secret;
     if (records['setting/from:$id'] == null) {
-      await v.write([(kind: 'setting', id: 'from:$id', fields: {'name': Platform.isWindows ? 'Windows' : 'Phone'})]);
+      await v.write([(kind: 'setting', id: 'from:$id', fields: {'name': Platform.isWindows ? 'Windows' : Platform.isIOS ? 'iPhone or iPad' : 'Phone'})]);
     }
     locked = lock;
     _study = _daily = _questions = null;

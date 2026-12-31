@@ -55,6 +55,7 @@ This page wins where they differ.
 - `docs/STATE.md`: where things stand (read first).
 - `docs/VISION.md`: what it's for. `docs/NOTES.md`: how each area works.
 - `docs/SYNC.md`: the vault, changes and sync. `docs/READER.md`: the Bible text.
+- `docs/IPHONE.md`: iPhone, iPad and TestFlight.
 - `docs/FORMAT.md`: the .jwlibrary format. `docs/ROADBLOCKS.md`: what's in
   the way and what to find out.
 - `packages/flutter_quill`: the editor, with words that flow added (its `ARK.md`).

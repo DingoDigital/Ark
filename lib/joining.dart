@@ -292,7 +292,7 @@ class _JoinPageState extends State<JoinPage> {
     final j = Joining(code, widget.ark.rooms);
     _scans ? setState(() => _j = j) : _j = j;
     try {
-      final key = await j.enter(Platform.isWindows ? 'A Windows PC' : 'A phone', (n) => mounted && _j == j ? setState(() => _number = n) : null);
+      final key = await j.enter(Platform.isWindows ? 'A Windows PC' : Platform.isIOS ? 'An iPhone or iPad' : 'A phone', (n) => mounted && _j == j ? setState(() => _number = n) : null);
       if (key == null || _j != j) return;
       final wrong = await widget.ark.useKey(key);
       if (wrong != null) throw JoinError(wrong);
@@ -342,7 +342,7 @@ class AddDevice extends StatefulWidget {
 }
 
 class _AddDeviceState extends State<AddDevice> {
-  late final bool _camera = widget.camera ?? Platform.isAndroid;
+  late final bool _camera = widget.camera ?? widget.ark.native.phone;
   bool _scan = false, _busy = false;
   Joining? _j;
   JoinCode? _shown;
