@@ -86,25 +86,30 @@ void main() {
       await t.pump();
       await t.tap(find.byTooltip('Put something in').hitTestable());
       await settle(t);
-      await t.tap(find.text('Bubble').hitTestable());
+      final item = find.text('Scripture').last;
+      await t.ensureVisible(item);
+      await settle(t);
+      await t.tap(item);
+      await settle(t);
+      await t.tap(find.text('As a bubble').hitTestable());
+      await settle(t);
+      await t.tap(find.byTooltip('Insert Romans 12:2'));
       await settle(t);
       expect(find.byType(BubbleView), findsOneWidget);
       expect(of(c).lines.first.pieces[1].part?.words, 'Romans 12:2');
 
-      // Held and dragged to the second line.
-      final from = t.getCenter(find.byType(BubbleView));
-      final g = await t.startGesture(from);
+      // Held and dragged to the right of where it stood: there it lies free.
+      final from = t.getCenter(find.byType(BubbleView)), g = await t.startGesture(from);
       await t.pump(const Duration(milliseconds: 400));
       await g.moveBy(const Offset(4, 10));
       await t.pump();
-      final sheet = t.getRect(find.byType(QuillEditor));
-      await g.moveTo(Offset(sheet.left + 40, sheet.bottom - 8));
+      await g.moveBy(const Offset(60, 30));
       await t.pump(const Duration(milliseconds: 50));
-      await t.pump();
-      expect(find.byType(BubbleView), findsNWidgets(2));
+      expect((t.getCenter(find.byType(BubbleView).last) - from - const Offset(64, 40)).distance, lessThan(1));
       await g.up();
       await settle(t);
-      expect(of(c).lines.map((l) => l.pieces.any((p) => p.part != null)), [false, true]);
+      expect((t.getCenter(find.byType(BubbleView)) - from - const Offset(64, 40)).distance, lessThan(1));
+      expect(of(c).lines.expand((l) => l.pieces).map((p) => p.part).nonNulls.single, isA<Placed>());
 
       await t.tap(find.byType(BubbleView));
       await settle(t);
@@ -116,7 +121,7 @@ void main() {
       expect(find.byType(BubbleView), findsOneWidget);
       await t.pump(const Duration(seconds: 2));
       await settle(t);
-      expect(ark.study.page('s')!.rich.lines[1].pieces.any((p) => p.part?.words == 'Romans 12:2'), isTrue);
+      expect(ark.study.page('s')!.rich.laid.contains('Romans 12:2'), isTrue);
       expect(t.takeException(), isNull);
     });
   }

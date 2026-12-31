@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart' show BlockEmbed, ChangeSource,
 import 'ark.dart';
 import 'bubble.dart';
 import 'go.dart';
+import 'loose.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'options.dart';
@@ -32,11 +33,13 @@ class PartView extends StatelessWidget {
   Widget build(BuildContext context) => switch (part) {
         final Picture p => _PictureView(p, style: style, onChange: onChange, onDrop: onDrop),
         final TablePart t => _TableView(t, style: style, onChange: onChange, onDrop: onDrop),
-        final ClipPart c => ClipCard(id: c.id, onDrop: onDrop),
-        final Bubble b => BubbleView(b, size: style.fontSize!),
+        final ClipPart c => Gripped.on(context, ClipCard(id: c.id, onDrop: onDrop)),
+        final Bubble b => Gripped.on(context, BubbleView(b, size: style.fontSize!)),
         final Pin p => PinView(p, size: style.fontSize!, writing: onDrop != null),
-        Newfangled() => const FromNewer(),
-        final ScrollPart s => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: ScrollLink(id: s.id, home: home, onDrop: onDrop)),
+        Newfangled() => Gripped.on(context, const FromNewer()),
+        // It lies elsewhere on the page.
+        Placed() => const SizedBox.shrink(),
+        final ScrollPart s => Padding(padding: const EdgeInsets.symmetric(vertical: 5), child: Gripped.on(context, ScrollLink(id: s.id, home: home, onDrop: onDrop))),
       };
 }
 
@@ -49,21 +52,30 @@ class PartBuilder extends EmbedBuilder {
 
   /// A bubble or a pin stands among the words; the rest has a line to itself.
   @override
-  bool get expanded => key != 'bubble' && key != 'pin' && key != '';
+  bool get expanded => key != 'bubble' && key != 'pin' && key != 'placed' && key != '';
   @override
   WidgetSpan buildWidgetSpan(Widget widget) => WidgetSpan(alignment: PlaceholderAlignment.middle, child: widget);
-  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble', 'pin']) PartBuilder(k, home: home)];
+  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble', 'pin', 'placed']) PartBuilder(k, home: home)];
 
   @override
   Widget build(BuildContext context, EmbedContext embedContext) {
     final node = embedContext.node, c = embedContext.controller, part = Part.from({node.value.type: node.value.data});
     if (part == null) return const NotKept();
+    if (part is Placed) return const SizedBox.shrink();
     void put(Object? with_) {
       final at = node.documentOffset;
       c.replaceText(at, 1, with_ ?? '', TextSelection.collapsed(offset: at));
     }
 
     final style = embedContext.textStyle, view = PartView(part, style: style, home: home, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
+    final page = FlowPage.of(context);
+    if (page != null && part is! Pin) {
+      final loose = page.loose;
+      return Lifted(
+        loose: loose,
+        child: Gripped(make: (child) => Grip(loose: loose, part: part, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => page.control!.unplace(node.documentOffset), child: child), child: PartView(part, style: style, home: home, onDrop: () => put(null))),
+      );
+    }
     // Only its name goes along under the finger, except for a bubble or a pin.
     return Movable(
       what: (from: c, at: () => node.documentOffset),
@@ -112,13 +124,78 @@ BlockEmbed blockOf(Part p) => BlockEmbed(p.op.keys.first, p.op.values.first! as 
 void insertPart(QuillController c, Part p) {
   final sel = c.selection, text = c.document.toPlainText(), at = sel.isValid ? sel.end.clamp(0, c.document.length - 1) : c.document.length - 1;
   var to = at;
+  // Before what lies free there, which belongs to the words after it.
+  if (c is PageControl) to = c.before(to);
   if (to > 0 && text[to - 1] != '\n') {
     c.document.insert(to, '\n');
     to++;
   }
   c.document.insert(to, blockOf(p));
-  if (to + 1 >= c.document.length - 1 || text.substring(at, at + 1) != '\n') c.document.insert(to + 1, '\n');
+  if (to < at || to + 1 >= c.document.length - 1 || text.substring(at, at + 1) != '\n') c.document.insert(to + 1, '\n');
   c.updateSelection(TextSelection.collapsed(offset: (to + 2).clamp(0, c.document.length - 1)), ChangeSource.local);
+}
+
+void lookAt(BuildContext context, Picture p) {
+  final ark = Go.of(context).ark;
+  Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.black87,
+        barrierDismissible: true,
+        pageBuilder: (context, _, _) => Stack(children: [
+          Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Center(child: _shown(context, ark, p, BoxFit.contain)))),
+          SafeArea(child: Align(alignment: Alignment.topRight, child: Padding(padding: const EdgeInsets.all(12), child: IconButton.filledTonal(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded))))),
+        ]),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+      ));
+}
+
+Widget _shown(BuildContext context, Ark ark, Picture p, BoxFit fit) => FutureBuilder<Uint8List>(
+        future: ark.picture(p.file),
+        builder: (context, got) {
+          final look = Look.of(context);
+          if (got.data case final Uint8List b) return Image.memory(b, fit: fit, gaplessPlayback: true, semanticLabel: p.caption.isEmpty ? 'Picture' : p.caption);
+          return ColoredBox(color: look.soft, child: got.hasError ? Center(child: Padding(padding: const EdgeInsets.all(12), child: Text('On its way from your other device', textAlign: TextAlign.center, style: TextStyle(fontFamily: round, fontSize: 14, color: look.quiet)))) : null);
+        },
+      );
+
+/// Gives back the changed picture, true to take it out, or null.
+Future<Object?> askPicture(BuildContext context, Picture p, {bool sizes = true}) => pop<Object>(context: context, builder: (_) => _PictureSheet(p, sizes));
+
+/// Something that lies free on the page: as wide as it's given, without room
+/// of its own around it.
+class LaidView extends StatelessWidget {
+  const LaidView(this.part, {super.key, required this.style, this.home = '', this.wide = true});
+  final Part part;
+  final TextStyle style;
+  final String home;
+
+  /// Whether it has a width of its own; if not it's as wide as it needs.
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), ark = Go.maybeOf(context)?.ark;
+    if (ark == null) return const SizedBox.shrink();
+    switch (part) {
+      case final Picture p:
+        return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          GestureDetector(
+            onTap: () => lookAt(context, p),
+            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: AspectRatio(aspectRatio: p.w / p.h, child: ListenableBuilder(listenable: ark, builder: (context, _) => _shown(context, ark, p, BoxFit.cover)))),
+          ),
+          if (p.caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(2, 6, 2, 0), child: Text(p.caption, style: style.copyWith(fontSize: style.fontSize! * .82, fontStyle: FontStyle.italic, color: look.quiet))),
+        ]);
+      case final TablePart t:
+        return _TableView(t, style: style, tight: true);
+      case final Bubble b:
+        final view = BubbleView(b, size: style.fontSize!);
+        return wide ? FittedBox(fit: BoxFit.fitWidth, child: view) : view;
+      case ScrollPart(:final id):
+        return ScrollLink(id: id, home: home);
+      default:
+        return PartView(part, style: style, home: home);
+    }
+  }
 }
 
 class _PictureView extends StatelessWidget {
@@ -130,31 +207,8 @@ class _PictureView extends StatelessWidget {
 
   static const _sizes = {'small': .34, 'half': .62, 'full': 1.0};
 
-  void _look(BuildContext context, Ark ark) => Navigator.of(context, rootNavigator: true).push(PageRouteBuilder<void>(
-        opaque: false,
-        barrierColor: Colors.black87,
-        barrierDismissible: true,
-        pageBuilder: (context, _, _) => Stack(children: [
-          Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Center(child: _shown(context, ark, BoxFit.contain)))),
-          SafeArea(child: Align(alignment: Alignment.topRight, child: Padding(padding: const EdgeInsets.all(12), child: IconButton.filledTonal(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded))))),
-        ]),
-        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
-      ));
-
-  Widget _shown(BuildContext context, Ark ark, BoxFit fit) => FutureBuilder<Uint8List>(
-        future: ark.picture(p.file),
-        builder: (context, got) {
-          final look = Look.of(context);
-          if (got.data case final Uint8List b) return Image.memory(b, fit: fit, gaplessPlayback: true, semanticLabel: p.caption.isEmpty ? 'Picture' : p.caption);
-          return ColoredBox(color: look.soft, child: got.hasError ? Center(child: Padding(padding: const EdgeInsets.all(12), child: Text('On its way from your other device', textAlign: TextAlign.center, style: TextStyle(fontFamily: round, fontSize: 14, color: look.quiet)))) : null);
-        },
-      );
-
   Future<void> _change(BuildContext context) async {
-    final did = await pop<Object>(
-      context: context,
-      builder: (context) => _PictureSheet(p),
-    );
+    final did = await askPicture(context, p);
     if (did is Picture) onChange!(did);
     if (did == true) onDrop!();
   }
@@ -170,10 +224,10 @@ class _PictureView extends StatelessWidget {
         final most = MediaQuery.sizeOf(context).height * .75, w = [box.maxWidth * (_sizes[p.size] ?? 1), p.w, most * p.w / p.h].reduce((a, b) => a < b ? a : b);
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Stack(children: [
-            GestureDetector(
-              onTap: () => _look(context, ark),
-              child: ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: w, height: w * p.h / p.w, child: ListenableBuilder(listenable: ark, builder: (context, _) => _shown(context, ark, BoxFit.cover)))),
-            ),
+            Gripped.on(context, GestureDetector(
+              onTap: () => lookAt(context, p),
+              child: ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: w, height: w * p.h / p.w, child: ListenableBuilder(listenable: ark, builder: (context, _) => _shown(context, ark, p, BoxFit.cover)))),
+            )),
             if (onChange != null) Positioned(top: 6, right: 6, child: _Change('Change the picture', () => _change(context))),
           ]),
           if (p.caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(2, 6, 2, 0), child: Text(p.caption, style: style.copyWith(fontSize: style.fontSize! * .82, fontStyle: FontStyle.italic, color: look.quiet))),
@@ -195,8 +249,11 @@ class _Change extends StatelessWidget {
 }
 
 class _PictureSheet extends StatefulWidget {
-  const _PictureSheet(this.p);
+  const _PictureSheet(this.p, this.sizes);
   final Picture p;
+
+  /// Lying free it's made larger by its corners.
+  final bool sizes;
   @override
   State<_PictureSheet> createState() => _PictureSheetState();
 }
@@ -218,8 +275,8 @@ class _PictureSheetState extends State<_PictureSheet> {
         content: SizedBox(
           width: 380,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Segments<String>(all: const [('small', 'Small', null), ('half', 'Medium', null), ('full', 'Full', null)], chosen: _size, onPick: (s) => setState(() => _size = s)),
-            const SizedBox(height: 14),
+            if (widget.sizes) ...[Segments<String>(all: const [('small', 'Small', null), ('half', 'Medium', null), ('full', 'Full', null)], chosen: _size, onPick: (s) => setState(() => _size = s)),
+            const SizedBox(height: 14)],
             TextField(contextMenuBuilder: wordMenu, controller: _words, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'Words under it', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
           ]),
         ),
@@ -231,8 +288,11 @@ class _PictureSheetState extends State<_PictureSheet> {
 }
 
 class _TableView extends StatelessWidget {
-  const _TableView(this.t, {required this.style, this.onChange, this.onDrop});
+  const _TableView(this.t, {required this.style, this.onChange, this.onDrop, this.tight = false});
   final TablePart t;
+
+  /// Lying free, as narrow as it was made, and without room around it.
+  final bool tight;
   final TextStyle style;
   final ValueChanged<Part>? onChange;
   final VoidCallback? onDrop;
@@ -247,7 +307,7 @@ class _TableView extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context), size = style.fontSize! * .92, words = style.copyWith(fontSize: size, height: 1.35);
     final table = LayoutBuilder(builder: (context, box) {
-      final n = t.rows.first.length, least = n * MediaQuery.textScalerOf(context).scale(size) * 6.2, wide = least > box.maxWidth ? least : box.maxWidth;
+      final n = t.rows.first.length, least = n * MediaQuery.textScalerOf(context).scale(size) * (tight ? 3.4 : 6.2), wide = least > box.maxWidth ? least : box.maxWidth;
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
         child: SizedBox(
@@ -271,7 +331,8 @@ class _TableView extends StatelessWidget {
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(12)),
       child: table,
     );
-    if (onChange == null) return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: framed);
+    if (tight) return framed;
+    if (onChange == null) return Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Gripped.on(context, framed));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Semantics(button: true, label: 'Change the table', child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _change(context), child: AbsorbPointer(child: framed))),

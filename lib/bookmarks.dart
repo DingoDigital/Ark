@@ -119,6 +119,24 @@ class BookmarkButton extends StatelessWidget {
   }
 }
 
+/// The bookmark on this very verse or paragraph.
+Bookmark? markedAt(Ark ark, Put p) => ark.study.bookmarks.where((b) => _same(b.at, p.place!) && b.block != null && b.block![1] == p.block?[1]).firstOrNull;
+
+/// Bookmarks one verse or paragraph, or takes that off again. When all ten are
+/// used, they're shown, to move one here.
+Future<void> bookmarkHere(BuildContext context, Ark ark, Put p) async {
+  final had = markedAt(ark, p);
+  if (had != null) {
+    await ark.dropBookmark(had.id);
+    if (context.mounted) say(context, 'Bookmark taken off.', action: 'Undo', onAction: () => ark.setBookmark(had.id, const {}));
+    return;
+  }
+  final used = {for (final b in ark.study.bookmarks) b.id}, free = [for (var i = 0; i < 10; i++) '${Ark.filed(p.place!).key} $i'].where((s) => !used.contains(s)).firstOrNull;
+  if (free == null) return lift<void>(context: context, width: 560, builder: (_) => Go.pass(context, _Ten(ark: ark, here: p, verses: 0)));
+  await ark.setBookmark(free, ark.bookmarkAt(p));
+  if (context.mounted) say(context, '${putName(p)} is bookmarked.', action: 'Undo', onAction: () => ark.dropBookmark(free));
+}
+
 bool _same(Place a, Place b) => a.isBible ? a.book == b.book && a.chapter == b.chapter : a.document == b.document && a.document != null;
 
 class _Ten extends StatefulWidget {

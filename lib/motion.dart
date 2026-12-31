@@ -110,6 +110,30 @@ class Swap extends StatelessWidget {
       );
 }
 
+/// The same for things of different sizes: what's around it glides along, from
+/// the size of the one to that of the other. What leaves only fades where it is.
+class Morph extends StatelessWidget {
+  const Morph({super.key, required this.child, this.ms = 240, this.from = .96, this.align = Alignment.centerLeft});
+  final Widget child;
+  final int ms;
+  final double from;
+  final Alignment align;
+  @override
+  Widget build(BuildContext context) => AnimatedSize(
+        duration: takes(context, ms),
+        curve: Curves.easeInOutCubic,
+        alignment: align,
+        child: AnimatedSwitcher(
+          duration: takes(context, ms),
+          switchInCurve: const Interval(.25, 1, curve: Curves.easeOutCubic),
+          switchOutCurve: const Interval(.5, 1, curve: Curves.easeIn),
+          layoutBuilder: (now, before) => Stack(alignment: align, children: [for (final b in before) Positioned.fill(key: ValueKey((b.key, 'gone')), child: IgnorePointer(child: b)), ?now]),
+          transitionBuilder: (child, a) => FadeTransition(opacity: a, child: ScaleTransition(scale: Tween(begin: from, end: 1.0).animate(a), alignment: align, child: child)),
+          child: child,
+        ),
+      );
+}
+
 /// Gives a little under the finger, like a key. Nothing runs while it isn't
 /// touched.
 class Give extends StatefulWidget {

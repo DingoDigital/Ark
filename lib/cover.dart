@@ -106,7 +106,10 @@ class Cover extends StatefulWidget {
   State<Cover> createState() => _CoverState();
 }
 
-class _CoverState extends State<Cover> {
+class _CoverState extends State<Cover> with SingleTickerProviderStateMixin {
+  /// How far the picture has come up. It's painted in, not blended by a layer of
+  /// its own: a whole page of covers would have one each.
+  late final _in = AnimationController(vsync: this, duration: const Duration(milliseconds: 180), value: _all.of(_key) == null ? 0 : 1);
   String get _key => widget.publication;
   Covers get _all => Covers.on(widget.shelf);
   Timer? _again;
@@ -125,6 +128,7 @@ class _CoverState extends State<Cover> {
     _all.leave(old.publication, this);
     _again?.cancel();
     _tries = 0;
+    _in.value = _all.of(_key) == null ? 0 : 1;
     _get();
   }
 
@@ -132,6 +136,7 @@ class _CoverState extends State<Cover> {
   void dispose() {
     _again?.cancel();
     _all.leave(_key, this);
+    _in.dispose();
     super.dispose();
   }
 
@@ -140,6 +145,7 @@ class _CoverState extends State<Cover> {
     if (_all.of(key) != null || _all.bare(key)) return;
     await _all.want(key, this);
     if (!mounted || key != _key) return;
+    if (_all.of(key) != null) _in.animateTo(1, duration: takes(context, 180));
     setState(() {});
     // Without a connection it comes once there is one.
     if (_all.of(key) == null && !_all.bare(key) && _tries < 6) _again = Timer(Duration(seconds: 10 << _tries++), _get);
@@ -164,11 +170,10 @@ class _CoverState extends State<Cover> {
         height: h,
         color: look.much,
         alignment: Alignment.center,
-        child: AnimatedSwitcher(
-          duration: takes(context, 180),
-          child: bytes != null
-              ? Image.memory(bytes, key: const ValueKey('cover'), width: w, height: h, fit: _square(bytes) ? BoxFit.contain : BoxFit.cover, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => _Plain(_key, w))
-              : _Plain(_key, w),
+        child: AnimatedBuilder(
+          animation: _in,
+          builder: (context, picture) => Stack(children: [if (picture == null || !_in.isCompleted) _Plain(_key, w), ?picture]),
+          child: bytes == null ? null : Image.memory(bytes, key: const ValueKey('cover'), opacity: _in, width: w, height: h, fit: _square(bytes) ? BoxFit.contain : BoxFit.cover, cacheWidth: (w * MediaQuery.devicePixelRatioOf(context)).round(), gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => _Plain(_key, w)),
         ),
       ),
     );

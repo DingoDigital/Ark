@@ -25,9 +25,11 @@ import 'package:ark/vault/change.dart' show Change;
 import 'package:ark/joining.dart';
 import 'package:ark/player.dart';
 import 'package:ark/vault/join.dart';
+import 'package:ark/inside.dart' show LaidView;
 import 'package:ark/jw/place.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
+import 'package:ark/scripture.dart' show citesIn;
 import 'package:ark/tags.dart';
 import 'package:ark/playlist.dart';
 import 'package:ark/vault/vault.dart' show NewerArk;
@@ -564,6 +566,40 @@ void main() {
         await shot(t, '$name-34-table');
         await t.tap(find.text('Done'));
         await settle(t);
+        await back();
+      });
+      await part('loose', () async {
+        const some = 'These words were made up to fill a paragraph, so there is something that goes around whatever lies on the page beside it. ';
+        await t.runAsync(() async {
+          final p = await ark.addPicture(madeUpPicture(900, 520)), b = Bubble(citesIn('Romans 12:2').single);
+          final r = Rich.ops([
+            {'insert': 'The first journey'}, {'insert': '\n', 'attributes': {'header': 2}}, //
+            {'insert': Placed('a', p.says('A made-up coast'), x: wide ? .62 : .5, y: 1.5, w: wide ? .38 : .5).op}, {'insert': '${some * (wide ? 6 : 3)}\n'}, //
+            {'insert': Placed('b', b, x: .3, y: 1.6).op}, {'insert': '${some * 3}\n'}, {'insert': 'First this'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, //
+            {'insert': const Placed('c', TablePart([['Place', 'Verse'], ['Cyprus', 'Acts 13:6'], ['Lystra', 'Acts 14:10']]), x: 0, y: 1.8, w: .48).op}, {'insert': '${some * 3}\n'}, //
+            {'insert': 'And then that'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': some}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': '$some\n'}, //
+          ]);
+          await ark.savePage('free', title: 'Paul\'s journeys', text: r.text, rich: r.kept, section: 'Talks', add: {'Talks'});
+          await ark.picture(p.file);
+        });
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('free'))));
+        await settle(t);
+        await settle(t);
+        await shot(t, '$name-90-free-read');
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+        Scrollable.of(t.element(find.byType(QuillEditor))).position.jumpTo(0);
+        await settle(t);
+        await shot(t, '$name-91-free-write');
+        final g = await t.startGesture(t.getCenter(find.byType(LaidView).first));
+        await t.pump(const Duration(milliseconds: 400));
+        await g.moveBy(const Offset(-20, 20));
+        await t.pump();
+        await g.moveBy(wide ? const Offset(-280, 40) : const Offset(-60, 60));
+        await t.pump();
+        await shot(t, '$name-92-free-held');
+        await g.up();
+        await shot(t, '$name-93-free-chosen');
         await back();
       });
       await part('finder', () async {

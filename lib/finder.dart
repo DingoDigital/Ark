@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf, Block;
 
 import 'ark.dart';
+import 'bubble.dart' show insertBubbles, plain, refAt;
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -15,6 +16,7 @@ import 'reader/article.dart';
 import 'reader/quote.dart';
 import 'reader/seek.dart';
 import 'reader/shelf.dart';
+import 'rich.dart' show Bubble;
 import 'scripture.dart';
 import 'find_page.dart' show marked, spotsOf;
 import 'reader/bible.dart' show Verse;
@@ -23,16 +25,20 @@ import 'topics.dart';
 import 'study.dart';
 import 'writing.dart';
 
-/// What was found: how it's written, and its own words if they come along.
-typedef Found = ({String name, List<String> words});
+/// What was found: how it's written, and its own words if they come along. [to]
+/// is the place itself when it goes in as a bubble.
+typedef Found = ({String name, List<String> words, Object? to});
 
 /// Asks for a scripture or a place in a publication, and writes it where the
 /// cursor is. It's plain text, so JW Library shows it too; Ark makes it
 /// something to tap.
 Future<void> putLink(BuildContext context, Sheet sheet) async {
-  final ark = Go.of(context).ark, c = sheet.control, had = c.selection, plain = c.document.toPlainText();
+  final ark = Go.of(context).ark, c = sheet.control, plain = c.document.toPlainText();
+  var had = c.selection;
+  // On a reference that's written already: then it's about that one.
+  if (sheet.home.isNotEmpty && had.isValid && had.isCollapsed) had = refAt(ark, plain, had.start) ?? had;
   final chosen = had.isValid && !had.isCollapsed ? plain.substring(had.start, min(had.end, plain.length)).trim() : '';
-  final got = await lift<Found>(context: context, width: 600, builder: (context) => LinkFinder(ark: ark, words: chosen.length < 80 && !chosen.contains('\n') ? chosen : ''));
+  final got = await lift<Found>(context: context, width: 600, builder: (context) => LinkFinder(ark: ark, bubbles: sheet.home.isNotEmpty, words: chosen.length < 80 && !chosen.contains('\n') ? chosen : ''));
   if (!context.mounted) return;
   if (got != null) writeLink(c, had, got);
   sheet.focus.requestFocus();
@@ -44,10 +50,22 @@ void writeLink(QuillController c, TextSelection at, Found got) {
   // Chosen words that already say it stay as they are.
   final said = at.isValid && !at.isCollapsed && all.substring(at.start.clamp(0, end), to).trim() == got.name;
   final before = !said && to > 0 && !RegExp(r'[\s(\[“"]').hasMatch(all[to - 1]) ? ' ' : '', next = to < all.length ? all[to] : '\n';
+  if (got.to case final place?) {
+    if (at.isValid && !at.isCollapsed && (said || all.substring(at.start.clamp(0, end), to).trim().length == to - at.start)) c.document.delete(at.start, to - at.start);
+    final from = at.isValid ? at.start.clamp(0, c.document.length - 1) : c.document.length - 1;
+    c.updateSelection(TextSelection.collapsed(offset: from), ChangeSource.local);
+    insertBubbles(c, [Bubble(plain(place))]);
+    return got.words.isEmpty ? null : _quote(c, c.selection.end, got.words);
+  }
   final name = said ? '' : '$before${got.name}${got.words.isEmpty && next == '\n' ? ' ' : ''}';
   if (name.isNotEmpty) c.replaceText(to, 0, name, TextSelection.collapsed(offset: to + name.length));
   if (got.words.isEmpty) return;
-  final line = c.document.toPlainText().indexOf('\n', to + name.length), quote = got.words.join('\n'), from = line + 1;
+  _quote(c, to + name.length, got.words);
+}
+
+/// Puts [words] as a quote under the line that [at] is in.
+void _quote(QuillController c, int at, List<String> words) {
+  final line = c.document.toPlainText().indexOf('\n', at), quote = words.join('\n'), from = line + 1;
   c.replaceText(line, 0, '\n$quote\n', TextSelection.collapsed(offset: from + quote.length + 1));
   // Whatever its line was, a heading or a list, the quote is only a quote.
   void plain(int at, int length) {
@@ -92,7 +110,10 @@ class _Reading extends _Step {
 
 /// The window that finds something to link to.
 class LinkFinder extends StatefulWidget {
-  const LinkFinder({super.key, required this.ark, this.words = ''});
+  const LinkFinder({super.key, required this.ark, this.words = '', this.bubbles = false});
+
+  /// Whether it can go in as a bubble too: in a study.
+  final bool bubbles;
   final Ark ark;
   final String words;
   @override
@@ -104,6 +125,7 @@ class _LinkFinderState extends State<LinkFinder> {
   final _focus = FocusNode(), _steps = <_Step>[];
   late _In _in = _In.values[ark.choice('link in', 0).clamp(0, 2)];
   late bool _with = ark.choice('link words', true);
+  late bool _round = widget.bubbles && ark.choice('link bubble', false);
   Timer? _soon;
   String _asked = '', _wrong = '', _busy = '';
   List<Hit<Verse>> _verses = const [];
@@ -331,15 +353,26 @@ class _LinkFinderState extends State<LinkFinder> {
   Future<void> _put() async {
     final s = _steps.lastOrNull, name = _name;
     if (s == null || name == null) return;
-    final words = _quoted(s);
+    final words = _quoted(s), to = _place(s);
     await _wait('Working out how to write it', () async {
       final n = await name;
-      if (mounted) Navigator.pop<Found>(context, (name: n, words: words));
+      if (mounted) Navigator.pop<Found>(context, (name: n, words: words, to: _round ? _aim(n, to) : null));
     });
   }
 
+  /// The place that's open, as far as it's taken.
+  Object? _place(_Step s) {
+    if (s is _Verses) return citesIn(_cited(s)).firstOrNull;
+    if (s is! _Reading) return null;
+    final pids = [for (final b in _chosen(s)) ?b.pid];
+    return PubCite(s.publication, s.name, document: s.document, first: pids.firstOrNull, last: pids.lastOrNull);
+  }
+
+  /// Named as it's written, and to the very place where that's known.
+  Object? _aim(String name, Object? to) => to is PubCite ? to.named(name) : to ?? ark.refs(name).firstOrNull?.to;
+
   /// Straight in, as it's found.
-  void _now(String name, List<String> words) => Navigator.pop<Found>(context, (name: name, words: _with ? words : const []));
+  void _now(String name, List<String> words) => Navigator.pop<Found>(context, (name: name, words: _with ? words : const [], to: _round ? _aim(name, null) : null));
 
   void _openVerses(int book, int chapter, [int? from, int? to]) => _go(_Verses(book, chapter, from, to, '${books[book - 1].name} $chapter'));
 
@@ -663,6 +696,18 @@ class _LinkFinderState extends State<LinkFinder> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (busy) Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(children: [SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2.4, color: look.accent)), const SizedBox(width: 10), Expanded(child: Text(_busy, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: look.quiet)))])),
         if (step != null && _wrong.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_wrong, style: TextStyle(fontSize: 14, color: look.ink))),
+        if (widget.bubbles)
+          Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 2, right: 6),
+            child: Segments<bool>(
+              all: const [(false, 'As words', Icons.link_rounded), (true, 'As a bubble', Icons.bubble_chart_outlined)],
+              chosen: _round,
+              onPick: (v) {
+                setState(() => _round = v);
+                ark.choose('link bubble', v);
+              },
+            ),
+          ),
         MergeSemantics(
           child: InkWell(
             borderRadius: BorderRadius.circular(14),

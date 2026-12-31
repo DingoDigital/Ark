@@ -119,8 +119,51 @@ void main() {
     expect(find.text('Write a note'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
+
+  testWidgets('one verse is bookmarked from what a tap or a right click brings up', (t) async {
+    for (final size in [surface, phone]) {
+      final ark = await open(t, size, samples: false, bible: true);
+      Go.of(t.element(find.byType(Scaffold).last)).verse(1, 1);
+      await settle(t);
+      Offset verse(int v) {
+        final s = find.byType(MarkedText).evaluate().map((e) => (e as StatefulElement).state as MarkedTextState).firstWhere((s) => s.widget.block.pid == v);
+        return s.place(0, 4)!.center;
+      }
+
+      await t.tapAt(verse(2));
+      await settle(t);
+      await t.tap(find.byTooltip('Bookmark this').hitTestable());
+      await settle(t);
+      final b = ark.study.bookmarks.single;
+      expect((b.at.book, b.at.chapter, b.block.toString(), b.title), (1, 1, '[2, 2]', 'Genesis 1:2'));
+      if (size == surface) {
+        await t.tapAt(verse(3), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+        await settle(t);
+        await t.tap(find.text('Bookmark this verse'));
+        await settle(t);
+        expect(ark.study.bookmarks.length, 2);
+      }
+      await t.tapAt(verse(2));
+      await settle(t);
+      await t.tap(find.byTooltip('Take the bookmark off').hitTestable());
+      await settle(t);
+      expect(ark.study.bookmarks.where((b) => b.title == 'Genesis 1:2'), isEmpty);
+      expect(t.takeException(), isNull);
+    }
+  });
+
+  testWidgets('the shape of the chosen tab stands right behind its sign', (t) async {
+    await open(t, surface, samples: false);
+    for (final tab in ['Home', 'Bible', 'Settings']) {
+      await t.tap(find.byKey(ValueKey('tab $tab')));
+      await settle(t);
+      final pill = t.getRect(find.byKey(const ValueKey('tab pill'))), sign = t.getRect(find.descendant(of: find.byKey(ValueKey('tab $tab')), matching: find.byType(AnimatedScale)).first);
+      expect((pill.center - sign.center).distance, lessThan(1.5), reason: '$tab: $pill $sign');
+    }
+  });
 }
 
 extension<T> on T {
   R let<R>(R Function(T) f) => f(this);
+
 }

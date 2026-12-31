@@ -20,6 +20,7 @@ import 'history.dart';
 import 'inside.dart';
 import 'jw/place.dart' as jw;
 import 'look.dart';
+import 'loose.dart';
 import 'motion.dart';
 import 'options.dart';
 import 'parts.dart';
@@ -131,7 +132,8 @@ class SaveState extends StatelessWidget {
 /// The formatted words being written, and whether they differ from what's kept.
 class Sheet {
   Sheet(Rich rich, {bool reading = false, this.home = '', this.onPicture}) : reading = ValueNotifier(reading) {
-    control = QuillController(
+    final make = home.isEmpty ? QuillController.new : PageControl.new;
+    control = make(
       document: Document.fromJson(rich.ops),
       selection: const TextSelection.collapsed(offset: 0),
       config: QuillControllerConfig(
@@ -411,7 +413,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     );
     if (sheet.home.isEmpty) return typed;
     // Where something that's dragged would come to stand.
-    return DragTarget<Moving>(
+    return FlowPage(loose: (sheet.control as PageControl).loose, style: style, home: sheet.home, focus: sheet.focus, child: DragTarget<Moving>(
       onWillAcceptWithDetails: (d) => identical(d.data.from, sheet.control),
       onMove: (d) => _over(d.offset, d.data),
       onLeave: (_) => _rest(),
@@ -424,7 +426,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
         typed,
         if (_line case final Rect r) Positioned.fromRect(rect: r, child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(color: look.accent, borderRadius: BorderRadius.circular(2))))),
       ]),
-    );
+    ));
   }
 
   // A word held while nothing was being written yet: the editor marks it but
@@ -796,9 +798,7 @@ class _ToolsState extends State<Tools> {
                                 button(Icons.add_link_rounded, 'Link a scripture or publication', () => link(context), strong: true),
                               Flexible(
                                 child: Stack(children: [
-                                  Swap(
-                                    from: .96,
-                                    align: Alignment.centerLeft,
+                                  Morph(
                                     child: SingleChildScrollView(
                                       key: ValueKey(_open),
                                       scrollDirection: Axis.horizontal,
@@ -811,7 +811,7 @@ class _ToolsState extends State<Tools> {
                                 ]),
                               ),
                               button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
-                              if (c.hasRedo) button(Icons.redo_rounded, 'Redo', c.redo),
+                              AnimatedSize(duration: takes(context, 200), curve: Curves.easeInOutCubic, child: c.hasRedo ? button(Icons.redo_rounded, 'Redo', c.redo) : const SizedBox(height: 40)),
                               ]))),
                               if (widget.ark case final a?) SizedBox(width: 30, child: Center(child: SaveState(saved: widget.sheet.saved, ark: a, colour: look.ink.withValues(alpha: .7)))),
                               if (widget.onClose case final f?) button(Icons.close_rounded, 'Close', f),
@@ -1662,13 +1662,6 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     saveNow();
   }
 
-  Future<void> _bubble() async {
-    final c = _sheet.control;
-    if (makeBubbles(c, ark)) return;
-    final all = await askBubbles(context, ark);
-    if (all != null && mounted) insertBubbles(c, all);
-  }
-
   /// One that's there already, or a new one: that's pinned as soon as there's
   /// something in it.
   Future<void> _pin() async {
@@ -1860,7 +1853,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     _sheet.under = below ? Tools.height : 40;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.noteFace, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Bubble', _bubble), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Scripture', () => putLink(context, _sheet)), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(
@@ -1941,7 +1934,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
 
   /// Scrolls in this one that no line in it leads to any more.
   Widget _others(Look look) {
-    final led = {for (final l in _sheet.rich.lines) if (l.part case ScrollPart(:final id)) id}, all = ark.study.within(_id).where((p) => !led.contains(p.id));
+    final led = {for (final p in _sheet.rich.parts) if (p case ScrollPart(:final id)) id}, all = ark.study.within(_id).where((p) => !led.contains(p.id));
     if (all.isEmpty) return const SizedBox.shrink();
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       const Padding(padding: EdgeInsets.only(top: 18), child: Heading('Also in this study', flush: true)),

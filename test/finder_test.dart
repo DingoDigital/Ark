@@ -1,6 +1,7 @@
 import 'package:ark/ark.dart';
 import 'package:ark/finder.dart';
 import 'package:ark/reader/seek.dart';
+import 'package:ark/rich.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -116,6 +117,36 @@ void main() {
     final text = sheet.control.document.toPlainText().split('\n');
     expect(ark.refs(text.first).length, 1, reason: text.first);
     expect(text[1], startsWith('SOME words'));
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the same window puts a bubble in, and turns a written reference into one', (t) async {
+    final (ark, sheet) = await note(t, const Size(1280, 800));
+    Future<void> open_() async {
+      await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+      await settle(t);
+    }
+
+    String shown() => Rich.ops(sheet.control.document.toDelta().toJson()).lines.map((l) => [for (final p in l.pieces) p.part is Bubble ? '(${p.text})' : p.text].join()).join('|');
+    await open_();
+    await look(t, 'gen 1:2');
+    await t.tap(find.text('As a bubble'));
+    await settle(t);
+    await t.tap(find.byTooltip('Insert Genesis 1:2'));
+    await settle(t);
+    expect(shown().split('|').first.trim(), startsWith('Think of this(Genesis 1:2)'));
+    expect(sheet.control.document.toPlainText().split('\n').length, greaterThan(2), reason: 'its words are under it');
+    // As words again, then the cursor on what was written makes a bubble of it.
+    sheet.control.replaceText(0, sheet.control.document.length - 1, 'See Genesis 1:4 now', const TextSelection.collapsed(offset: 8));
+    await settle(t);
+    await open_();
+    await settle(t);
+    await t.tap(find.byType(Switch));
+    await settle(t);
+    await t.tap(find.byTooltip('Insert Genesis 1:4'));
+    await settle(t);
+    expect(shown().replaceAll('  ', ' '), 'See (Genesis 1:4) now');
+    expect(ark.choice('link bubble', false), isTrue);
     expect(t.takeException(), isNull);
   });
 

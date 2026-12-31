@@ -417,7 +417,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                       width: tight ? 92 : 116,
                       child: SingleChildScrollView(
                         padding: EdgeInsets.symmetric(vertical: low ? 4 : 14),
-                        child: Stack(children: [
+                        child: Stack(alignment: Alignment.topCenter, children: [
                           Positioned.fill(
                             child: AnimatedAlign(
                               duration: takes(context, 300),
@@ -425,7 +425,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                               alignment: Alignment(0, _tab.index / (tabs.length - 1) * 2 - 1),
                               child: FractionallySizedBox(
                                 heightFactor: 1 / tabs.length,
-                                child: Align(alignment: Alignment.topCenter, child: Container(width: tight ? 68 : 84, height: low ? 38 : 50, margin: EdgeInsets.only(top: low ? 3 : 10), decoration: BoxDecoration(color: look.railOn, borderRadius: BorderRadius.circular(25)))),
+                                child: Align(alignment: Alignment.topCenter, child: Padding(padding: EdgeInsets.only(top: low ? 3 : 10), child: Container(key: const ValueKey('tab pill'), width: tight ? 68 : 84, height: low ? 38 : 50, decoration: BoxDecoration(color: look.railOn, borderRadius: BorderRadius.circular(25))))),
                               ),
                             ),
                           ),
@@ -437,16 +437,17 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                               label: name,
                               excludeSemantics: true,
                               onTap: () => _go(Tab.values[i]),
-                              child: InkWell(
+                              child: _PillInk(
                                 key: ValueKey('tab $name'),
                                 onTap: () => _go(Tab.values[i]),
-                                borderRadius: look.tileShape,
+                                pill: Size(tight ? 68 : 84, low ? 38 : 50),
+                                top: low ? 3 : 10,
                                 child: Padding(
                                   padding: EdgeInsets.symmetric(vertical: low ? 3 : 10, horizontal: 6),
                                   child: Column(children: [
                                     SizedBox(width: tight ? 68 : 84, height: low ? 38 : 50, child: Center(child: AnimatedScale(scale: _tab.index == i ? 1.08 : 1, duration: Duration(milliseconds: still(context) ? 0 : 260), curve: Curves.easeOutBack, child: taping(Tab.values[i], icon(_tab.index == i ? on : off, _tab.index == i ? look.railOnInk : look.railInk))))),
                                     SizedBox(height: low ? 0 : 5),
-                                    if (!tight && (!low || !one)) FittedBox(child: Text(name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _tab.index == i ? (look.rail == look.page ? look.ink : Colors.white) : look.railInk))),
+                                    if (!tight && (!low || !one)) SizedBox(height: MediaQuery.textScalerOf(context).scale(15.5) * 1.4, child: FittedBox(fit: BoxFit.scaleDown, child: Text(name, style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: _tab.index == i ? (look.rail == look.page ? look.ink : Colors.white) : look.railInk)))),
                                   ]),
                                 ),
                               ),
@@ -772,4 +773,14 @@ class Dashboard extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// All of a tab in the side bar can be tapped, but what lights up under the
+/// mouse is the shape the chosen one has, in the same place.
+class _PillInk extends InkWell {
+  _PillInk({super.key, super.onTap, super.child, required this.pill, required this.top}) : super(borderRadius: BorderRadius.circular(pill.height / 2));
+  final Size pill;
+  final double top;
+  @override
+  RectCallback getRectCallback(RenderBox referenceBox) => () => Rect.fromLTWH((referenceBox.size.width - pill.width) / 2, top, pill.width, pill.height);
 }

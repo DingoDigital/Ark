@@ -164,6 +164,8 @@ void main() {
     Future<void> add(String what) async {
       await t.tap(find.byTooltip('Put something in').hitTestable());
       await settle(t);
+      await t.ensureVisible(find.text(what).last);
+      await settle(t);
       await t.tap(find.text(what).hitTestable().last);
       await settle(t);
     }

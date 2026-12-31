@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'bookmarks.dart';
 import 'bubble.dart';
 import 'jw/place.dart';
 import 'mark_bar.dart';
@@ -89,6 +90,8 @@ mixin Picking<T extends StatefulWidget> on State<T> {
         onNote: k.on.put == null ? null : () => noteOn(k),
         onScroll: pickOnlyLook || k.on.put?.place == null ? null : () => toStudy(k),
         onCopy: () => copy(k),
+        booked: _canBook(k) && markedAt(pickArk, k.on.put!) != null,
+        onBook: k.words.isNotEmpty || !_canBook(k) ? null : () => _book(k),
         onOpen: k.words.isEmpty && k.mark == null && k.on.onOpen != null
             ? () {
                 unpick();
@@ -183,9 +186,17 @@ mixin Picking<T extends StatefulWidget> on State<T> {
       if (p.put != null) Opt(Icons.edit_outlined, 'Write a note', () => noteOn(k)),
       Opt(Icons.copy_rounded, 'Copy', () => copy(k)),
       if (p.put?.place != null) Opt(Icons.bubble_chart_outlined, 'Put it in a study', () => toStudy(k)),
+      if (_canBook(k)) Opt(markedAt(pickArk, p.put!) == null ? Icons.bookmark_add_outlined : Icons.bookmark_remove_outlined, markedAt(pickArk, p.put!) != null ? 'Take the bookmark off' : bible ? 'Bookmark this verse' : 'Bookmark this paragraph', () => _book(k)),
       if (whole && p.onOpen != null) Opt(Icons.open_in_new_rounded, 'Open in JW Library', () => p.onOpen!()),
       if (k.mark != null) ...[null, Opt(Icons.format_color_reset_rounded, 'Take the highlight off', () => remove(k.mark!), grave: true)],
     ]);
+  }
+
+  /// JW Library knows no bookmarks in one's own files.
+  bool _canBook(Picked k) => !pickOnlyLook && k.on.put?.block != null && k.on.put?.place != null && !isOwnPlace(k.on.put!.place!.publication);
+  void _book(Picked k) {
+    unpick();
+    bookmarkHere(context, pickArk, k.on.put!);
   }
 
   void unpick() {

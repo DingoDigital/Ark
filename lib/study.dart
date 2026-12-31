@@ -93,11 +93,16 @@ class Leaf {
   Rich get rich => Rich.on(text, kept, signs: true).rich;
   late final plain = kept == null ? rich.text : text;
 
+  /// The words of what lies free on the page, such as a table.
+  late final laid = kept != null && kept!.contains('"placed"') ? rich.laid : '';
+
   /// The title, or failing that its first words.
   String get name => title.isNotEmpty ? title : plain.trim().isEmpty ? 'No title' : glance(plain.trim().split('\n').first);
   final DateTime changed;
-  late final verses = versesIn('$title\n$plain');
+  late final verses = versesIn('$title\n$plain\n$laid');
 }
+
+String laidIn(Leaf p) => p.laid.isEmpty ? p.plain : '${p.plain}\n${p.laid}';
 
 /// What was typed in a box of a publication, such as above a paragraph of the
 /// Watchtower.
@@ -386,7 +391,7 @@ class Study {
   Future<void>? _making;
   static List<(String, double)> _says(Object x) => switch (x) {
         final Note n => [(n.title, 2.5), (n.tags.join(' '), 2), ('${n.place} ${n.article}', 1.4), (n.text, 1)],
-        final Leaf p => [(p.title, 2.5), (p.tags.join(' '), 2), (p.section, 1.4), (p.plain, 1)],
+        final Leaf p => [(p.title, 2.5), (p.tags.join(' '), 2), (p.section, 1.4), (laidIn(p), 1)],
         _ => const [],
       };
 

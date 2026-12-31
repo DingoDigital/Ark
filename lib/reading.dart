@@ -9,6 +9,7 @@ import 'follow.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'look.dart';
+import 'loose.dart';
 import 'motion.dart';
 import 'parts.dart' show Pill, holds;
 import 'reader/article.dart';
@@ -301,6 +302,7 @@ class RichView extends StatefulWidget {
 }
 
 class _RichViewState extends State<RichView> {
+  Loose? _loose;
   final _taps = <TapGestureRecognizer>[];
 
   void _clear() {
@@ -313,30 +315,38 @@ class _RichViewState extends State<RichView> {
   @override
   void dispose() {
     _clear();
+    _loose?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     _clear();
+    // What lies free, by the line it belongs to.
+    final own = [for (final l in widget.rich.lines) [for (final p in l.pieces) if (p.part case final Placed p) p]], flows = own.any((o) => o.isNotEmpty);
     // Regular, as it's written: the theme's own letters are a little heavier.
     final look = Look.of(context), style = widget.style.copyWith(fontWeight: widget.style.fontWeight ?? FontWeight.w400), size = style.fontSize!, go = Go.maybeOf(context);
+    Widget hung(Widget sign, Widget words) => flows
+        ? FlowHung(room: size * 1.5, sign: sign, words: words)
+        : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: size * 1.5, child: sign), Expanded(child: words)]);
     var n = 0;
-    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    final lines = [
       for (final l in widget.rich.lines)
         () {
           final head = l.block['header'], list = l.block['list'], done = list == 'checked';
           n = list == 'ordered' ? n + 1 : 0;
-          if (l.part case final p?) return PartView(p, style: style, home: widget.home);
+          if (l.part case final p?) {
+            final view = PartView(p, style: style, home: widget.home);
+            return flows ? FlowBelow(child: view) : view;
+          }
           final base = head != null ? style.copyWith(fontSize: headSize(head, size), fontWeight: FontWeight.w700, height: 1.3) : done ? style.copyWith(color: look.quiet, decoration: TextDecoration.lineThrough) : style;
           final cites = go == null ? const <({int start, int end, Object to})>[] : go.ark.refs(l.words);
-          Widget words = Text.rich(
-            TextSpan(children: [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')]),
-            style: base,
-            // As the editor has it, so not a hair moves when the writing starts.
-            strutStyle: StrutStyle.fromTextStyle(base),
-            textAlign: switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null },
-          );
+          final spans = [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: ' ')], align = switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null };
+          // As the editor has it, so not a hair moves when the writing starts.
+          final strut = StrutStyle.fromTextStyle(base), full = DefaultTextStyle.of(context).style.merge(base);
+          Widget words = flows
+              ? FlowText(text: TextSpan(style: full, children: spans), style: full, textAlign: align ?? TextAlign.start, textDirection: TextDirection.ltr, strutStyle: strut, textScaler: MediaQuery.textScalerOf(context), locale: Localizations.maybeLocaleOf(context))
+              : Text.rich(TextSpan(children: spans), style: base, strutStyle: strut, textAlign: align);
           if (head != null) words = Padding(padding: headRoom(head), child: words);
           final indent = size * ((l.block['indent'] as int?) ?? 0);
           if (l.block['blockquote'] == true) {
@@ -345,15 +355,19 @@ class _RichViewState extends State<RichView> {
           if (list == null) return Padding(padding: EdgeInsets.only(left: indent), child: words);
           return Padding(
             padding: EdgeInsets.only(left: indent),
-            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: size * 1.5, child: list == 'checked' || list == 'unchecked'
+            child: hung(
+              list == 'checked' || list == 'unchecked'
                       ? Align(alignment: Alignment.centerLeft, heightFactor: 1, child: Padding(padding: EdgeInsets.only(top: size * .26), child: Icon(done ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent)))
-                      : Text(l.sign(n).trim(), style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700))),
-              Expanded(child: words),
-            ]),
+                      : Text(l.sign(n).trim(), style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)),
+              words,
+            ),
           );
         }(),
-    ]);
+    ];
+    if (!flows) return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: lines);
+    final loose = (_loose ??= Loose())..hold = null;
+    loose.take([for (final o in own) ...o]);
+    return FlowPage(loose: loose, style: style, home: widget.home, child: FlowColumn(loose: loose, own: own, children: lines));
   }
 
   /// The line's pieces, cut where a scripture starts and ends.

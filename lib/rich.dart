@@ -146,6 +146,12 @@ class Rich {
       ];
   String get kept => jsonEncode(ops);
 
+  /// Everything in it besides words, wherever it stands.
+  Iterable<Part> get parts => [for (final l in lines) ...[?l.part, for (final p in l.pieces) ?p.part]].map((p) => p is Placed ? p.part : p);
+
+  /// What the pieces that lie free on the page say.
+  String get laid => [for (final l in lines) for (final p in l.pieces) if (p.part case Placed(:final part)) part.words].join('\n');
+
   /// The words that are written, without the bubbles between them.
   String get written => [for (final l in lines) l.part?.words ?? [for (final p in l.pieces) if (p.part == null) p.text else ' '].join()].join('\n');
 
@@ -345,6 +351,10 @@ sealed class Part {
           return ClipPart(data);
         case 'pin':
           return data.isEmpty ? null : Pin(data);
+        case 'placed':
+          final j = jsonDecode(data) as Map<String, Object?>, part = from(j['part']);
+          double? n(String k) => switch (j[k]) { final num v when v.isFinite => v.toDouble(), _ => null };
+          return part == null || part is Placed ? null : Placed(j['id']! as String, part, x: (n('x') ?? 0).clamp(0, 1), y: max(0, n('y') ?? 0), w: n('w')?.clamp(.02, 1));
         case 'bubble':
           final j = jsonDecode(data) as Map<String, Object?>;
           if (j['pub'] != null) return Bubble(PubCite.fromJson(j));
@@ -420,6 +430,33 @@ class Newfangled extends Small {
 /// What stands among the words, not on a line of its own.
 sealed class Small extends Part {
   const Small();
+}
+
+/// Something that lies free on the page, with the words flowing around it. It
+/// belongs to the paragraph whose first letter it stands before, and goes along
+/// with that; there it takes no room itself.
+///
+/// An Ark that doesn't know this yet keeps it as it is (docs/SYNC.md), so its
+/// words aren't in the text: [laid] has them, for searching.
+class Placed extends Small {
+  const Placed(this.id, this.part, {required this.x, required this.y, this.w});
+  final String id;
+  final Part part;
+
+  /// How far from the left, and how wide, as a share of the column. Without a
+  /// width it's as wide as it is.
+  final double x;
+  final double? w;
+
+  /// How far under the top of its paragraph, in heights of the letters: the
+  /// same on every screen.
+  final double y;
+
+  static double _short(double v) => (v * 10000).round() / 10000;
+  @override
+  Map<String, Object?> get op => {'placed': jsonEncode({'id': id, 'x': _short(x), 'y': _short(y), if (w != null) 'w': _short(w!), 'part': part.op})};
+  @override
+  String get words => '';
 }
 
 /// Marks a place in a study with a sticky note, which a tap brings up. The

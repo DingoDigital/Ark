@@ -228,21 +228,13 @@ Part? partAt(QuillController c, int at) {
   return null;
 }
 
-/// Makes bubbles of the scriptures and publications that are chosen, or that
-/// the cursor is on. False if there are none.
-bool makeBubbles(QuillController c, Ark ark) {
-  final s = c.selection, text = c.document.toPlainText();
-  if (!s.isValid) return false;
-  final from = text.lastIndexOf('\n', s.start == 0 ? 0 : s.start - 1) + 1, end = text.indexOf('\n', s.end), to = end < 0 ? text.length : end;
-  final start = from > s.start ? 0 : from;
-  final on = [for (final r in ark.refs(text.substring(start, to))) if (start + r.start <= s.end && start + r.end >= s.start) r];
-  if (on.isEmpty) return false;
-  for (final r in on.reversed) {
-    c.document.delete(start + r.start, r.end - r.start);
-    c.document.insert(start + r.start, blockOf(Bubble(plain(r.to))));
+/// The reference in [text] that a cursor at [at] is on.
+TextSelection? refAt(Ark ark, String text, int at) {
+  final from = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1, end = text.indexOf('\n', at);
+  for (final r in ark.refs(text.substring(from, end < 0 ? text.length : end))) {
+    if (from + r.start < at && at < from + r.end) return TextSelection(baseOffset: from + r.start, extentOffset: from + r.end);
   }
-  c.updateSelection(TextSelection.collapsed(offset: start + on.first.start + 1), ChangeSource.local);
-  return true;
+  return null;
 }
 
 /// A reference without what it said, which is never kept.
@@ -260,46 +252,6 @@ void insertBubbles(QuillController c, List<Small> all) {
     c.document.insert(at++, ' ');
   }
   c.updateSelection(TextSelection.collapsed(offset: at), ChangeSource.local);
-}
-
-/// Asks what the bubble is of. What's typed shows as it will look.
-Future<List<Bubble>?> askBubbles(BuildContext context, Ark ark) => pop<List<Bubble>>(context: context, builder: (_) => Go.pass(context, _Ask(ark)));
-
-class _Ask extends StatefulWidget {
-  const _Ask(this.ark);
-  final Ark ark;
-  @override
-  State<_Ask> createState() => _AskState();
-}
-
-class _AskState extends State<_Ask> {
-  final _words = TextEditingController();
-  List<Bubble> get _all => [for (final r in widget.ark.refs(_words.text)) Bubble(plain(r.to))];
-
-  @override
-  void dispose() {
-    _words.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context), all = _all;
-    void done() => all.isEmpty ? null : Navigator.pop(context, all);
-    return AlertDialog(
-      scrollable: true,
-      title: const Text('Bubble'),
-      content: SizedBox(
-        width: 400,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          TextField(contextMenuBuilder: wordMenu, controller: _words, autofocus: true, onChanged: (_) => setState(() {}), onSubmitted: (_) => done(), decoration: InputDecoration(hintText: 'Romans 12:1-3', border: OutlineInputBorder(borderRadius: BorderRadius.circular(16)))),
-          const SizedBox(height: 12),
-          if (all.isEmpty) Text('A verse, several, or a publication, such as w18.06 7 ¶16, lff lesson 5 or Song 138.', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)) else Wrap(children: [for (final b in all) BubbleView(b, size: 16)]),
-        ]),
-      ),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')), FilledButton(onPressed: all.isEmpty ? null : done, child: const Text('Put it in'))],
-    );
-  }
 }
 
 /// Which study something goes in: one of them, or '' for a new one.
