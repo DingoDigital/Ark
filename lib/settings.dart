@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
+import 'daily_page.dart';
 import 'backups.dart';
 import 'chapter.dart' show BibleOffer, pickBible;
 import 'audio.dart' show megabytes;
@@ -281,6 +282,7 @@ class SettingsPageState extends State<SettingsPage> {
         _Sized(title: 'Size of the text', under: 'The Bible and publications', value: ark.textSize, min: 14, max: 34, steps: 20, show: (v) => '${v.round()}', onEnd: (v) => ark.choose('letters', v)),
         Pick(title: 'Space between lines', chosen: ark.spacing, all: const [(1.35, 'Snug'), (1.5, 'Normal'), (1.75, 'Airy')], onPick: (v) => ark.choose('spacing', v)),
         Pick(title: 'Letters', chosen: ark.face, all: const [(serif, 'Gentium'), (sans, 'Noto'), (round, 'Nunito')], onPick: (v) => ark.choose('face', v)),
+        Line(icon: Icons.wb_sunny_outlined, title: 'Daily reading', under: ark.daily.plan == null ? 'Set a pace, and keep your place' : 'Your plan, and the days you read', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => openDaily(context, ark)),
         Line(icon: Icons.translate_rounded, title: 'Read the Bible in', under: ark.bibleName(ark.bibleCode), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => pickBible(context, ark)),
         Pick(title: 'Keep the screen on', under: 'While you read or write, after the last touch', chosen: ark.awake.minutes, all: const [(0, 'No'), (10, '10 minutes'), (30, '30 minutes'), (120, '2 hours')], onPick: (v) => ark.choose('awake', v).then((_) => ark.awake.look())),
         if (c.of > 0)

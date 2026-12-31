@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'ark.dart';
 import 'awake.dart';
 import 'bookmarks.dart';
+import 'daily_page.dart';
 import 'follow.dart';
 import 'jw/place.dart';
 import 'look.dart';
@@ -155,6 +156,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
                 if (bible == null) Padding(padding: const EdgeInsets.fromLTRB(12, 4, 0, 12), child: BibleOffer(ark: ark)) else if (text == null) Padding(padding: const EdgeInsets.all(24), child: Text('This Bible doesn\'t have this book yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
                 if (empty && had == null) Padding(padding: const EdgeInsets.all(24), child: Text('Nothing in this chapter yet.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
               ],
+              bottom: [DailyFoot(ark: ark, book: _book, chapter: _chapter)],
               all: [
                 for (final v in verses)
                   Passage(

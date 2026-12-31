@@ -16,6 +16,8 @@ import 'book_map.dart';
 import 'browse.dart';
 import 'chapter.dart';
 import 'cover.dart';
+import 'daily.dart';
+import 'daily_page.dart';
 import 'desktop.dart';
 import 'follow.dart';
 import 'go.dart';
@@ -568,7 +570,7 @@ class BibleTabState extends State<BibleTab> {
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
             final books = Scaffold(
               appBar: AppBar(title: const Big('Bible'), actions: [if (!_wide) BibleButton(ark: ark), Tops([IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FindPage(ark: ark, only: const {Among.bible}))))])]),
-              body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), below: [
+              body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), above: [_daily(context, ark)], below: [
                 if (marks.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 22), child: Heading('Bookmarks', flush: true)),
                 if (marks.isNotEmpty)
                   Panel(
@@ -585,6 +587,24 @@ class BibleTabState extends State<BibleTab> {
           },
         );
       });
+}
+
+Widget _daily(BuildContext context, Ark ark) {
+  final d = ark.daily;
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 18),
+    child: Panel(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Line(
+        icon: Icons.wb_sunny_rounded,
+        tone: 3,
+        title: 'Daily reading',
+        under: d.plan == null ? 'Set a pace, and keep your place' : d.finished ? 'All of it is read' : d.doneToday ? 'Done for today' : Chapters.names(d.open, d.bible),
+        end: Icon(Icons.chevron_right_rounded, color: Look.of(context).quiet),
+        onTap: () => openDaily(context, ark),
+      ),
+    ),
+  );
 }
 
 /// The front page: what's used most, and where things were left.
@@ -650,6 +670,7 @@ class Dashboard extends StatelessWidget {
                     ),
                     gap,
                   ],
+                  if (ark.daily.plan != null) ...[DailyCard(ark: ark), gap],
                   pair(_reading(context, look, reading), ThisWeek(ark: ark)),
                   gap,
                   pair(_recent(context, look), _pages(context, look), left: 4, right: 3),
@@ -720,6 +741,7 @@ class Dashboard extends StatelessWidget {
             ),
           ),
         if (all.length > 1) Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: Wrap(spacing: 6, runSpacing: 6, children: [for (final r in all.skip(1).take(3)) Pill(r.title, onTap: () => _open(context, r))])),
+        if (ark.daily.plan == null) Padding(padding: const EdgeInsets.only(top: 6), child: Line(icon: Icons.wb_sunny_rounded, tone: 3, title: 'Daily Bible reading', under: 'Set a pace, and keep your place', onTap: () => openDaily(context, ark))),
       ]),
     );
   }

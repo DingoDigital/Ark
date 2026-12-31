@@ -46,6 +46,7 @@ final List<Setting> settings = [
     (Room.safety, 'Take everything out', 'export html web pages zip files folder leave download'),
     (Room.safety, 'Lock Ark', 'password pin fingerprint face security private'),
     (Room.safety, 'Recovery key', 'password code lost security'),
+    (Room.reading, 'Daily reading', 'plan schedule bible every day calendar pace'),
     (Room.look, 'Light or dark', 'theme night mode black sunset automatic'),
     (Room.look, 'Evening light', 'blue light filter dark warm red night shift eyes sunset'),
     (Room.look, 'Size of the app', 'zoom scale bigger smaller larger font text'),

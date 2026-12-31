@@ -485,7 +485,7 @@ Future<bool> ask(BuildContext context, String title, String text, {required Stri
     ) ??
     false;
 
-const _months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const monthNames = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 /// Today, Yesterday, 12 December, or 12 December 2024 in another year.
 String dayName(DateTime d, DateTime now) {
@@ -493,7 +493,7 @@ String dayName(DateTime d, DateTime now) {
   final days = DateTime.utc(now.year, now.month, now.day).difference(DateTime.utc(l.year, l.month, l.day)).inDays;
   if (days == 0) return 'Today';
   if (days == 1) return 'Yesterday';
-  return '${l.day} ${_months[l.month - 1]}${l.year == now.year ? '' : ' ${l.year}'}';
+  return '${l.day} ${monthNames[l.month - 1]}${l.year == now.year ? '' : ' ${l.year}'}';
 }
 
 /// "3 notes, 1 highlight".

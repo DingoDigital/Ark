@@ -34,6 +34,7 @@ import 'scripture.dart';
 import 'search.dart' show realWord;
 import 'sound.dart';
 import 'spell.dart';
+import 'daily.dart';
 import 'copies.dart';
 import 'study.dart';
 import 'recount.dart';
@@ -241,6 +242,7 @@ class Ark extends ChangeNotifier {
   }
 
   Study? _study;
+  Daily? _daily;
 
   /// What's being written this moment. It shows already: nobody waits for the
   /// disk. One that couldn't be written keeps showing, so the words can still
@@ -248,18 +250,34 @@ class Ark extends ChangeNotifier {
   final _onWay = <List<Edit>>[];
   Future<void> _through(List<Edit> edits, Future<void> Function() write) async {
     _onWay.add(edits);
-    _study = null;
+    _study = _daily = null;
     notifyListeners();
     await write();
     _onWay.remove(edits);
   }
 
   Study get study => _study ??= Study.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), own: {for (final f in own) for (final p in f.parts) p.document: p.title});
+
+  /// Daily reading: the plan and what was read (daily.dart).
+  Daily get daily {
+    final now = DateTime.now();
+    if (_daily case final d? when d.today == dayOf(now) && identical(d.bible, bible)) return d;
+    return _daily = Daily.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), bible: bible, now: now);
+  }
+
+  Future<void> setPlan(Plan? p) => save([(kind: 'setting', id: 'reading', fields: p?.fields ?? const {'off': true})]);
+
+  /// [some] chapters were read on [day], or not after all.
+  Future<void> markRead(Iterable<int> some, {DateTime? day, bool on = true, bool whole = false}) {
+    final d = daily, at = day ?? d.today;
+    return save([(kind: 'setting', id: 'read ${dayKey(at)}', fields: d.mark(at, some, on: on, whole: whole))]);
+  }
+
   List<Conflict>? _questions;
   List<Conflict> get questions => _questions ??= records.conflicts;
 
   void _changed() {
-    _study = _questions = null;
+    _study = _daily = _questions = null;
     _tellWords();
     notifyListeners();
   }
@@ -307,7 +325,7 @@ class Ark extends ChangeNotifier {
       await v.write([(kind: 'setting', id: 'from:$id', fields: {'name': Platform.isWindows ? 'Windows' : 'Phone'})]);
     }
     locked = lock;
-    _study = _questions = null;
+    _study = _daily = _questions = null;
     _onWay.clear();
     _ownChanged();
     _to(Stage.open);

@@ -5,6 +5,8 @@ import 'dart:ui' as ui;
 
 import 'package:ark/title_bar.dart';
 import 'package:ark/answer.dart';
+import 'package:ark/daily.dart';
+import 'package:ark/daily_page.dart';
 import 'package:ark/proof.dart';
 import 'package:ark/safe.dart';
 import 'package:ark/taking_out.dart';
@@ -903,6 +905,58 @@ void main() {
         await shot(t, '$name-58-keys');
         await t.tap(find.text('Close'));
         await settle(t);
+      });
+      await part('daily', () async {
+        final nav = t.state<NavigatorState>(find.byType(Navigator).last);
+        await go('Bible');
+        await shot(t, '$name-D0-daily-bible');
+        await go('Home');
+        nav.push(MaterialPageRoute<void>(builder: (_) => DailyPage(ark: ark))).ignore();
+        await settle(t);
+        await shot(t, '$name-D1-daily-plan');
+        await back();
+        await t.runAsync(() async {
+          final now = dayOf(DateTime.now());
+          await ark.setPlan(Plan(from: 0, to: Chapters.all.length - 1, start: 0, begun: dayAfter(now, -40), amount: 3));
+          var c = 0;
+          for (var i = 40; i > 0; i--) {
+            if (const {4, 11, 12, 25, 33}.contains(i)) continue;
+            await ark.markRead([c, c + 1, if (i != 9) c + 2], day: dayAfter(now, -i), whole: i != 9);
+            c += i == 9 ? 2 : 3;
+          }
+          await ark.markRead([c]);
+        });
+        await go('Home');
+        await shot(t, '$name-D2-daily-home');
+        nav.push(MaterialPageRoute<void>(builder: (_) => DailyPage(ark: ark))).ignore();
+        await settle(t);
+        await shot(t, '$name-D3-daily');
+        if (!wide) {
+          await t.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, -520));
+          await settle(t);
+          await shot(t, '$name-D4-daily-low');
+          await t.drag(find.byType(Scrollable).hitTestable().last, const Offset(0, 900));
+          await settle(t);
+        }
+        await t.tap(find.text('I\'ve read it'));
+        await settle(t);
+        await shot(t, '$name-D5-daily-done');
+        ScaffoldMessenger.of(t.element(find.byType(DailyPage))).clearSnackBars();
+        await t.ensureVisible(find.text('16').last);
+        await settle(t);
+        await t.tap(find.text('16').hitTestable().last);
+        await settle(t);
+        await shot(t, '$name-D6-daily-day');
+        await back();
+        await back();
+        await t.runAsync(() => ark.markRead([ark.daily.portion.last], on: false));
+        await settle(t);
+        await t.tap(find.widgetWithText(FilledButton, 'Read'));
+        await settle(t);
+        await t.fling(find.byType(Scrollable).hitTestable().last, const Offset(0, -9000), 9000);
+        await settle(t);
+        await shot(t, '$name-D7-daily-foot');
+        await go('Home');
       });
       await part('safe', () async {
         final nav = t.state<NavigatorState>(find.byType(Navigator).last), now = DateTime.now().millisecondsSinceEpoch, day = 86400000;
