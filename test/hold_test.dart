@@ -20,11 +20,13 @@ void main() {
   Future<Ark> notes(WidgetTester t, Size size, {bool bible = false}) async {
     final ark = await open(t, size, samples: false, bible: bible);
     await t.runAsync(() async {
-      await ark.saveNote('a', title: 'First note', text: 'See Romans 1:2', put: Put(Place.verse(45, 1), block: const [2, 1]));
       await ark.saveNote('b', title: 'Second note', text: 'Lamp', add: {'Hope', 'Faith'});
       await ark.savePage('s', title: 'My study', text: 'One\nTwo', section: '');
       await ark.savePage('p', title: 'Slip', text: 'x', sticky: true, colour: 2, section: '');
       await ark.savePage('q', title: 'Other', text: 'boat', sticky: true, section: '');
+      // The newest by a full second, so it's near the top, on any screen.
+      await Future<void>.delayed(const Duration(milliseconds: 1100));
+      await ark.saveNote('a', title: 'First note', text: 'See Romans 1:2', put: Put(Place.verse(45, 1), block: const [2, 1]));
     });
     return ark;
   }
@@ -39,6 +41,7 @@ void main() {
         await settle(t, until: () => find.text(name).evaluate().isNotEmpty);
         // Written at the same moment, either can be the last in the list.
         await t.ensureVisible(find.text(name).first);
+        await settle(t);
         wide ? await t.tap(find.text(name).hitTestable().first, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse) : await t.longPress(find.text(name).hitTestable().first);
         await settle(t);
         expect(find.byType(MenuCard), findsOneWidget);
