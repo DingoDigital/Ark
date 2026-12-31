@@ -409,7 +409,6 @@ List<Object?> citeOptions(BuildContext context, Ark ark, Object c) {
     Opt(Icons.picture_in_picture_alt_rounded, 'Look it up here', () => go.open(c)),
     if (c is Cite) Opt(Icons.menu_book_rounded, 'Open in the Bible', () => go.verse(c.book, c.chapter, c.verses.isEmpty ? null : c.first)),
     if (c is PubCite && c.document != null) Opt(Icons.auto_stories_rounded, 'Open the article', () => go.document(c.publication, c.document!, paragraph: c.first)),
-    if (c is Cite) Opt(Icons.edit_outlined, 'Write a note there', () => openJot(context, ark, put: putAt(c))),
     Opt(Icons.copy_rounded, 'Copy the reference', () => copyWords(context, c is PubCite ? c.name : (c as Cite).name)),
     if (c is Cite && c.verses.isNotEmpty && ark.bible != null) Opt(Icons.format_quote_rounded, 'Copy the words', () {
       final all = ark.bible!.chapter(c.book, c.chapter), v = [for (final k in all.keys) if (c.has(k)) all[k]!.trim()];

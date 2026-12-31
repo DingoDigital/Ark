@@ -1567,58 +1567,6 @@ Future<void> openJot(BuildContext context, Ark ark, {Note? note, Put? put, Strin
 /// Where a note on a scripture goes: its first verse.
 Put putAt(Cite c) => Put(jw.Place.verse(c.book, c.chapter), block: c.verses.isEmpty ? null : [2, c.first]);
 
-/// A pen on a scripture's bubble: over its end while the mouse is on it, so
-/// nothing moves. With a finger it's in what holding the bubble shows.
-class Penned extends StatefulWidget {
-  const Penned({super.key, required this.cite, required this.child});
-  final Object cite;
-  final Widget child;
-  @override
-  State<Penned> createState() => _PennedState();
-}
-
-class _PennedState extends State<Penned> {
-  bool _over = false;
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.cite, ark = Go.of(context).ark;
-    List<Object?> all() => citeOptions(context, ark, c);
-    if (c is! Cite) return Held(all: all, title: () => (c as dynamic).name as String, child: widget.child);
-    final look = Look.of(context);
-    void jot() => openJot(context, ark, put: putAt(c)).ignore();
-    return MouseRegion(
-      onEnter: (_) => setState(() => _over = true),
-      onExit: (_) => setState(() => _over = false),
-      child: Held(
-        all: all,
-        title: () => c.name,
-        child: Stack(children: [
-          widget.child,
-          Positioned(
-            right: 3,
-            top: 3,
-            bottom: 3,
-            child: IgnorePointer(
-              ignoring: !_over,
-              child: AnimatedOpacity(
-                opacity: _over ? .92 : 0,
-                duration: takes(context, 140),
-                child: AspectRatio(
-                  aspectRatio: 1,
-                  child: Tooltip(
-                    message: 'Write a note at ${c.name}',
-                    child: Material(color: look.accent, shape: const CircleBorder(), clipBehavior: Clip.antiAlias, child: InkWell(onTap: jot, child: Icon(Icons.edit_rounded, size: 16, color: look.dark ? Colors.black87 : Colors.white))),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ]),
-      ),
-    );
-  }
-}
-
 /// The two lists a small note can have.
 class Lists extends StatelessWidget {
   const Lists({super.key, required this.sheet});

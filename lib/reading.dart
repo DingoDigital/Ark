@@ -17,12 +17,12 @@ import 'reader/words.dart';
 import 'rich.dart';
 import 'scripture.dart';
 import 'study.dart';
-import 'writing.dart' show Penned;
+import 'options.dart';
 
 /// A verse or paragraph with its highlights on the words themselves. In a
 /// selection area its words can be chosen, and a tap on a highlight tells.
 class MarkedText extends StatefulWidget {
-  const MarkedText({super.key, required this.block, required this.style, this.marks = const [], this.count = Count.usual, this.onLink, this.onMark, this.onLine, this.registrar});
+  const MarkedText({super.key, required this.block, required this.style, this.marks = const [], this.count = Count.usual, this.onLink, this.onMark, this.onLine, this.onMenu, this.registrar});
   final Block block;
   final TextStyle style;
   final List<Mark> marks;
@@ -32,6 +32,9 @@ class MarkedText extends StatefulWidget {
 
   /// A tap beside links and highlights, and where on the screen it was.
   final ValueChanged<Offset>? onLine;
+
+  /// A right click: on which highlight, if any, and where on the screen.
+  final void Function(Mark?, Offset)? onMenu;
 
   /// Where chosen words are kept track of. Null: they can't be chosen.
   final SelectionRegistrar? registrar;
@@ -45,7 +48,7 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
   Set<String> _new = const {};
   List<Mark> _leaving = const [];
   Map<String, int> _was = const {};
-  ({Offset at, Duration when})? _down;
+  ({Offset at, Duration when, bool menu})? _down;
 
   void _clear() {
     for (final t in _taps) {
@@ -100,9 +103,13 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
   void _up(PointerUpEvent e) {
     final d = _down, p = _drawn;
     _down = null;
-    if (d == null || p == null || (e.position - d.at).distance > 8 || e.timeStamp - d.when > const Duration(milliseconds: 400)) return;
+    if (d == null || p == null || (e.position - d.at).distance > 8 || !d.menu && e.timeStamp - d.when > const Duration(milliseconds: 400)) return;
     final here = p.globalToLocal(e.position), i = p.getPositionForOffset(here).offset;
     bool on(int from, int to) => p.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to)).any((b) => b.toRect().inflate(3).contains(here));
+    if (d.menu) {
+      final m = [for (final m in widget.marks.reversed) if (letters(m) case (final a, final b) when on(a, b)) m].firstOrNull;
+      return widget.onMenu?.call(m, e.position);
+    }
     // A link stays a link, also in a highlight.
     var at = 0;
     for (final r in widget.block.runs) {
@@ -152,7 +159,7 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
             child: MouseRegion(
               cursor: SystemMouseCursors.text,
               child: Listener(
-                onPointerDown: (e) => _down = e.buttons == kPrimaryButton ? (at: e.position, when: e.timeStamp) : null,
+                onPointerDown: (e) => _down = e.buttons == kPrimaryButton || e.buttons == kSecondaryButton ? (at: e.position, when: e.timeStamp, menu: e.buttons == kSecondaryButton) : null,
                 onPointerUp: _up,
                 child: Builder(builder: text),
               ),
@@ -449,7 +456,7 @@ class _CitesState extends State<Cites> {
         if (open)
           Padding(
             padding: EdgeInsets.only(top: all.length > 3 || ark.citesOpen != null ? 4 : 0),
-            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Penned(cite: c, child: Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c)))]),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Held(all: () => citeOptions(context, ark, c), title: () => c is PubCite ? c.name : (c as Cite).name, child: Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c)))]),
           ),
       ]),
     );

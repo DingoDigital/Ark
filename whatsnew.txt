@@ -1,6 +1,6 @@
 Search understands much more: wrong spelling, words out of order, half a memory of a story. It looks through your notes, the Bible and publications together, or only one of them.
-A right click, or holding with a finger, shows what can be done with a note, study, folder, tag, recording or scripture, and every menu has Ark's own look.
-A pen on scriptures and in the floating boxes writes a quick note there. Notes grow smoothly to the whole screen, their colours are behind a palette, and all your tags are one tap away.
+A right click, or holding with a finger, shows what can be done with a verse, highlight, note, study, folder, tag or recording, and every menu has Ark's own look.
+A pen in the floating boxes writes a quick note at that verse or paragraph. Notes grow smoothly to the whole screen, their colours are behind a palette, and all your tags are one tap away.
 The Library can show only what you use. Browse shows your pictures and leaves out ticked boxes.
 Windows has a title bar and an installer of its own.
 Mended: a tag, folder or colour changed right after opening something is always kept.

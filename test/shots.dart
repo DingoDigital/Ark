@@ -31,7 +31,7 @@ import 'package:ark/rich.dart';
 import 'package:ark/tags.dart';
 import 'package:ark/playlist.dart';
 import 'package:ark/vault/vault.dart' show NewerArk;
-import 'package:ark/writing.dart' show PageEditor, Penned, SheetField;
+import 'package:ark/writing.dart' show PageEditor, SheetField;
 import 'package:ark/update.dart';
 import 'package:ark/verse_box.dart';
 import 'package:flutter/gestures.dart';
@@ -358,6 +358,21 @@ void main() {
         await shot(t, '$name-02-bible');
         if (!wide) await tab('Ro');
         await shot(t, '$name-03-chapter');
+        if (wide) {
+          final v = find.byType(MarkedText).hitTestable().at(2), a = t.getTopLeft(v) + const Offset(60, 14);
+          await t.tapAt(a, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+          await shot(t, '$name-03b-verse-menu');
+          await t.tapAt(const Offset(1100, 700));
+          await settle(t);
+          final g = await t.startGesture(a, kind: PointerDeviceKind.mouse);
+          await g.moveBy(const Offset(120, 0));
+          await g.up();
+          await shot(t, '$name-03c-chosen');
+          await t.tapAt(a + const Offset(50, 0), buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+          await shot(t, '$name-03d-chosen-menu');
+          await t.tapAt(const Offset(1100, 700));
+          await settle(t);
+        }
         await t.tap(find.bySemanticsLabel('Verse 2, write a note').hitTestable().first);
         await shot(t, '$name-04-new-note');
         await t.tap(find.byType(BibleButton).hitTestable().first);
@@ -504,21 +519,6 @@ void main() {
         await shot(t, '$name-13e-words');
         await t.tapAt(wide ? const Offset(1262, 640) : const Offset(4, 300));
         await settle(t);
-        if (find.byType(Penned).evaluate().isNotEmpty) await t.ensureVisible(find.byType(Penned).first);
-        await settle(t);
-        final p = find.byType(Penned).hitTestable();
-        if (p.evaluate().isNotEmpty) {
-          final m = await t.createGesture(kind: PointerDeviceKind.mouse);
-          wide ? await m.moveTo(t.getCenter(p.first)) : await m.addPointer(location: t.getCenter(p.first));
-          await shot(t, '$name-13f-pen');
-          wide ? await t.tap(find.descendant(of: find.byType(Penned), matching: find.byIcon(Icons.edit_rounded)).hitTestable().first) : null;
-          await shot(t, '$name-13g-jot');
-          await m.removePointer();
-          if (wide) {
-            await t.tap(find.byTooltip('Close').hitTestable().last);
-            await settle(t);
-          }
-        }
         deskMenus = false;
         if (!wide) await back();
         await tab('A made-up talk');

@@ -327,6 +327,34 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     _later(() => setState(() => _picked = (on: p, words: const [], solid: const {}, text: p.block!.text, at: _onPage(Rect.fromCenter(center: at, width: 2, height: widget.ark.letters * 1.5)), mark: null)));
   }
 
+  void _copy(_Picked k) {
+    final whole = k.words.isEmpty && k.mark == null;
+    _unpick();
+    if (whole && k.on.onCopy != null) return k.on.onCopy!();
+    Clipboard.setData(ClipboardData(text: k.text));
+    say(context, 'Copied.');
+  }
+
+  /// A right click: what's chosen, the highlight under the mouse, or else the
+  /// whole verse or paragraph.
+  void _menu(Passage p, Mark? m, Offset at) {
+    final up = _wasUp, b = p.block;
+    if (b == null || widget.preview) return;
+    final count = widget.ark.counting.count, s = m == null ? null : count.span(b.text, m.start, m.end, skip: b.skip);
+    final k = up != null && up.words.isNotEmpty ? up : (on: p, words: const <Words>[], solid: const <int, List<bool>>{}, text: s == null ? b.text : b.text.substring(s.$1, s.$2), at: Rect.zero, mark: s == null ? null : m);
+    final whole = k.words.isEmpty && k.mark == null, all = whole && widget.canMark && p.put?.block != null ? count.touched(b.text, 0, b.text.length, skip: b.skip) : null;
+    final _Picked marked = all == null ? k : (on: p, words: [[...p.put!.block!, all.first, all.last]], solid: {p.id: count.solid(b.text, skip: b.skip)}, text: k.text, at: k.at, mark: null);
+    final bible = p.put?.place?.isBible ?? false;
+    showOptions(context, at, title: whole ? (bible ? 'The whole verse' : 'The whole paragraph') : k.mark != null ? 'The highlight' : 'The chosen words', [
+      if (k.mark != null || marked.words.isNotEmpty && widget.canMark) ...[OptColours(k.mark?.colour ?? 0, (c) => _colour(marked, c), none: false), null],
+      if (p.put != null) Opt(Icons.edit_outlined, 'Write a note', () => _noteOn(k)),
+      Opt(Icons.copy_rounded, 'Copy', () => _copy(k)),
+      if (p.put?.place != null) Opt(Icons.bubble_chart_outlined, 'Put it in a study', () => _toScroll(k)),
+      if (whole && p.onOpen != null) Opt(Icons.open_in_new_rounded, 'Open in JW Library', () => p.onOpen!()),
+      if (k.mark != null) ...[null, Opt(Icons.format_color_reset_rounded, 'Take the highlight off', () => _remove(k.mark!), grave: true)],
+    ]);
+  }
+
   void _unpick() {
     _area.currentState?.selectableRegion.clearSelection();
     _live.currentState?.clear();
@@ -569,13 +597,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
                     onColour: k.mark == null && (k.words.isEmpty || !widget.canMark) ? null : (c) => _colour(k, c),
                     onNote: () => _noteOn(k),
                     onScroll: widget.preview || k.on.put?.place == null ? null : () => _toScroll(k),
-                    onCopy: () {
-                      final whole = k.words.isEmpty && k.mark == null;
-                      _unpick();
-                      if (whole && k.on.onCopy != null) return k.on.onCopy!();
-                      Clipboard.setData(ClipboardData(text: k.text));
-                      say(context, 'Copied.');
-                    },
+                    onCopy: () => _copy(k),
                     onOpen: k.words.isEmpty && k.mark == null && k.on.onOpen != null
                         ? () {
                             _unpick();
@@ -615,6 +637,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
       refs: widget.ark.refs,
       onRef: Go.of(context).open,
       onLine: (pid, at) => _line(by[pid]!, at),
+      onMenu: (pid, m, at) => _menu(by[pid]!, m, at),
     );
   }
 
@@ -786,6 +809,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
         registrar: p.put?.block == null ? null : here,
         onMark: (m) => _tapped(_now(i, p), m),
         onLine: (at) => _line(_now(i, p), at),
+        onMenu: (m, at) => _menu(_now(i, p), m, at),
         block: b,
         style: style,
         marks: p.marks,

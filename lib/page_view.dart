@@ -20,7 +20,7 @@ typedef Bit = ({int pid, int from, int to});
 /// finger on a word, or dragging with a mouse, chooses words; the bar with the
 /// colours and the notes are the same as beside any other text.
 class LivePage extends StatefulWidget {
-  const LivePage({super.key, required this.blocks, required this.plan, required this.draw, required this.marks, required this.count, required this.zoom, required this.scroll, required this.onStart, required this.onPick, required this.onMark, required this.onLine, this.refs = _none, this.onRef});
+  const LivePage({super.key, required this.blocks, required this.plan, required this.draw, required this.marks, required this.count, required this.zoom, required this.scroll, required this.onStart, required this.onPick, required this.onMark, required this.onLine, this.onMenu, this.refs = _none, this.onRef});
   static List<({int start, int end, Object to})> _none(String text) => const [];
   final List<Block> blocks;
   final PagePlan plan;
@@ -38,6 +38,9 @@ class LivePage extends StatefulWidget {
   final void Function(List<Bit> bits, Rect at) onPick;
   final void Function(Mark mark, Rect at) onMark;
   final void Function(int pid, Offset at) onLine;
+
+  /// A right click, on a paragraph or one of its highlights.
+  final void Function(int pid, Mark? mark, Offset at)? onMenu;
 
   /// What a text refers to, and a tap on one.
   final List<({int start, int end, Object to})> Function(String text) refs;
@@ -215,6 +218,11 @@ class LivePageState extends State<LivePage> with SingleTickerProviderStateMixin 
     if (s != null) widget.onLine(_blocks[s.block].pid!, global);
   }
 
+  void _menu(Offset global) {
+    final at = _onPaper(global), s = _near(at, within: 24), m = widget.marks.reversed.where((m) => _of(m).any((r) => r.inflate(2).contains(at))).firstOrNull;
+    if (m != null || s != null) widget.onMenu?.call(m?.verse ?? _blocks[s!.block].pid!, m, global);
+  }
+
   List<Rect> _of(Mark m) {
     final b = _blocks.where((b) => b.pid == m.verse).firstOrNull, s = b == null ? null : widget.count.span(b.text, m.start, m.end, skip: b.skip);
     return s == null ? const [] : _lines(m.verse, s.$1, s.$2);
@@ -276,7 +284,9 @@ class LivePageState extends State<LivePage> with SingleTickerProviderStateMixin 
               scrollDirection: Axis.horizontal,
               child: RawGestureDetector(
                 gestures: {
-                  TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(TapGestureRecognizer.new, (g) => g.onTapUp = (d) => _tap(d.globalPosition)),
+                  TapGestureRecognizer: GestureRecognizerFactoryWithHandlers<TapGestureRecognizer>(TapGestureRecognizer.new, (g) => g
+                    ..onTapUp = ((d) => _tap(d.globalPosition))
+                    ..onSecondaryTapUp = (d) => _menu(d.globalPosition)),
                   LongPressGestureRecognizer: GestureRecognizerFactoryWithHandlers<LongPressGestureRecognizer>(
                     () => LongPressGestureRecognizer(supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus, PointerDeviceKind.invertedStylus}),
                     (g) => g

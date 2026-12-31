@@ -205,9 +205,9 @@
 69. [~] 2026-12-31. Notes: going to the whole screen is one smooth movement; no scrolling far past
    the end; the colour behind a palette button; the New tag chip as wide as its words and
    staying on its line; "All tags" as the last suggestion, opening all of them.
-70. [~] 2026-12-31. A pen on a scripture's bubble (shows on hovering, over it, without changing its
-   size) and in a floating box beside "Open": a small floating note at that verse,
-   then on with the note one was in.
+70. [~] 2026-12-31. A pen in a floating box beside "Open": a small floating note at that verse,
+   then on with the note one was in. The one on hovering a scripture's bubble was tried and
+   taken off again: the box is the only way (Luca).
 71. [ ] 2026-12-31. The text in a floating box can be marked and noted like the page itself.
 72. [ ] 2026-12-31. Studies: linking and bubbles are one window, with the rich search, put in as
    words or as a bubble. Bubbles, pictures and tables go anywhere and take any size,

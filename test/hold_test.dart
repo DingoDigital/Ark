@@ -1,8 +1,10 @@
 import 'package:ark/ark.dart';
 import 'package:ark/bubble.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/mark_bar.dart';
 import 'package:ark/options.dart';
 import 'package:ark/parts.dart';
+import 'package:ark/reading.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -121,20 +123,18 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
-  testWidgets('a pen on a scripture writes a note there, over the one that is open', (t) async {
+  testWidgets('a scripture is looked up in a box, and a note written there, over the one that is open', (t) async {
     final ark = await notes(t, surface, bible: true);
     await to(t, 'Notes');
     await settle(t, until: () => find.text('First note').hitTestable().evaluate().isNotEmpty);
     await t.tap(find.text('First note').hitTestable().first);
     await settle(t);
-    final chip = find.byType(Penned), was = t.getSize(chip), mouse = await t.createGesture(kind: PointerDeviceKind.mouse);
-    await mouse.addPointer(location: Offset.zero);
-    addTearDown(mouse.removePointer);
-    expect(find.descendant(of: chip, matching: find.byIcon(Icons.edit_rounded)).hitTestable(), findsNothing);
-    await mouse.moveTo(t.getCenter(chip));
-    await settle(t);
-    expect(t.getSize(chip), was);
-    await t.tap(find.descendant(of: chip, matching: find.byIcon(Icons.edit_rounded)).hitTestable());
+    final chip = find.widgetWithText(Pill, 'Romans 1:2').hitTestable();
+    // Nothing on the scripture itself but opening it.
+    expect(find.descendant(of: chip, matching: find.byIcon(Icons.edit_rounded)), findsNothing);
+    await t.tap(chip.first);
+    await settle(t, until: () => find.byTooltip('Write a note here').evaluate().isNotEmpty);
+    await t.tap(find.byTooltip('Write a note here').hitTestable());
     await settle(t);
     expect(find.descendant(of: find.byType(Dialog), matching: find.text('Romans 1:2')), findsOneWidget);
     await t.enterText(find.descendant(of: find.byType(Dialog), matching: find.byType(TextField)).first, 'Jotted');
@@ -181,6 +181,38 @@ void main() {
     await t.tap(find.descendant(of: find.byType(PinView), matching: find.text('Second note')));
     await settle(t);
     expect(find.descendant(of: find.byType(Dialog), matching: find.byType(NoteForm)), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a right click on the text of the Bible marks, notes and copies', (t) async {
+    final ark = await notes(t, surface, bible: true);
+    await to(t, 'Bible');
+    final verse = find.byType(MarkedText).hitTestable();
+    await settle(t, until: () => verse.evaluate().isNotEmpty);
+    final had = ark.study.marks.length, at = t.getTopLeft(verse.first) + const Offset(40, 14);
+    Future<void> menu() async {
+      await t.tapAt(at, buttons: kSecondaryMouseButton, kind: PointerDeviceKind.mouse);
+      await settle(t);
+      expect(find.byType(MenuCard), findsOneWidget);
+      expect(find.byType(MarkBar), findsNothing);
+    }
+
+    Finder one(String s) => find.descendant(of: find.byType(MenuCard), matching: find.text(s));
+    await menu();
+    expect(one('The whole verse'), findsOneWidget);
+    expect(one('Take the highlight off'), findsNothing);
+    await t.tap(find.descendant(of: find.byType(MenuCard), matching: find.bySemanticsLabel('Green')));
+    await settle(t, until: () => ark.study.marks.length > had);
+    expect(ark.study.marks.length, had + 1);
+    await menu();
+    expect(one('The highlight'), findsOneWidget);
+    await t.tap(one('Take the highlight off'));
+    await settle(t, until: () => ark.study.marks.length == had);
+    expect(ark.study.marks.length, had);
+    await menu();
+    await t.tap(one('Write a note'));
+    await settle(t);
+    expect(find.byType(NoteForm), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
