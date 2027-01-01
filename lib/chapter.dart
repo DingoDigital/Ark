@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'bible_looks.dart' show ColourStrip;
 import 'awake.dart';
 import 'bookmarks.dart';
 import 'daily_page.dart';
@@ -107,7 +108,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
   /// Up to 150 of them, which only change when one gets its first note.
   (int, String, Widget)? _row;
   Widget _strip(Set<int> used, Widget Function() make) {
-    final now = (used.toList()..sort()).join(' ');
+    final study = widget.ark.study, now = [for (final c in used.toList()..sort()) '$c ${widget.ark.choice('chapter colours', true) ? study.chapterColours(_book, c) : ''}'].join(' ');
     if (_row case (final c, final had, final it) when c == _chapter && had == now) return it;
     final it = make();
     _row = (_chapter, now, it);
@@ -116,6 +117,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
 
   Widget _page(BuildContext context) {
     final look = Look.of(context), book = books[_book - 1], ark = widget.ark, study = ark.study;
+    final show = ark.choice('chapter colours', true);
     final bible = ark.bible, used = study.chaptersIn(book.number), had = bible?.chapter(_book, _chapter), text = had == null || had.isEmpty ? null : had, pages = ark.mentions(_book, _chapter);
     final held = {for (final v in study.chapter(book.number, _chapter)) v.verse: v};
     final verses = ({0, ...held.keys, ...?text?.keys, ...pages.keys}.toList()..sort());
@@ -139,7 +141,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
               child: Row(children: [
-                for (var c = 1; c <= book.chapters; c++) _ChapterTab(key: c == _chapter ? _tab : null, number: c, on: c == _chapter, used: used.contains(c), onTap: () => _to(c)),
+                for (var c = 1; c <= book.chapters; c++) _ChapterTab(key: c == _chapter ? _tab : null, number: c, on: c == _chapter, used: used.contains(c), colours: show ? study.chapterColours(_book, c) : const {}, onTap: () => _to(c)),
               ]),
             )),
       // The next chapter comes in from the side it's on.
@@ -320,8 +322,9 @@ class _BiblesState extends State<_Bibles> {
 }
 
 class _ChapterTab extends StatelessWidget {
-  const _ChapterTab({super.key, required this.number, required this.on, required this.used, required this.onTap});
+  const _ChapterTab({super.key, required this.number, required this.on, required this.used, this.colours = const {}, required this.onTap});
   final int number;
+  final Map<int, int> colours;
   final bool on, used;
   final VoidCallback onTap;
 
@@ -345,7 +348,13 @@ class _ChapterTab extends StatelessWidget {
             child: Container(
               constraints: const BoxConstraints(minWidth: 42, minHeight: 40),
               alignment: Alignment.center,
-              child: Text('$number', style: TextStyle(fontSize: 15, fontWeight: used || on ? FontWeight.w800 : FontWeight.w500, color: on ? Colors.white : used ? look.ink : look.quiet)),
+              child: Stack(alignment: Alignment.center, children: [
+                Padding(
+                  padding: EdgeInsets.fromLTRB(10, colours.isEmpty ? 10 : 6, 10, colours.isEmpty ? 10 : 14),
+                  child: Text('$number', style: TextStyle(fontSize: 15, height: 1.2, fontWeight: used || on ? FontWeight.w800 : FontWeight.w500, color: on ? Colors.white : used ? look.ink : look.quiet)),
+                ),
+                if (colours.isNotEmpty) Positioned(left: 9, right: 9, bottom: 6, height: on ? 6 : 4, child: Center(child: ColourStrip(colours, edge: on ? Colors.white : null))),
+              ]),
             ),
           ),
         ),

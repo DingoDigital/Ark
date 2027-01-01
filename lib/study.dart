@@ -453,6 +453,21 @@ class Study {
     });
   }();
 
+  /// The same of one chapter.
+  Map<int, int> chapterColours(int book, int chapter) => _chapterColours[book * 1000 + chapter] ?? const {};
+  late final Map<int, Map<int, int>> _chapterColours = () {
+    final by = <int, List<int>>{};
+    for (final m in marks) {
+      (by[m.book * 1000 + m.chapter] ??= []).add(m.colour);
+    }
+    return by.map((at, all) {
+      final c = _count(all);
+      return MapEntry(at, {for (final k in c.keys.toList()..sort()) k: c[k]!});
+    });
+  }();
+  int chapterNotes(int book, int chapter) => _chapterNotes[book * 1000 + chapter] ?? 0;
+  late final Map<int, int> _chapterNotes = _count([for (final n in notes) if (n.book != null && n.chapter != null) n.book! * 1000 + n.chapter!]);
+
   Set<int> chaptersIn(int book) => {
         for (final n in notes)
           if (n.book == book && n.chapter != null) n.chapter!,
@@ -511,6 +526,8 @@ const hebrewBooks = 39;
 
 /// "Romans 12:2" as "Ro 12:2".
 String brief(String place) => switch (books.where((b) => place.startsWith('${b.name} ')).firstOrNull) { final Book b => '${b.short}${place.substring(b.name.length)}', _ => place };
+
+int chaptersOf(int book) => books[book - 1].chapters;
 
 final List<Book> books = [
   for (final (i, b) in _books.indexed) Book(i + 1, b.$1, b.$2, b.$3),

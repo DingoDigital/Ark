@@ -8,6 +8,7 @@ import 'package:flutter/material.dart' hide Tab;
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'bible_looks.dart';
 import 'bookmarks.dart';
 import 'audio.dart';
 import 'backups.dart';
@@ -275,7 +276,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     final at = Spot(book, chapter, verse: verse);
     // Beside the books on a wide window; from elsewhere on top, so back returns.
     if (_tab == Tab.bible && (_bible.currentState?.show(at) ?? false)) return _navs[Tab.bible]!.currentState!.popUntil((r) => r.isFirst);
-    _push(ChapterPage(ark: ark, start: at));
+    final page = ChapterPage(ark: ark, start: at);
+    BibleLook.of(ark) == BibleLook.full ? _wide(page) : _push(page);
   }
 
   void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
@@ -628,15 +630,21 @@ class BibleTabState extends State<BibleTab> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        _wide = box.maxWidth >= 800;
         return Follow(
           to: widget.ark,
           builder: (context, _) {
+            final way = BibleLook.of(widget.ark);
+            _wide = box.maxWidth >= 800 && way == BibleLook.straight;
             final ark = widget.ark, study = ark.study, at = _wide ? _at ??= _first() : _at;
             final marks = study.bookmarks.where((b) => b.at.isBible && b.at.chapter != null).toList();
             final books = Scaffold(
-              appBar: AppBar(title: const Big('Bible'), actions: [if (!_wide) BibleButton(ark: ark), Tops([IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FindPage(ark: ark, only: const {Among.bible}))))])]),
-              body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, onOpen: (b) => Go.of(context).verse(b, study.opensAt(b)), above: [_daily(context, ark)], below: [
+              appBar: AppBar(title: const Big('Bible'), actions: [if (!_wide) BibleButton(ark: ark), Tops([IconButton(tooltip: 'How it looks', icon: const Icon(Icons.dashboard_customize_outlined), onPressed: () => bibleLooks(context, ark)), IconButton(tooltip: 'Search', icon: const Icon(Icons.search_rounded), onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => FindPage(ark: ark, only: const {Among.bible}))))])]),
+              body: BookMap(study: study, bible: ark.bible, selected: _wide ? at?.book : null, full: ark.choice('book names', false), colours: ark.choice('book colours', true), onOpen: (b) {
+                final go = Go.of(context);
+                if (way == BibleLook.straight || chaptersOf(b) < 2) return go.verse(b, study.opensAt(b));
+                final page = ChaptersPage(ark: ark, book: b);
+                way == BibleLook.full && go.whole != null ? go.whole!(page) : Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+              }, above: [_daily(context, ark)], below: [
                 if (marks.isNotEmpty) const Padding(padding: EdgeInsets.only(top: 22), child: Heading('Bookmarks', flush: true)),
                 if (marks.isNotEmpty)
                   Panel(
@@ -645,7 +653,7 @@ class BibleTabState extends State<BibleTab> {
                   ),
               ]),
             );
-            if (!_wide && (!_reads || at == null)) return books;
+            if (!_wide && (!_reads || at == null || way != BibleLook.straight)) return books;
             final chapter = ChapterPage(key: _pane, ark: ark, start: at!, onLeaf: () => _reads = true, onBack: _wide ? null : clear);
             if (!_wide) return chapter;
             return Row(children: [

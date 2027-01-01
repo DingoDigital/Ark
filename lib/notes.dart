@@ -677,7 +677,7 @@ class _NotePageState extends State<NotePage> {
       body: SafeArea(
         top: low,
         child: Column(children: [
-          if (low) Row(children: [if (widget.onLeave != null) const BackButton() else const SizedBox(width: 6), Expanded(child: tools), turn, PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)), more, IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close), const SizedBox(width: 6)]),
+          if (low) Row(children: [if (widget.onLeave != null) const BackButton() else const SizedBox(width: 6), Expanded(child: WhileWriting(sheet: _sheet, child: tools)), turn, PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)), more, IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close), const SizedBox(width: 6)]),
           Expanded(
             child: LayoutBuilder(builder: (context, box) => CustomScrollView(slivers: [
               if (!below && !low) RibbonTop(sheet: _sheet, child: tools),

@@ -229,7 +229,7 @@ class Sheet {
 
   /// The colour of the note it's in; null for a study.
   final colour = ValueNotifier<int?>(null);
-  VoidCallback? onChange, onWrite;
+  VoidCallback? onChange;
 
   /// Whether it's kept, for the sign beside the buttons.
   final saved = ValueNotifier('');
@@ -747,7 +747,7 @@ class _ToolsState extends State<Tools> {
 
   // Drawn again only when a button would look different, not for each letter.
   late String _was = _state;
-  String get _state => '${widget.sheet.reading.value} ${widget.sheet.colour.value} ${c.hasUndo} ${c.hasRedo} ${[for (final a in c.getSelectionStyle().attributes.values) '${a.key}=${a.value}']}';
+  String get _state => '${widget.sheet.colour.value} ${c.hasUndo} ${c.hasRedo} ${[for (final a in c.getSelectionStyle().attributes.values) '${a.key}=${a.value}']}';
   void _look() {
     if (_was == (_was = _state)) return;
     setState(() {});
@@ -756,13 +756,11 @@ class _ToolsState extends State<Tools> {
   void _hear(Sheet s) {
     s.hold();
     s.control.addListener(_look);
-    s.reading.addListener(_look);
     s.colour.addListener(_look);
   }
 
   void _drop(Sheet s) {
     s.control.removeListener(_look);
-    s.reading.removeListener(_look);
     s.colour.removeListener(_look);
     s.let();
   }
@@ -804,8 +802,8 @@ class _ToolsState extends State<Tools> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full, off = widget.sheet.reading.value, paper = _paper(look), ark = Go.maybeOf(context)?.ark;
-    final ink = off ? look.ink.withValues(alpha: .38) : look.ink;
+    final look = Look.of(context), now = c.getSelectionStyle().attributes, full = widget.full, paper = _paper(look), ark = Go.maybeOf(context)?.ark;
+    final ink = look.ink;
     Widget button(IconData icon, String name, VoidCallback? act, {bool on = false, bool strong = false}) => IconButton(
           tooltip: name,
           isSelected: on,
@@ -814,7 +812,7 @@ class _ToolsState extends State<Tools> {
           padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            foregroundColor: strong && !off ? look.accent : ink,
+            foregroundColor: strong ? look.accent : ink,
             backgroundColor: on ? look.ink.withValues(alpha: look.dark ? .2 : .12) : Colors.transparent,
             disabledForegroundColor: look.ink.withValues(alpha: .25),
             shape: const CircleBorder(),
@@ -906,10 +904,7 @@ class _ToolsState extends State<Tools> {
           child: IgnorePointer(child: DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(colors: left ? [paper, paperless] : [paperless, paper])))),
         );
     return ExcludeFocus(
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: off ? widget.sheet.onWrite : null,
-        child: SizedBox(
+      child: SizedBox(
           height: Tools.height,
           child: Center(
             child: ConstrainedBox(
@@ -926,7 +921,7 @@ class _ToolsState extends State<Tools> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 3),
                             child: Row(mainAxisSize: MainAxisSize.min, children: [
-                              Flexible(child: IgnorePointer(ignoring: off, child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Flexible(child: Row(mainAxisSize: MainAxisSize.min, children: [
                               if (back)
                                 button(Icons.arrow_back_rounded, 'All the buttons', () => setState(() => _open = ''))
                               else if (ark != null)
@@ -947,7 +942,7 @@ class _ToolsState extends State<Tools> {
                               ),
                               button(Icons.undo_rounded, 'Undo', c.hasUndo ? c.undo : null),
                               AnimatedSize(duration: grows(context, 200), curve: Curves.easeInOutCubic, child: c.hasRedo ? button(Icons.redo_rounded, 'Redo', c.redo) : const SizedBox(height: 40)),
-                              ]))),
+                              ])),
                               if (widget.ark case final a?) SizedBox(width: 30, child: Center(child: SaveState(saved: widget.sheet.saved, ark: a, colour: look.ink.withValues(alpha: .7)))),
                               if (widget.onClose case final f?) button(Icons.close_rounded, 'Close', f),
                             ]),
@@ -959,7 +954,6 @@ class _ToolsState extends State<Tools> {
               ),
             ),
           ),
-        ),
       ),
     );
   }
@@ -976,13 +970,37 @@ class Foot extends StatelessWidget {
   Widget build(BuildContext context) => Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 8), child: Center(child: SaveState(saved: sheet.saved, ark: ark)));
 }
 
+/// Only there while there's writing to do: it comes and goes softly. [folds]:
+/// its room goes too; else that's kept, so the words don't jump when a tap in
+/// them starts the writing.
+class WhileWriting extends StatelessWidget {
+  const WhileWriting({super.key, required this.sheet, required this.child, this.folds = false});
+  final Sheet sheet;
+  final bool folds;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+        valueListenable: sheet.reading,
+        child: child,
+        builder: (context, reading, child) => TweenAnimationBuilder(
+          tween: Tween<double>(end: reading ? 0 : 1),
+          duration: takes(context, 240),
+          curve: Curves.easeInOutCubic,
+          child: IgnorePointer(ignoring: reading, child: ExcludeSemantics(excluding: reading, child: child)),
+          builder: (context, n, child) => folds
+              ? ClipRect(child: Align(alignment: Alignment.topCenter, heightFactor: n, child: Opacity(opacity: n, child: n == 0 ? const SizedBox(height: Tools.height) : child)))
+              : Opacity(opacity: n, child: Transform.translate(offset: Offset(0, (n - 1) * 10), child: child)),
+        ),
+      );
+}
+
 /// The buttons under the words, only while there's writing to do.
 class ToolsBelow extends StatelessWidget {
   const ToolsBelow({super.key, required this.sheet, required this.child});
   final Sheet sheet;
   final Widget child;
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(valueListenable: sheet.reading, child: child, builder: (context, reading, child) => reading ? const SizedBox.shrink() : child!);
+  Widget build(BuildContext context) => WhileWriting(sheet: sheet, folds: true, child: child);
 }
 
 /// Type and pick, right where it is: never a list of everything.
@@ -1333,9 +1351,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     if (n != null) saved.value = 'Saved';
     saved.addListener(() => _sheet.saved.value = saved.value);
     _sheet.colour.value = _colour;
-    _sheet
-      ..onChange = _typed
-      ..onWrite = _write;
+    _sheet.onChange = _typed;
     if ((n != null || widget.cursor != null) && !_sheet.reading.value) _write(widget.tapped, true);
   }
 
@@ -1864,8 +1880,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late final _title = TextEditingController(text: widget.page?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
   late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky && widget.cursor == null, home: _id, onPicture: widget.sticky ? null : _picture)
-    ..onChange = _typed
-    ..onWrite = _write;
+    ..onChange = _typed;
   late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = widget.page?.section ?? widget.folder;
   late Set<String> _tags = {...?widget.page?.tags}, _hadTags = {...?widget.page?.tags};
   late int _colour = widget.page?.colour ?? (widget.sticky ? widget.ark.choice('sticky colour', 1) : 0);
@@ -2223,7 +2238,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                         builder: (scroll) => CustomScrollView(controller: scroll, slivers: [
                           if (!below) RibbonTop(sheet: _sheet, child: tools),
                           SliverPadding(
-                          padding: EdgeInsets.fromLTRB(side, 18, side, reading ? 28 : airBelow),
+                          padding: EdgeInsets.fromLTRB(side, 8, side, reading ? 28 : airBelow),
                           sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                             Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                               if (up != null) Tooltip(message: 'The study it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
@@ -2288,7 +2303,7 @@ class RibbonTop extends StatelessWidget {
   final Sheet sheet;
   final Widget child;
   @override
-  Widget build(BuildContext context) => SliverPersistentHeader(pinned: true, delegate: _RibbonPlace(sheet, child));
+  Widget build(BuildContext context) => SliverPersistentHeader(pinned: true, delegate: _RibbonPlace(sheet, WhileWriting(sheet: sheet, child: child)));
 }
 
 class _RibbonPlace extends SliverPersistentHeaderDelegate {

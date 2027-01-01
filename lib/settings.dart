@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart' hide Tab;
 
 import 'ark.dart';
+import 'bible_looks.dart';
 import 'daily_page.dart';
 import 'backups.dart';
 import 'chapter.dart' show BibleOffer, pickBible;
@@ -291,6 +292,11 @@ class SettingsPageState extends State<SettingsPage> {
             title: 'Highlights on the words',
             under: c.placed == c.of ? 'All ${c.of} in the Bible fit its text.' : '${c.placed} of ${c.of} in the Bible fit its text. The rest show as a small bar under the verse.',
           ),
+      ]),
+      const Heading('The Bible'),
+      _panel([
+        Pick(title: 'When a book is opened', under: BibleLook.of(ark).under, chosen: BibleLook.of(ark), all: [for (final l in BibleLook.values) (l, l.title)], onPick: (v) => ark.choose('bible look', v.index)),
+        ...bibleSwitches(ark, look),
       ]),
       const Heading('Verse and quote boxes'),
       _panel([

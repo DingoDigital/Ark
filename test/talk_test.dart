@@ -28,6 +28,17 @@ void main() {
     expect(p.expand((p) => p.rich.lines).length, talk().lines.length);
     expect(pointsOf(Rich.plain('')), isEmpty);
     double? long(String s) => pointsOf(Rich.ops([{'insert': s}, {'insert': '\n', 'attributes': {'header': 1}}])).single.minutes;
+    for (final (said, want) in const [
+      ('A (6:45)', 6.75), ('A (6 mins 45 secs)', 6.75), ('A (6m45s)', 6.75), ('A (6 min, 45 sec.)', 6.75), ('A [6 minutes and 45 seconds]', 6.75), ("A (6' 45\")", 6.75), ('A (6′45″)', 6.75), ('A (6:45 mins)', 6.75), //
+      ('A (45 sec)', .75), ('A (1½ min)', 1.5), ('A (½ min)', .5), ('A (1 hr 5 min)', 65.0), ('A (1:05:00)', 65.0), ('A (about 5 min.)', 5.0), ('A (5-6 min)', 6.0), ('(4 min) A', 4.0), ('A - 5 min', 5.0), ('A: 90 seconds', 1.5), ('A 3 mins', 3.0), //
+      ('Matthew (6:45)', null), ('Matthew 6:33', null), ('A (6:75)', null), ('A (7:30 pm)', null), ('A (part 2)', null), ('The 5 minutes that count', null), ('A (0 min)', null), ('A ()', null), ('Psalm 23', null),
+    ]) {
+      expect(long(said), want == null ? isNull : closeTo(want, .001), reason: said);
+      if (want != null) expect(pointsOf(Rich.ops([{'insert': said}, {'insert': '\n', 'attributes': {'header': 1}}])).single.name, 'A', reason: said);
+    }
+    // Without headings: a short line that ends in a time, or one in bold.
+    final plain = pointsOf(Rich.ops([{'insert': 'Opening (6:45)\nSome words that take (2 min) to say.\n'}, {'insert': 'The middle, 3 mins', 'attributes': {'bold': true}}, {'insert': '\nIt took him 3 mins\n'}]));
+    expect([for (final p in plain) (p.name, p.minutes)], [('Opening', 6.75), ('The middle', 3.0)]);
     expect([long('A (3 minutes)'), long('B [2 min.]'), long('C (1.5 min)'), long('Psalm (23)'), long('D (min 3)')], [3, 2, 1.5, null, null]);
   });
 
@@ -73,6 +84,80 @@ void main() {
     await settle(t);
     expect(find.byType(TalkPage), findsNothing);
     expect(ark.awake.on, isFalse);
+  });
+
+  testWidgets('a talk goes on where it was left, with the times and the look that were chosen', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false);
+    await t.runAsync(() async {
+      await ark.savePage('talk', title: 'A made-up talk', text: talk().text, rich: talk().kept);
+      await ark.choose('talk now talk', '{"gone":70,"left":${DateTime.now().millisecondsSinceEpoch},"spent":[5,65,0,0],"off":0}');
+      await ark.choose('talk shows', 1);
+    });
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => TalkPage(ark: ark, page: ark.study.page('talk')!))).ignore();
+    await settle(t);
+    await t.tap(find.text('Go on'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('You stopped at 1:10.'), findsNothing);
+    expect(find.text(' left'), findsOneWidget);
+    expect(find.text('1:20'), findsOneWidget); // of 2:30
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    // Letters, by a key: the words stay where they are.
+    await t.sendKeyEvent(LogicalKeyboardKey.equal);
+    await settle(t);
+    expect(ark.choice('talk letters', 0), 26);
+    await t.tap(find.byTooltip('Leave'));
+    await settle(t);
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => TalkPage(ark: ark, page: ark.study.page('talk')!))).ignore();
+    await settle(t);
+    await t.tap(find.text('From the start'));
+    await settle(t);
+    await t.tap(find.byTooltip('Letters, time and recording'));
+    await settle(t);
+    await t.ensureVisible(find.text('Dark'));
+    await settle(t);
+    await t.tap(find.text('Dark'));
+    await settle(t);
+    expect(Theme.of(t.element(find.byType(RichView).first)).brightness, Brightness.dark);
+    await t.ensureVisible(find.text('Time for each point'));
+    await t.tap(find.text('Time for each point'));
+    await settle(t);
+    expect(find.text('Together 2:30'), findsOneWidget);
+    await t.tap(find.byTooltip('More').last);
+    await settle(t);
+    expect(find.text('Together 3:00'), findsOneWidget);
+    await t.tap(find.text('As written in the study'));
+    await settle(t);
+    expect(find.text('Together 2:30'), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('the page moves by itself while the clock runs, and a tap at the side turns it', (t) async {
+    final ark = await open(t, const Size(390, 500), samples: false);
+    await t.runAsync(() async {
+      await ark.savePage('talk', title: 'A made-up talk', text: talk().text, rich: talk().kept);
+      await ark.choose('talk rolls', 10);
+      await ark.choose('talk sides', true);
+    });
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => TalkPage(ark: ark, page: ark.study.page('talk')!))).ignore();
+    await settle(t);
+    final s = t.widget<SingleChildScrollView>(find.descendant(of: find.byType(TalkPage), matching: find.byType(SingleChildScrollView)).first).controller!;
+    await t.tap(find.byTooltip('Start the clock'));
+    for (var i = 0; i < 40; i++) {
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    expect(s.offset, inExclusiveRange(10, 60));
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    final was = s.offset;
+    await t.pump(const Duration(seconds: 1));
+    expect(s.offset, was);
+    await t.tapAt(const Offset(370, 300));
+    await settle(t);
+    expect(s.offset, greaterThan(was + 100));
+    await t.tapAt(const Offset(10, 300));
+    await settle(t);
+    expect(s.offset, closeTo(was, 1));
   });
 
   testWidgets('practising keeps a recording under the talk\'s name', (t) async {

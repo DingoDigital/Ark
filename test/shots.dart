@@ -12,6 +12,9 @@ import 'package:ark/safe.dart';
 import 'package:ark/taking_out.dart';
 import 'package:ark/written.dart';
 import 'package:ark/ark.dart';
+import 'package:ark/go.dart';
+import 'package:ark/book_map.dart';
+import 'package:ark/bible_looks.dart';
 import 'package:ark/chapter.dart' show BibleButton;
 import 'package:ark/finder.dart';
 import 'package:ark/library.dart' show ArticlePage;
@@ -361,6 +364,25 @@ void main() {
         await t.tap(find.byTooltip('Close').hitTestable().last);
         await settle(t);
         await back();
+      });
+      await part('looks', () async {
+        await go('Bible');
+        await t.tap(find.byTooltip('How it looks').hitTestable());
+        await settle(t);
+        await shot(t, '$name-02b-bible-looks');
+        await t.runAsync(() async {
+          await ark.choose('bible look', 2);
+          await ark.choose('book names', true);
+        });
+        t.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(t);
+        await shot(t, '$name-02c-bible-names');
+        Go.of(t.element(find.byType(BookMap))).whole!(ChaptersPage(ark: ark, book: 40)).ignore();
+        await settle(t);
+        await shot(t, '$name-02d-bible-chapters');
+        await tab('5');
+        await shot(t, '$name-02e-bible-text');
+        await t.runAsync(() => ark.choose('bible look', 0));
       });
       await part('bible', () async {
         await go('Bible');

@@ -10,7 +10,10 @@ import 'study.dart';
 /// Every Bible book on one screen. The more it holds, the deeper its purple; the
 /// strip under it is made of the colours highlighted there.
 class BookMap extends StatelessWidget {
-  const BookMap({super.key, required this.study, required this.onOpen, this.bible, this.selected, this.above = const [], this.below = const []});
+  const BookMap({super.key, required this.study, required this.onOpen, this.bible, this.selected, this.above = const [], this.below = const [], this.full = false, this.colours = true});
+
+  /// Whole names, and whether the strip of colours is there.
+  final bool full, colours;
 
   /// The books go by its names, where it isn't the English one.
   final Bible? bible;
@@ -46,19 +49,20 @@ class BookMap extends StatelessWidget {
           padding: EdgeInsets.zero,
           physics: const NeverScrollableScrollPhysics(),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: max(5, box.maxWidth ~/ 72),
-            mainAxisExtent: MediaQuery.textScalerOf(context).scale(14) + 31,
+            crossAxisCount: full ? max(2, box.maxWidth ~/ 168) : max(5, box.maxWidth ~/ 72),
+            mainAxisExtent: MediaQuery.textScalerOf(context).scale(14) + (full ? 35 : 31),
             mainAxisSpacing: 5,
             crossAxisSpacing: 5,
           ),
-          children: [for (final b in part) _Tile(study: study, book: b, name: bible?.name(b.number) ?? b.name, short: bible == null || bible!.english84 ? b.short : _short(bible!.name(b.number)), selected: b.number == selected, onTap: () => onOpen(b.number))],
+          children: [for (final b in part) _Tile(full: full, colours: colours, study: study, book: b, name: bible?.name(b.number) ?? b.name, short: bible == null || bible!.english84 ? b.short : _short(bible!.name(b.number)), selected: b.number == selected, onTap: () => onOpen(b.number))],
         )),
       ]);
 }
 
 class _Tile extends StatelessWidget {
-  const _Tile({required this.study, required this.book, required this.name, required this.short, required this.selected, required this.onTap});
+  const _Tile({required this.full, required this.colours, required this.study, required this.book, required this.name, required this.short, required this.selected, required this.onTap});
   final String name, short;
+  final bool full, colours;
   final Study study;
   final Book book;
   final bool selected;
@@ -86,17 +90,15 @@ class _Tile extends StatelessWidget {
             onTap: onTap,
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(
-                child: Center(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(short, style: TextStyle(fontSize: 14, fontWeight: all >= 6 || selected ? FontWeight.w800 : FontWeight.w500, color: selected ? Colors.white : look.ink)),
-                  ),
-                ),
+                child: () {
+                  final text = Text(full ? name : short, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: full ? 15 : 14, fontWeight: all >= 6 || selected ? FontWeight.w800 : full ? FontWeight.w600 : FontWeight.w500, color: selected ? Colors.white : look.ink));
+                  return full ? Align(alignment: AlignmentDirectional.centerStart, child: Padding(padding: const EdgeInsets.fromLTRB(12, 4, 8, 0), child: text)) : Center(child: FittedBox(fit: BoxFit.scaleDown, child: text));
+                }(),
               ),
               Container(
                 height: 9,
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 5),
-                child: marks == 0
+                padding: EdgeInsets.fromLTRB(full ? 12 : 8, 0, 8, 5),
+                child: marks == 0 || !colours
                     ? null
                     : FractionallySizedBox(
                         widthFactor: (.2 + marks * .035).clamp(0, 1),
