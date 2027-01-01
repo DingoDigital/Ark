@@ -404,6 +404,8 @@ class _BackupsState extends State<Backups> {
     ]);
   }
 
+  static bool _old(Source s) => DateTime.now().difference(s.made) > const Duration(hours: 1);
+
   Widget _card(Look look, Source s) {
     final time = '${dayName(s.made, DateTime.now())}, ${TimeOfDay.fromDateTime(s.made).format(context)}', step = _step?.$1 == s.id ? _step : null;
     final words = TextStyle(fontSize: 15, height: 1.45, color: look.ink);
@@ -418,10 +420,15 @@ class _BackupsState extends State<Backups> {
             TextButton(onPressed: _busy ? null : () => _undo(s), child: const Text('Undo a restore')),
           ])
         else if (step.$2 == null) ...[
-          Text('Restoring replaces everything in JW Library there. Did you write or highlight anything on it since ${time.toLowerCase().startsWith('today') || time.startsWith('Yesterday') ? time[0].toLowerCase() + time.substring(1) : time}? Then make a new backup and bring it in first.', style: words),
+          // What came in long ago says nothing about what was written since.
+          if (_old(s)) Text('Restoring replaces everything in JW Library there, and its last backup is from ${time.toLowerCase().startsWith('today') || time.startsWith('Yesterday') ? time[0].toLowerCase() + time.substring(1) : time}. Make a new one there and bring it in first, or what you wrote since is lost.', style: words)
+          else Text('Restoring replaces everything in JW Library there. Did you write or highlight anything on it since ${time.toLowerCase().startsWith('today') || time.startsWith('Yesterday') ? time[0].toLowerCase() + time.substring(1) : time}? Then make a new backup and bring it in first.', style: words),
           const SizedBox(height: 12),
           Wrap(spacing: 8, runSpacing: 8, children: [
-            FilledButton(onPressed: _busy ? null : () => _make(s), child: const Text('Nothing new since')),
+            if (_old(s)) ...[
+              FilledButton(onPressed: _busy ? null : () => _while(() => pickBackup(context, ark)), child: const Text('Bring in a new one')),
+              OutlinedButton(onPressed: _busy ? null : () => _make(s), child: const Text('Nothing new since')),
+            ] else FilledButton(onPressed: _busy ? null : () => _make(s), child: const Text('Nothing new since')),
             TextButton(onPressed: () => setState(() => _step = null), child: const Text('Cancel')),
           ]),
         ] else ...[

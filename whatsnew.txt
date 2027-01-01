@@ -31,3 +31,4 @@ Your recovery key can be printed as a page, with a code that a new phone scans. 
 Mark a line in any note as a question, next to the ticks. What you still have to look up stands together, one tap from Home.
 Prepare a meeting in one place: every part with its text, your notes and room for a comment, and a tick when it's ready. Under This week. Say which days your meetings are, and on that day it comes first on Home, in large letters for at the meeting.
 Lock a folder: hold it in Notes and choose Lock this folder. It opens with your fingerprint, face or PIN, closes when you leave it, and what's in it stays out of Home, lists and search.
+Restoring to JW Library is safer: if that device's last backup isn't from just now, Ark asks for a new one first. A note you share no longer names a file of your own.

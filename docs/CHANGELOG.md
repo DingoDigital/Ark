@@ -313,3 +313,4 @@
 131. [~] Planner `look-up`: a line can be a question; all of them on Home and in one list, with their answers (`lib/asked.dart`).
 132. [~] Planner `meeting-prep`: a week's parts with their text, his notes and boxes, ticked when prepared; large letters at the meeting; first on Home on the day (`lib/prepare.dart`).
 133. [~] Planner `locked-folder`: one folder that asks for a finger each time, kept out of every list, search and Home, closed when it's left (`lib/shut.dart`).
+134. [~] Planner `restore-guard`: when a device's last backup is over an hour old, a new one is asked for before a file to restore is made. `own-files-names`: a shared note says "From a file of mine", never the file's name (my pick; Luca can still say otherwise).

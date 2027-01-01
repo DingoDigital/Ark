@@ -9,6 +9,7 @@ import '../motion.dart';
 import '../parts.dart';
 import '../rich.dart';
 import '../study.dart';
+import '../jw/place.dart' show isOwnPlace;
 import 'given.dart';
 import 'pdf.dart';
 import 'words.dart';
@@ -16,7 +17,13 @@ import 'words.dart';
 /// Prints a study or sticky note, or makes a file of it.
 Future<void> shareLeaf(BuildContext context, Ark ark, Leaf p) => _share(context, ark, p.name, p.title, p.rich);
 
-Future<void> shareNote(BuildContext context, Ark ark, Note n) => _share(context, ark, n.title.isEmpty ? n.where : n.title, n.title, n.rich.rich, about: [if (n.where.isNotEmpty && n.at != null) n.where]);
+Future<void> shareNote(BuildContext context, Ark ark, Note n) {
+  final where = sharedPlace(n);
+  return _share(context, ark, n.title.isEmpty ? where : n.title, n.title, n.rich.rich, about: [if (where.isNotEmpty && n.at != null) where]);
+}
+
+/// Where a note stands, as others may know it: a file of his own isn't named.
+String sharedPlace(Note n) => n.at != null && isOwnPlace(n.at!.publication) ? 'From a file of mine' : n.where;
 
 Future<void> _share(BuildContext context, Ark ark, String name, String title, Rich rich, {List<String> about = const []}) => lift<void>(context: context, builder: (_) => ShareSheet(ark: ark, name: name, title: title, rich: rich, about: about));
 
