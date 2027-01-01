@@ -54,7 +54,9 @@ class TestNative extends Native {
 
   String? printed, savedAs;
   @override
-  Future<bool> print(String name, Uint8List pdf) async => (printed = name).isNotEmpty;
+  Future<void> tidy() async {}
+  @override
+  Future<bool> print(String name, Uint8List pdf, {bool brief = false}) async => (printed = name).isNotEmpty;
   @override
   Future<bool> saveFile(String name, String path) async {
     savedAs = name;

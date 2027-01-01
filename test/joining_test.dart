@@ -3,7 +3,9 @@ import 'dart:io';
 
 import 'package:ark/ark.dart';
 import 'package:ark/joining.dart';
+import 'package:ark/out/sheet.dart' show keyCode;
 import 'package:ark/vault/join.dart';
+import 'package:ark/welcome.dart' show KeyPage;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -73,6 +75,49 @@ void main() {
     });
   }
 
+  testWidgets('the printed key gets a new phone in, and is printed and saved', (t) async {
+    void Function(String)? camera;
+    ScanCode.camera = (found) {
+      camera = found;
+      return const Text('The camera');
+    };
+    addTearDown(() => ScanCode.camera = null);
+    final ark = await open(t, phone), dir = Directory.systemTemp.createTempSync('ark'), native = ark.native as TestNative;
+    final fresh = Ark(folder: dir.path, keys: TestKeys(), native: TestNative(), sound: TestSound(), host: 'http://127.0.0.1:9');
+    await t.runAsync(fresh.start);
+    addTearDown(() async {
+      await fresh.close();
+      dir.deleteSync(recursive: true);
+    });
+    final nav = t.state<NavigatorState>(find.byType(Navigator).last);
+    nav.push(MaterialPageRoute<void>(builder: (_) => KeyPage(ark: ark))).ignore();
+    await rest(t);
+    await t.ensureVisible(find.text('Save as a PDF'));
+    await rest(t);
+    await t.tap(find.text('Save as a PDF'));
+    await until(t, () => native.saved != null);
+    expect(native.savedAs, 'Key to my Ark.pdf');
+    expect(String.fromCharCodes(native.saved!.take(5)), '%PDF-');
+    if (Platform.environment['KEYPDF'] case final to?) File(to).writeAsBytesSync(native.saved!);
+    await rest(t);
+    await t.ensureVisible(find.text('Print as a page'));
+    await rest(t);
+    await t.tap(find.text('Print as a page'));
+    await until(t, () => native.printed == 'Key to my Ark');
+    nav.pop();
+    await rest(t);
+    nav.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: JoinPage(ark: fresh, onType: () {}, scans: true)))).ignore();
+    await rest(t);
+    expect(fresh.stage, Stage.fresh);
+    camera!('$keyCode${ark.recoveryKey}');
+    await until(t, () => fresh.stage == Stage.open);
+    expect(fresh.recoveryKey, ark.recoveryKey);
+    // What began on the screen's time is let through before it's closed.
+    var closed = false;
+    fresh.close().whenComplete(() => closed = true).ignore();
+    await until(t, () => closed);
+  });
+
   testWidgets('a phone that couldn\'t join can scan again', (t) async {
     ScanCode.camera = (_) => const Text('The camera');
     addTearDown(() => ScanCode.camera = null);
@@ -80,7 +125,7 @@ void main() {
     t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: JoinPage(ark: ark, onType: () {}, scans: true)))).ignore();
     await rest(t);
     final code = JoinCode.make(fresh: false), has = Joining(code, rooms, every: const Duration(milliseconds: 10));
-    t.widget<ScanCode>(find.byType(ScanCode)).onCode(code);
+    t.widget<ScanCode>(find.byType(ScanCode)).onCode!(code);
     await rest(t);
     expect(find.text('Now say yes there'), findsOneWidget);
     await until(t, () => find.byType(ScanCode).evaluate().isEmpty);

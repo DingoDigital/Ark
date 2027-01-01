@@ -10,6 +10,7 @@ import 'copies.dart';
 import 'joining.dart';
 import 'look.dart';
 import 'options.dart';
+import 'out/sheet.dart';
 import 'parts.dart';
 import 'wrong.dart';
 import 'update.dart' show UpdateCard;
@@ -49,6 +50,18 @@ class _WelcomeState extends State<Welcome> {
         }
         return null;
       });
+
+  Future<void> _enter() => _do(() => _copy == null ? widget.ark.useKey(_key.text) : widget.ark.openCopy(_copy!.$2, key: _key.text, files: Platform.isWindows ? Directory('${File(_copy!.$1).parent.path}/files') : null));
+
+  Future<void> _scan() async {
+    final key = await Navigator.of(context).push(MaterialPageRoute<String>(builder: (context) => Scaffold(
+          appBar: AppBar(title: const Text('Scan my printed key')),
+          body: SafeArea(child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(24), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 320), child: ScanCode(wants: false, onCode: null, onKey: Navigator.of(context).pop))))),
+        )));
+    if (key == null || !mounted) return;
+    _key.text = key;
+    await _enter();
+  }
 
   @override
   void dispose() {
@@ -148,7 +161,11 @@ class _WelcomeState extends State<Welcome> {
                     decoration: InputDecoration(border: OutlineInputBorder(borderRadius: BorderRadius.circular(18)), labelText: 'Key', errorText: _wrong, errorMaxLines: 4),
                   ),
                   const SizedBox(height: 16),
-                  FilledButton(onPressed: _busy ? null : () => _do(() => _copy == null ? ark.useKey(_key.text) : ark.openCopy(_copy!.$2, key: _key.text, files: Platform.isWindows ? Directory('${File(_copy!.$1).parent.path}/files') : null)), child: Text(needs || _copy != null ? 'Open' : 'Join')),
+                  if (!Platform.isWindows) ...[
+                    OutlinedButton.icon(onPressed: _busy ? null : _scan, icon: const Icon(Icons.qr_code_scanner_rounded, size: 20), label: const Text('Scan my printed key')),
+                    const SizedBox(height: 8),
+                  ],
+                  FilledButton(onPressed: _busy ? null : _enter, child: Text(needs || _copy != null ? 'Open' : 'Join')),
                   if (!needs) TextButton(onPressed: _busy ? null : () => setState(() {
                     _typing = false;
                     _copy = null;
@@ -175,10 +192,33 @@ class _WelcomeState extends State<Welcome> {
 }
 
 /// Shows the key; used for adding a device and as the recovery key.
-class KeyPage extends StatelessWidget {
+class KeyPage extends StatefulWidget {
   const KeyPage({super.key, required this.ark, this.adding = false});
   final Ark ark;
   final bool adding;
+  @override
+  State<KeyPage> createState() => _KeyPageState();
+}
+
+class _KeyPageState extends State<KeyPage> {
+  Ark get ark => widget.ark;
+  bool get adding => widget.adding;
+  bool _busy = false;
+
+  /// The page to keep in a drawer: printed, or as a file.
+  Future<void> _sheet(Future<bool> Function(Uint8List pdf) way, String done) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    String? said;
+    try {
+      if (await way(await keyPdf(ark.recoveryKey, DateTime.now()))) said = done;
+    } catch (_) {
+      said = 'The page couldn\'t be made.';
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (said != null && said.isNotEmpty) say(context, said);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -192,7 +232,7 @@ class KeyPage extends StatelessWidget {
             Text(
               adding
                   ? 'Install Ark on the other device, choose "I have Ark on another device", and type this key there.'
-                  : 'If this device is lost or reset, this key is the only way back to your notes. Write it down and keep it somewhere safe. Nobody can make you a new one.',
+                  : 'If this device is lost or reset, this key is the only way back to your notes. Print it or write it down, and keep it somewhere safe. Nobody can make you a new one.',
               style: TextStyle(fontSize: 16, height: 1.5, color: look.ink),
             ),
             const SizedBox(height: 22),
@@ -207,6 +247,12 @@ class KeyPage extends StatelessWidget {
             const SizedBox(height: 12),
             Text('Whoever has this key can read your notes. Don\'t send it in a message.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet)),
             const SizedBox(height: 16),
+            if (!adding) ...[
+              FilledButton.icon(onPressed: _busy ? null : () => _sheet((pdf) => ark.native.print('Key to my Ark', pdf, brief: true), ''), icon: const Icon(Icons.print_outlined), label: const Text('Print as a page')),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(onPressed: _busy ? null : () => _sheet((pdf) => ark.native.save('Key to my Ark.pdf', pdf), 'Saved. Whoever has the file can read your notes.'), icon: const Icon(Icons.save_alt_rounded), label: const Text('Save as a PDF')),
+              const SizedBox(height: 8),
+            ],
             OutlinedButton.icon(
               icon: const Icon(Icons.copy_rounded),
               label: const Text('Copy'),

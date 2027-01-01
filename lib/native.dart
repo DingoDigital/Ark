@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ffi' hide Size;
 import 'dart:io';
 
@@ -130,7 +131,8 @@ class Native {
 
   /// Prints a PDF. A phone has a window for it; on Windows it opens in the
   /// program for PDFs, to print from there. False if there's none.
-  Future<bool> print(String name, Uint8List pdf) async {
+  /// One with a key in it ([brief]) doesn't stay on the disk.
+  Future<bool> print(String name, Uint8List pdf, {bool brief = false}) async {
     if (phone) return await _line.invokeMethod<bool>('print', {'name': name, 'bytes': pdf}) ?? false;
     final at = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}ark-print');
     // What was printed before isn't needed any more, unless it's still open.
@@ -138,7 +140,15 @@ class Native {
     await at.create(recursive: true);
     final file = File('${at.path}${Platform.pathSeparator}$name ${DateTime.now().millisecondsSinceEpoch % 100000}.pdf');
     await file.writeAsBytes(pdf, flush: true);
+    if (brief) Timer(const Duration(minutes: 10), () => file.delete().ignore());
     return launchUrl(Uri.file(file.path));
+  }
+
+  /// What was printed from a PC, tidied up at the next start.
+  Future<void> tidy() async {
+    if (phone) return;
+    final at = Directory('${Directory.systemTemp.path}${Platform.pathSeparator}ark-print');
+    if (await at.exists()) await at.delete(recursive: true);
   }
 
   /// Whether a file can go straight to another app.

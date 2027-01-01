@@ -424,7 +424,7 @@ class SettingsPageState extends State<SettingsPage> {
           },
         ),
         if (ark.lock) Pick(title: 'Lock when I\'ve been away', chosen: ark.lockAfter, all: const [(0, 'At once'), (60, '1 minute'), (300, '5 minutes'), (1800, '30 minutes')], onPick: (v) => ark.choose('lock after', v)),
-        Line(icon: Icons.key_rounded, title: 'Recovery key', under: 'Write it down once. It\'s the only way back if this device is lost.', onTap: () async {
+        Line(icon: Icons.key_rounded, title: 'Recovery key', under: 'Print it or write it down once. It\'s the only way back if this device is lost.', onTap: () async {
           if (ark.lock && !await confirmOwner('Show the key')) return;
           if (mounted) _push(KeyPage(ark: ark));
         }),

@@ -12,6 +12,7 @@ import 'boat.dart';
 import 'look.dart';
 import 'parts.dart';
 import 'motion.dart';
+import 'out/sheet.dart' show keyCode;
 import 'vault/join.dart';
 import 'welcome.dart' show KeyPage;
 
@@ -72,8 +73,11 @@ class _Dots extends CustomPainter {
 
 /// Finds Ark's own code with the camera. Others it passes by, and says so.
 class ScanCode extends StatefulWidget {
-  const ScanCode({super.key, required this.onCode, required this.wants});
-  final ValueChanged<JoinCode> onCode;
+  const ScanCode({super.key, required this.onCode, required this.wants, this.onKey});
+  final ValueChanged<JoinCode>? onCode;
+
+  /// Takes the key from a printed page ([keySheet]).
+  final ValueChanged<String>? onKey;
 
   /// Whether the code of a new device is looked for, or that of an old one.
   final bool wants;
@@ -97,12 +101,19 @@ class _ScanCodeState extends State<ScanCode> {
 
   void _found(String s) {
     if (_done || !mounted) return;
+    if (s.startsWith(keyCode)) {
+      if (widget.onKey == null) return setState(() => _said = 'That\'s the page with your key. It\'s for the new device, not this one.');
+      _done = true;
+      HapticFeedback.mediumImpact();
+      return widget.onKey!(s.substring(keyCode.length));
+    }
     final code = JoinCode.parse(s);
+    if (widget.onCode == null) return setState(() => _said = 'That isn\'t the page with your key.');
     if (code == null) return setState(() => _said = 'That isn\'t an Ark code.');
     if (code.fresh != widget.wants) return setState(() => _said = widget.wants ? 'That device has notes already. Scan the code on the new one.' : 'That device is new too. Scan the code on the one with your notes.');
     _done = true;
     HapticFeedback.mediumImpact();
-    widget.onCode(code);
+    widget.onCode!(code);
   }
 
   @override
@@ -304,6 +315,17 @@ class _JoinPageState extends State<JoinPage> {
     }
   }
 
+  /// The page with the key, for when there's no other device any more.
+  Future<void> _sheet(String key) async {
+    String? wrong;
+    try {
+      wrong = await widget.ark.useKey(key);
+    } catch (_) {
+      wrong = 'That didn\'t work. Nothing was lost; start again.';
+    }
+    if (wrong != null && mounted) setState(() => _wrong = wrong!);
+  }
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), type = TextButton(onPressed: widget.onType, child: const Text('Type the key instead'));
@@ -327,7 +349,7 @@ class _JoinPageState extends State<JoinPage> {
         _number = '';
       }), child: const Text('Cancel'))], child: _number.isEmpty ? const SizedBox(height: 64) : _Number(_number));
     }
-    return _Steps(at: 'scan', title: 'Scan the other code', words: 'On the device that has your notes: Settings, Devices, Add a device.', below: [type], child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 300), child: ScanCode(wants: false, onCode: _enter)));
+    return _Steps(at: 'scan', title: 'Scan the other code', words: 'On the device that has your notes: Settings, Devices, Add a device. Or scan the page with your key, if you printed one.', below: [type], child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 300), child: ScanCode(wants: false, onKey: _sheet, onCode: _enter)));
   }
 }
 

@@ -309,3 +309,4 @@
 127. [~] Sticky notes open to read: a reference opens, a tick ticks. A tap anywhere else starts the writing until it's closed. No switch (Luca: too busy).
 128. [~] A note or sticky note in a study has two looks: with everything in it (`NotePart`), or only a link (`Pin`); both in `lib/slips.dart`.
 129. [~] Planner `templates`: a new study starts from a pattern, and any study can be one (`lib/patterns.dart`).
+130. [~] Planner `recovery-sheet`: the recovery key as a page to print or save, with a code; a phone that joins, or lost its key, scans it (`lib/out/sheet.dart`).

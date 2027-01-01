@@ -469,3 +469,7 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 ## Notes in a study, and patterns
 - `Pin` is the link, `NotePart` ("inside") all of it on a line of its own. An older Ark shows that as "Made with a newer Ark" and keeps it. Chosen when it's put in (`notes opened`), changed with the small arrows on it while writing. Both show the note as it is now; points of a sticky note are ticked right there. Shared pages leave both out, as before.
 - A pattern is a setting of its own, `setting/pattern:<id>` with `name`, `rich`, `on`, so it syncs and older versions pass over it. The row is there until something is written (`_asGiven`); a pattern that was only looked at isn't kept.
+
+## The page with the key
+- Settings, Security, Recovery key: print or save as a PDF (`lib/out/sheet.dart`). The code holds `ark-key:` and the key. `ScanCode.onKey` takes it: on a new phone in the same place as another device's code, and wherever the key is typed.
+- On Windows it's printed from the PDF program, so the file lies in the temporary folder: gone after ten minutes, or at the next start (`Native.tidy`).

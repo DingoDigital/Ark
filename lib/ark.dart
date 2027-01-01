@@ -443,6 +443,7 @@ class Ark extends ChangeNotifier {
     try {
       folder ??= (await getApplicationSupportDirectory()).path;
       await Directory(folder!).create(recursive: true);
+      native.tidy().ignore();
       final String? saved;
       lockedOut = false;
       try {
