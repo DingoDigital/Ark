@@ -134,6 +134,22 @@ void main() {
       await expectLater(shelf().open('w|20251200'), throwsA(isA<ShelfError>()));
     });
 
+    test('a sentence is found by its words, also without the text being opened first', () async {
+      final s = shelf();
+      expect(await s.told('some words stand here').last, isEmpty);
+      await s.lookInto('w|20251200');
+      online = false;
+      for (final said in ['some words stand here', '“Some WORDS stand here” and more', 'words stand here and mo', 'some good words stand here and more']) {
+        final t = (await s.told(said).last).first;
+        expect((t.para.publication, t.para.document, t.para.paragraph), ('w|20251200', 101, 7), reason: said);
+      }
+      expect(await s.told('here stand more some').last, isEmpty);
+      expect(await s.told('words nobody wrote in there').last, isEmpty);
+      expect(await shelf().lookedIntoAll(), {'w|20251200'});
+      // Its article says where as well.
+      expect(Telling.where(Article.read(101, page), 'some words stand here')?.pid, 7);
+    });
+
     test('the oldest goes when there is no more room', () async {
       final s = shelf()..room = 0, v = await s.open('w|20251200');
       await s.article(v, 101);

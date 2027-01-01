@@ -12,8 +12,10 @@ import 'jwpub.dart';
 import 'own.dart';
 import 'pdf.dart';
 import 'quote.dart';
-import '../search.dart' show Index, Pile;
+import '../search.dart' show Index, Pile, wordsIn;
 import 'seek.dart';
+
+part 'told.dart';
 
 /// A paragraph of an article that was read here.
 typedef Para = ({String publication, int document, String title, int? paragraph, String text});
@@ -38,7 +40,14 @@ class Shelf {
     _let(publication);
     _let('${_home(publication)} packed');
     _pages.removeWhere((k, _) => k.startsWith('$publication '));
+    _ownWords.remove(publication);
   }
+
+  /// The words of one's own files, by file: see told.dart.
+  final _ownWords = <String, List<Para>>{};
+  final _looking = <String, Future<void>>{};
+  int _telling = 0;
+  Future<void> _turn = Future.value();
 
   /// The files of one's own that are open: whole in memory, so only a few.
   final _held = <String>[];
@@ -311,7 +320,11 @@ class Shelf {
   }
 
   Future<Article> _article(Volume v, int id) => _once(_pages, '${v.key} ${v.own ? '' : v._inside == null ? '' : 'packed '}$id', () async {
-        if (v._inside case final OwnPages p) return p.article(id, v._paths[id] ?? (throw const ShelfError('That part isn\'t in the file.')));
+        if (v._inside case final OwnPages p) {
+          // What's read can be found by its words later.
+          if (!v.own && v.key != 'it|0' && sortOf(v.key) != Sort.bible) lookInto(v.key).ignore();
+          return p.article(id, v._paths[id] ?? (throw const ShelfError('That part isn\'t in the file.')));
+        }
         return _read(id, await _file(v, '$id.xhtml', 'OEBPS/$id.xhtml'));
       });
 
@@ -582,7 +595,16 @@ class Shelf {
   /// Drops what was read longest ago until the rest fits in [room].
   Future<void> tidy() async {
     if (!await Directory(folder).exists()) return;
-    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json') && !f.path.endsWith('years.json') && !f.path.endsWith('cover.jpg') && !f.path.endsWith('nocover')) (f, await f.stat())]
+    await _tidy((f) => !f.contains(_inWords), room);
+    await _tidy((f) => f.contains(_inWords), roomForWords);
+  }
+
+  static final _inWords = RegExp(r'[/\\]words[/\\]');
+
+  /// The words alone are small, and have a room of their own.
+  int roomForWords = 200;
+  Future<void> _tidy(bool Function(String path) which, int room) async {
+    final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && which(f.path) && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json') && !f.path.endsWith('years.json') && !f.path.endsWith('cover.jpg') && !f.path.endsWith('nocover')) (f, await f.stat())]
       ..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
     var over = all.fold(0, (n, f) => n + f.$2.size) - room * 1000000;
     for (final (f, s) in all) {

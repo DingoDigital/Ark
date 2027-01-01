@@ -27,6 +27,7 @@ import 'reader/bible.dart';
 import 'reader/jwpub.dart';
 import 'reader/own.dart';
 import 'reader/quote.dart';
+import 'delve.dart';
 import 'reader/shelf.dart';
 import 'reader/words.dart';
 import 'rich.dart' show Picture;
@@ -213,6 +214,12 @@ class Ark extends ChangeNotifier {
   Shelf? _shelf;
   Shelf get shelf => _shelf ??= Shelf('$folder/publications')..room = room;
 
+  /// Gets the words of publications ready to be searched: lib/delve.dart.
+  late final delve = Delve(shelf);
+
+  /// The words of what was opened before, and of his own files; once.
+  late final Future<void> sayings = shelf.catchUp();
+
   Vault get vault => _vault!;
   Records get records => vault.records;
   String get recoveryKey => _secret!.recoveryKey;
@@ -228,7 +235,16 @@ class Ark extends ChangeNotifier {
         fixSpelling: choice('spelling', true) && choice('fix spelling', false),
         fixGrammar: choice('grammar', true) && choice('fix grammar', false),
         mine: {for (final r in records.of('setting')) if (r.id.startsWith(_mine) && r['on'] == true) r.id.substring(_mine.length)},
+        ignored: {...choice('ignored words', '').split('\n')}..remove(''),
       );
+
+  /// Left as it's written, without it becoming a word of the dictionary. Only
+  /// on this device.
+  Future<void> ignoreWord(String word, {bool on = true}) {
+    final all = words.ignored.toSet(), w = Speller.leaves(word);
+    on ? all.add(w) : all.remove(w);
+    return choose('ignored words', all.join('\n'));
+  }
 
   /// His own dictionary, the same on every device.
   Future<void> ownWord(String word, {bool on = true}) => save([(kind: 'setting', id: '$_mine${word.trim().toLowerCase().replaceAll('’', "'")}', fields: {'on': on})]);

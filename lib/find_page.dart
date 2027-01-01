@@ -8,6 +8,7 @@ import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'bubble.dart' show noteName;
+import 'delve_view.dart';
 import 'options.dart';
 import 'parts.dart';
 import 'reader/bible.dart' show Verse;
@@ -70,6 +71,13 @@ class _FindPageState extends State<FindPage> {
   (Object?, List<Widget Function()>) _rows = (null, const []);
   Index<Titled>? _titles;
   Index<Para>? _read;
+
+  /// Where a sentence somebody remembers stands.
+  List<Told> _told = const [];
+  StreamSubscription<List<Told>>? _telling;
+  String _tellingOf = '';
+  static bool _caughtUp = false;
+  int _dugAt = 0;
   String _busy = '';
   Ark get ark => widget.ark;
   bool _on(Among p) => _only.isEmpty || _only.contains(p);
@@ -86,13 +94,35 @@ class _FindPageState extends State<FindPage> {
       _read = await ark.shelf.passages();
       _tell();
     }().ignore();
+    ark.delve.addListener(_dug);
+    if (_asked.isNotEmpty) _sayings();
   }
 
   void _tell() => mounted ? setState(() {}) : null;
 
+  void _dug() {
+    final d = ark.delve;
+    if (d.done == _dugAt || d.busy && d.done - _dugAt < 12 && d.done > _dugAt) return;
+    _dugAt = d.done;
+    _sayings(again: true);
+  }
+
+  void _sayings({bool again = false}) {
+    final q = _asked.trim(), on = _on(Among.pubs) && wordsIn(q).length >= Telling.fewest;
+    if (_tellingOf == '$q $on' && !again) return;
+    _tellingOf = '$q $on';
+    _telling?.cancel().ignore();
+    if (!again || !on) _told = const [];
+    if (!on) return;
+    _telling = ark.shelf.told(q).listen((t) => mounted ? setState(() => _told = t) : null, onError: (Object _) {});
+    ark.sayings.then((_) => mounted && !_caughtUp ? _sayings(again: _caughtUp = true) : null).ignore();
+  }
+
   @override
   void dispose() {
     _soon?.cancel();
+    _telling?.cancel().ignore();
+    ark.delve.removeListener(_dug);
     _words.dispose();
     _focus.dispose();
     super.dispose();
@@ -110,6 +140,7 @@ class _FindPageState extends State<FindPage> {
       _asked = _words.text; // a space at the end says that a word is whole
       _shown.clear();
     });
+    _sayings();
   }
 
   void _pick(Among? p) => setState(() {
@@ -120,17 +151,30 @@ class _FindPageState extends State<FindPage> {
         }
         _only = _only.contains(p) ? ({..._only}..remove(p)) : {..._only, p};
         if (_only.length == Among.values.length) _only = const {};
+        _sayings();
       });
 
   Future<void> _openTitle(Titled t) async {
     final go = Go.of(context);
-    if (t.document case final d?) return go.document(t.publication, d);
+    void show(int d) => go.document(t.publication, d);
+    // With words of it typed, at the paragraph that has them.
+    Future<void> at(Volume v, int d) async {
+      final a = await ark.shelf.article(v, d);
+      if (mounted) go.document(t.publication, d, paragraph: Telling.where(a, _asked)?.pid);
+    }
+
+    final words = wordsIn(_asked).length >= Telling.fewest;
+    if (t.document case final d? when !words) return show(d);
     if (_busy.isNotEmpty) return;
     setState(() => _busy = 'Opening ${publicationName(t.publication)}');
     String? wrong;
     try {
-      final v = await ark.shelf.full(t.publication), at = best(v.contents.map((c) => Titled(t.publication, c.title, c.document)), t.title, most: 1).firstOrNull;
-      if (mounted) at == null ? go.publication(t.publication) : go.document(t.publication, at.document!);
+      final v = await ark.shelf.full(t.publication), d = t.document ?? best(v.contents.map((c) => Titled(t.publication, c.title, c.document)), t.title, most: 1).firstOrNull?.document;
+      if (d != null && words) {
+        await at(v, d);
+      } else if (mounted) {
+        d == null ? go.publication(t.publication) : show(d);
+      }
     } on ShelfError catch (e) {
       wrong = e.message;
     } catch (_) {
@@ -148,7 +192,7 @@ class _FindPageState extends State<FindPage> {
           final look = Look.of(context), one = _only.length == 1, typed = _asked.trim();
           // Worked out once for the same words and the same things to look in:
           // the page is drawn at every letter, and at every change in Ark.
-          final from = (_asked, _only, '$_shown', ark.study, ark.study.searchable, ark.bible, ark.bible?.searchable, _titles, _read, look, DateUtils.dateOnly(DateTime.now()));
+          final from = (_asked, _only, '$_shown', ark.study, ark.study.searchable, ark.bible, ark.bible?.searchable, _titles, _read, _told, look, DateUtils.dateOnly(DateTime.now()));
           if (_rows.$1 != from) {
             _rows = (from, []);
             if (typed.length > 1) _find(look, typed, one, _rows.$2);
@@ -230,7 +274,15 @@ class _FindPageState extends State<FindPage> {
         return _Card(over: '${bible.name(v.book)} ${v.chapter}${v.verse == 0 ? '' : ':${v.verse}'}', under: v.text.replaceAll('\n', ' '), words: h.words, read: true, onTap: () => go.verse(v.book, v.chapter, v.verse));
       });
     }
-    if (_on(Among.pubs) && spots.isEmpty) part(Among.pubs, 'In publications', _pubs(typed), (Widget w) => w);
+    if (_on(Among.pubs) && spots.isEmpty) {
+      part(Among.pubs, 'In publications', _pubs(typed), (Widget w) => w);
+      if (wordsIn(typed).length >= Telling.fewest) {
+        rows.add(() => Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 8),
+              child: Align(alignment: Alignment.centerLeft, child: Pill('Look for this sentence in more', icon: Icons.format_quote_rounded, onTap: () => lookInMore(context, ark))),
+            ));
+      }
+    }
   }
 
   /// Issues, books by name, articles by title, and the words of what was read
@@ -257,10 +309,15 @@ class _FindPageState extends State<FindPage> {
         place('$s|0');
       }
     }
-    final found = <(double, Widget)>[], articles = <String>{};
+    final found = <(double, Widget)>[], articles = <String>{}, long = wordsIn(typed).length > 4, says = <Widget>[];
+    for (final t in _told) {
+      final p = t.para;
+      articles.add('${p.publication} ${p.document}');
+      says.add(_Card(icon: Icons.format_quote_rounded, over: '${p.title.isEmpty ? '' : '${p.title}, '}${publicationName(p.publication)}', under: glimpse(p.text, t.words), words: t.words, read: true, onTap: () => go.document(p.publication, p.document, paragraph: p.paragraph)));
+    }
     for (final h in _titles == null ? const <Hit<Titled>>[] : bestIn(_titles!, a.words, most: 40, where: a.fits)) {
       final t = h.item;
-      if (t.document != null) articles.add('${t.publication} ${t.document}');
+      if (t.document != null && !articles.add('${t.publication} ${t.document}')) continue;
       found.add((h.score * 1.6, _Card(icon: t.publication.startsWith('it') ? Icons.travel_explore_rounded : Icons.article_outlined, title: t.title, under: publicationName(t.publication), words: h.words, onTap: () => _openTitle(t))));
     }
     for (final h in _read?.find(a.words, most: 60) ?? const <Hit<Para>>[]) {
@@ -270,7 +327,8 @@ class _FindPageState extends State<FindPage> {
     }
     found.sort((x, y) => y.$1.compareTo(x.$1));
     final top = found.firstOrNull?.$1 ?? 0;
-    return [...out, for (final (n, w) in found) if (n > top * .3) w];
+    final rest = [for (final (n, w) in found) if (n > top * .3) w];
+    return [if (long) ...says, ...out, if (!long) ...says, ...rest];
   }
 }
 

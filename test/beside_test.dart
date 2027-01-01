@@ -3,6 +3,7 @@ import 'package:ark/beside.dart';
 import 'package:ark/go.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/notes.dart';
+import 'package:ark/options.dart' show WordMenu;
 import 'package:ark/passages.dart';
 import 'package:ark/under.dart';
 import 'package:ark/writing.dart';
@@ -346,6 +347,26 @@ void main() {
     await settle(t, until: () => ark.words.mine.isNotEmpty);
     expect(ark.words.mine, ['blorptin']);
     expect(ark.records['setting/word:blorptin']?['on'], true, reason: 'goes to every device');
+    // A right click on a marked word: only what's said about the word.
+    q.replaceText(0, 0, 'zorptle\n', const TextSelection.collapsed(offset: 8));
+    await settle(t);
+    final r = t.getRect(find.byType(Underlined));
+    await t.tapAt(r.topLeft + Offset(40, r.height / 5 * .5), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    expect(find.byType(WordMenu), findsNothing);
+    await press(t, find.text('Ignore'));
+    await settle(t, until: () => ark.words.ignored.isNotEmpty);
+    expect(ark.words.ignored, ['zorptle']);
+    expect(ark.words.line('zorptle'), isEmpty);
+    expect(ark.records['setting/word:zorptle'], isNull);
+    // Anywhere else it's the usual menu.
+    await t.tapAt(r.topLeft + Offset(40, r.height / 5 * 2.5), buttons: kSecondaryButton, kind: PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    expect(find.byType(WordMenu), findsOneWidget);
+    await t.tapAt(r.topLeft + Offset(r.width - 8, r.height / 5 * 4.5), kind: PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    q.replaceText(0, 8, '', const TextSelection.collapsed(offset: 0));
+    await settle(t);
     await tap(2);
     await press(t, find.text('Open Deuteronomy 12:5'));
     await settle(t);

@@ -17,6 +17,7 @@ import 'look.dart';
 import 'marking.dart' show Words;
 import 'motion.dart';
 import 'parts.dart';
+import 'delve_view.dart';
 import 'reader/article.dart';
 import 'reader/jwpub.dart';
 import 'reader/quote.dart';
@@ -135,6 +136,11 @@ class _Some extends _Step {
   final List<String> all;
 }
 
+/// What can be looked into for its words.
+class _Deep extends _Step {
+  const _Deep() : super('Find a sentence', 'Choose where Ark should look');
+}
+
 class _Reading extends _Step {
   const _Reading(this.publication, this.document, this.article, this.name, this.at, String under) : super(name, under);
   final String publication, name;
@@ -177,6 +183,15 @@ class _LinkFinderState extends State<LinkFinder> {
 
   /// The words of what was read here, and this week's two meetings.
   Index<Para>? _read;
+
+  /// Where it says what was typed, and whether it's still looking.
+  List<Told> _told = const [];
+  String _tellingOf = '';
+  StreamSubscription<List<Told>>? _telling;
+
+  /// The same in the one publication that's open.
+  List<Told> _inside = const [];
+  int _insides = 0;
   List<Meeting> _week = const [];
 
   /// What's typed to find something in the publication that's open.
@@ -204,12 +219,15 @@ class _LinkFinderState extends State<LinkFinder> {
       _read = p;
       _look();
     }).ignore();
+    ark.delve.addListener(_dug);
   }
 
   @override
   void dispose() {
     _closed = true;
     _soon?.cancel();
+    _telling?.cancel().ignore();
+    ark.delve.removeListener(_dug);
     _words.dispose();
     _within.dispose();
     _focus.dispose();
@@ -245,6 +263,7 @@ class _LinkFinderState extends State<LinkFinder> {
       _verses = _in == _In.pubs || q.length < 3 || ark.bible == null ? const [] : ark.bible!.search(_words.text, most: 60);
       _found = _in == _In.bible ? const [] : _titled(q);
     });
+    _tell();
     // A year's own list is small, and kept from then on.
     final a = Asked.read(q);
     if (_in != _In.bible && a.year != null && a.words.length > 2 && a.magazine) {
@@ -252,6 +271,63 @@ class _LinkFinderState extends State<LinkFinder> {
         if ((s == 'w' || s == 'g') && !_years.containsKey('$s|${a.year}') && a.year! > (s == 'w' ? 1949 : 1969) && a.year! <= DateTime.now().year) unawaited(_year(s, a.year!));
       }
     }
+  }
+
+  /// More was looked into: it may be in there.
+  int _dugAt = 0;
+  void _dug() {
+    final d = ark.delve;
+    if (_closed || d.done == _dugAt || d.busy && d.done - _dugAt < 12 && d.done > _dugAt) return;
+    _dugAt = d.done;
+    _tell(again: true);
+  }
+
+  /// Looks for the words themselves, a sentence somebody remembers.
+  void _tell({bool again = false}) {
+    final q = _asked, a = Asked.read(q);
+    if (_tellingOf == '$q $_in' && !again) return;
+    _tellingOf = '$q $_in';
+    _telling?.cancel().ignore();
+    _telling = null;
+    if (_in == _In.bible || _wordsOf(q) < Telling.fewest) {
+      _told = const [];
+      return;
+    }
+    if (!again) _told = const [];
+    Stream<List<Told>> both() async* {
+      // As it stands: a sentence may have a year or the name of a magazine in it.
+      var any = false;
+      await for (final t in shelf.told(q)) {
+        any = any || t.isNotEmpty;
+        if (any) yield t;
+      }
+      if (!any && a.words != q && _wordsOf(a.words) >= Telling.fewest) yield* shelf.told(a.words, where: (k) => a.fits(Titled(k, '', null)));
+    }
+
+    _telling = both().listen((t) => _closed ? null : setState(() => _told = t), onError: (Object _) {}, onDone: () {
+      _telling = null;
+      if (!_closed) setState(() {});
+    });
+    ark.sayings.then((_) => !_closed && !_caughtUp ? _tell(again: _caughtUp = true) : null).ignore();
+  }
+
+  static bool _caughtUp = false;
+  static int _wordsOf(String s) => wordsIn(s).length;
+
+  /// Where the publication that's open says it.
+  Future<void> _tellInside(String publication, String q) async {
+    final n = ++_insides;
+    if (_wordsOf(q) < Telling.fewest) {
+      if (_inside.isNotEmpty) setState(() => _inside = const []);
+      return;
+    }
+    try {
+      await shelf.lookInto(publication);
+      await for (final t in shelf.told(q, where: (k) => k == catalogued(publication), most: 12)) {
+        if (_closed || n != _insides) return;
+        setState(() => _inside = t);
+      }
+    } catch (_) {} // its titles can be searched all the same
   }
 
   List<Hit<Titled>> _titled(String q) {
@@ -601,20 +677,26 @@ class _LinkFinderState extends State<LinkFinder> {
 
   /// A paragraph that was found by its words.
   Future<void> _openPara(Para p) => _wait('Opening', () async {
-        final a = await shelf.article(await shelf.full(p.publication), p.document), at = a.blocks.where((b) => b.pid == p.paragraph).take(1).toList();
+        final a = await shelf.article(await shelf.full(p.publication), p.document), at = a.blocks.where((b) => p.paragraph == null ? b.text == p.text : b.pid == p.paragraph).take(1).toList();
         if (!_closed) _go(_Reading(p.publication, p.document, a, p.title.isEmpty ? a.title : p.title, at, publicationName(p.publication)));
       });
+
+  /// The paragraph that says what was typed, if the article has it.
+  List<Block> _saying(Article a) => [?Telling.where(a, _within.text.trim().isEmpty ? _asked : _within.text)];
 
   void _openVerses(int book, int chapter, [int? from, int? to]) => _go(_Verses(book, chapter, from, to, '${books[book - 1].name} $chapter'));
 
   Future<void> _openArticle(String publication, int document, String title) => _wait('Opening', () async {
         final v = await shelf.full(publication), a = await shelf.article(v, document);
-        if (!_closed) _go(_Reading(publication, document, a, title, const [], publicationName(publication)));
+        if (!_closed) _go(_Reading(publication, document, a, title, _saying(a), publicationName(publication)));
       });
 
   Future<void> _openIssue(String publication) => _wait('Opening ${publicationName(publication)}', () async {
         final v = await shelf.full(publication);
-        if (!_closed) _go(_Inside(v, publicationName(publication)));
+        if (_closed) return;
+        _go(_Inside(v, publicationName(publication)));
+        _inside = const [];
+        _tellInside(publication, Asked.read(_asked).words).ignore();
       });
 
   Future<void> _openTitled(Titled t) {
@@ -622,9 +704,13 @@ class _LinkFinderState extends State<LinkFinder> {
     return _wait('Opening ${publicationName(t.publication)}', () async {
       final v = await shelf.full(t.publication), at = best(v.contents.map((c) => Titled(t.publication, c.title, c.document)), t.title, most: 1).firstOrNull;
       if (_closed) return;
-      if (at == null) return _go(_Inside(v, publicationName(t.publication)));
+      if (at == null) {
+        _go(_Inside(v, publicationName(t.publication)));
+        _inside = const [];
+        return _tellInside(t.publication, Asked.read(_asked).words).ignore();
+      }
       final a = await shelf.article(v, at.document!);
-      if (!_closed) _go(_Reading(t.publication, at.document!, a, at.title, const [], publicationName(t.publication)));
+      if (!_closed) _go(_Reading(t.publication, at.document!, a, at.title, _saying(a), publicationName(t.publication)));
     });
   }
 
@@ -663,6 +749,7 @@ class _LinkFinderState extends State<LinkFinder> {
                     null => _results(look),
                     final _Inside s => _contents(look, s),
                     final _Years s => _yearly(look, s),
+                    _Deep() => DelveList(ark: ark),
                     final _Some s => ListView.builder(padding: const EdgeInsets.only(bottom: 12), itemCount: s.all.length, itemBuilder: (_, i) => _book(s.all[i])),
                     final _Verses s => _text(look, _numbers(s).length, (i) => _lineText(s, i, look)),
                     final _Reading s => _text(look, _lines(s).length, (i) => _lineText(s, i, look)),
@@ -758,19 +845,32 @@ class _LinkFinderState extends State<LinkFinder> {
       }
     }
 
+    // A sentence comes before everything that only sounds like it.
+    final told = aimed ? const <Told>[] : _told, sentence = _wordsOf(q) > 4, here = {for (final t in told) '${t.para.publication} ${t.para.document}'};
+    void says() {
+      if (told.isNotEmpty) heading('Where it says that');
+      for (final t in told.take(_in == _In.all ? 6 : 40)) {
+        final p = t.para;
+        row(Icons.format_quote_rounded, 2, '${p.title.isEmpty ? '' : '${p.title}, '}${publicationName(p.publication)}', glimpse(p.text, t.words), () => _openPara(p), words: true, mark: t.words);
+      }
+      if (_telling != null && sentence && !aimed) rows.add(() => Padding(padding: const EdgeInsets.fromLTRB(22, 6, 22, 6), child: Text('Looking for the sentence…', style: TextStyle(fontSize: 14, color: look.quiet))));
+    }
+
+    if (sentence) says();
     if (_in != _In.bible) _places(q, a, row);
-    final some = aimed ? const <Hit<Titled>>[] : _found.take(_in == _In.all ? 6 : 40).toList();
+    final some = aimed ? const <Hit<Titled>>[] : _found.where((h) => !here.contains('${h.item.publication} ${h.item.document}')).take(_in == _In.all ? 6 : 40).toList();
     if (some.isNotEmpty) heading('Articles');
     for (final Hit(item: t, :words) in some) {
       final it = t.publication.startsWith('it');
       row(it ? Icons.travel_explore_rounded : _icon(t.publication), it ? 3 : _tone(t.publication), t.title, publicationName(t.publication), () => _openTitled(t), now: () => _nowArticle(t), mark: words);
     }
+    if (!sentence) says();
     if (!aimed && _in != _In.bible && a.words.length > 2) {
-      final seen = {for (final h in some) if (h.item.document case final d?) '${h.item.publication} $d'}, paras = [
+      final seen = {...here, for (final h in some) if (h.item.document case final d?) '${h.item.publication} $d'}, paras = [
         for (final h in _read?.find(a.words, most: 40) ?? const <Hit<Para>>[])
           if (h.all && a.fits(Titled(h.item.publication, '', null)) && seen.add('${h.item.publication} ${h.item.document}')) h,
       ];
-      if (paras.isNotEmpty) heading('In what you\'ve read');
+      if (paras.isNotEmpty) heading(told.isEmpty ? 'In what you\'ve read' : 'Much like it');
       for (final Hit(item: p, words: found) in paras.take(_in == _In.all ? 4 : 20)) {
         row(Icons.format_quote_rounded, 2, '${p.title.isEmpty ? '' : '${p.title}, '}${publicationName(p.publication)}', glimpse(p.text, found), () => _openPara(p), words: true, mark: found);
       }
@@ -840,13 +940,17 @@ class _LinkFinderState extends State<LinkFinder> {
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 4),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         if (insight) Padding(padding: const EdgeInsets.only(bottom: 8), child: Align(alignment: Alignment.centerLeft, child: Pill('Also look in Insight (23 MB, once)', icon: Icons.travel_explore_rounded, onTap: () => _fetch('it|0')))),
+        if (_wordsOf(_asked) >= Telling.fewest) ...[
+          Align(alignment: Alignment.centerLeft, child: Pill(_told.isEmpty ? 'Look for this sentence in more' : 'Look in more for it', icon: Icons.format_quote_rounded, onTap: () => _go(const _Deep()))),
+          const SizedBox(height: 10),
+        ],
         if (_all)
           Row(children: [
             Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(minHeight: 6, value: _done / max(1, _done + left), color: look.accent, backgroundColor: look.some))),
             TextButton(onPressed: () => setState(() => _all = false), child: const Text('Stop')),
           ])
         else if (left > 0)
-          Align(alignment: Alignment.centerLeft, child: Pill('Also look in everything on jw.org', icon: Icons.manage_search_rounded, onTap: _every)),
+          Align(alignment: Alignment.centerLeft, child: Pill('Also look through all titles', icon: Icons.manage_search_rounded, onTap: _every)),
         if (left > 0) Padding(padding: const EdgeInsets.fromLTRB(4, 6, 4, 0), child: Text('It fetches the lists of what\'s in the books, and in the magazines back to 1950. That takes a few minutes the first time; after that they\'re here.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet))),
       ]),
     );
@@ -963,18 +1067,24 @@ class _LinkFinderState extends State<LinkFinder> {
     if (every.isEmpty) return _note(look, 'It doesn\'t say what\'s in it. Add a page number to what you typed.');
     final q = _within.text.trim(), all = q.isEmpty ? every : [for (final t in best([for (final c in every) Titled(s.volume.key, c.title, c.document)], q, most: 60)) (document: t.document!, title: t.title)];
     return Column(children: [
-      if (every.length > 14) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: SearchPill(inset: true, hint: 'Find in ${s.title}', controller: _within, onChanged: (_) => setState(() {}))),
+      if (every.length > 14) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: SearchPill(inset: true, hint: 'Title or words in it', controller: _within, onChanged: (_) {
+        setState(() {});
+        _soon?.cancel();
+        _soon = Timer(const Duration(milliseconds: 220), () => _tellInside(s.volume.key, _within.text.trim().isEmpty ? Asked.read(_asked).words : _within.text));
+      })),
       Expanded(
-        child: all.isEmpty
+        child: all.isEmpty && _inside.isEmpty
             ? _note(look, 'Nothing in it is called that.')
             : ListView.builder(
                 padding: const EdgeInsets.only(bottom: 12),
-                itemCount: all.length,
-                itemBuilder: (_, i) => _Row(icon: _icon(s.volume.key), tone: _tone(s.volume.key), title: all[i].title, under: '', onTap: () => _openArticle(s.volume.key, all[i].document, all[i].title), onNow: widget.placing ? null : () => _nowArticle(Titled(s.volume.key, all[i].title, all[i].document))),
+                itemCount: _inside.length + all.length,
+                itemBuilder: (_, n) => n < _inside.length ? _sayingRow(_inside[n]) : switch (n - _inside.length) { final i => _Row(icon: _icon(s.volume.key), tone: _tone(s.volume.key), title: all[i].title, under: '', onTap: () => _openArticle(s.volume.key, all[i].document, all[i].title), onNow: widget.placing ? null : () => _nowArticle(Titled(s.volume.key, all[i].title, all[i].document))) },
               ),
       ),
     ]);
   }
+
+  Widget _sayingRow(Told t) => _Row(icon: Icons.format_quote_rounded, tone: 2, title: t.para.title.isEmpty ? publicationName(t.para.publication) : t.para.title, under: glimpse(t.para.text, t.words), onTap: () => _openPara(t.para), words: true, mark: t.words);
 
   TextStyle _style(Look look) => TextStyle(fontFamily: ark.face, fontSize: min(ark.letters, 20) * .92, height: 1.45, color: look.ink, letterSpacing: 0);
 
@@ -1058,6 +1168,7 @@ class _LinkFinderState extends State<LinkFinder> {
       decoration: BoxDecoration(border: Border(top: BorderSide(color: look.line.withValues(alpha: .7)))),
       padding: const EdgeInsets.fromLTRB(20, 8, 14, 12),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        DelveBar(ark: ark),
         if (busy) Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(children: [SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2.4, color: look.accent)), const SizedBox(width: 10), Expanded(child: Text(_busy, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: look.quiet)))])),
         if (_wrong.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_wrong, style: TextStyle(fontSize: 14, color: look.ink))),
         if (ready && _took != null)

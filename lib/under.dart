@@ -64,6 +64,7 @@ class _UnderlinedState extends State<Underlined> {
   void _moved() => _close();
 
   void _close() {
+    if (_offer != null) sheet.spelling = false;
     _offer?.remove();
     _offer?.dispose();
     _offer = null;
@@ -89,15 +90,30 @@ class _UnderlinedState extends State<Underlined> {
     final d = _down;
     _down = null;
     if (d == null || (e.position - d).distance > 8) return;
+    // A finger that stays down chooses the word: the editor's menu is for that.
+    if (e.kind == PointerDeviceKind.touch && e.timeStamp - _when > kLongPressTimeout) return;
+    // Known before the editor hears of it, so that only one menu opens.
+    sheet.spelling = _right && _at(e.position)?.$1.what is Flaw;
     // The editor puts the cursor there first.
     WidgetsBinding.instance
-      ..addPostFrameCallback((_) => _ask(e.position))
+      ..addPostFrameCallback((_) {
+        _ask(e.position);
+        if (_offer == null) sheet.spelling = false;
+      })
       ..ensureVisualUpdate();
   }
 
+  Duration _when = Duration.zero;
+  bool _right = false;
+
   void _ask(Offset at) {
+    if (_at(at) case (final f, final start, final word, final spot)) _show(f, start, word, spot);
+  }
+
+  /// What's under [at]: where its line starts, its letters, and its place.
+  (Found, int, String, Rect)? _at(Offset at) {
     final me = mounted ? _box.currentContext?.findRenderObject() : null;
-    if (me is! RenderBox || !me.attached) return;
+    if (me is! RenderBox || !me.attached) return null;
     final here = me.globalToLocal(at);
     final lines = _linesOf(sheet, me);
     for (final l in lines) {
@@ -107,9 +123,10 @@ class _UnderlinedState extends State<Underlined> {
         final rects = l.rects(f);
         if (!rects.any((r) => r.inflate(3).contains(here))) continue;
         final r = rects.first;
-        return _show(f, l.line.documentOffset, text.substring(f.from, f.to), me.localToGlobal(r.topLeft) & r.size);
+        return (f, l.line.documentOffset, text.substring(f.from, f.to), me.localToGlobal(r.topLeft) & r.size);
       }
     }
+    return null;
   }
 
   void _put(int from, String was, String now) {
@@ -160,6 +177,11 @@ class _UnderlinedState extends State<Underlined> {
                             ark.ownWord(word);
                           }),
                         ],
+                        if (flaw != null)
+                          Pill('Ignore', icon: Icons.visibility_off_outlined, onTap: () {
+                            _close();
+                            ark.ignoreWord(word);
+                          }),
                       ]),
                     ]),
                   ),
@@ -176,7 +198,11 @@ class _UnderlinedState extends State<Underlined> {
   @override
   Widget build(BuildContext context) => RepaintBoundary(
         child: Listener(
-          onPointerDown: (e) => _down = e.position,
+          onPointerDown: (e) {
+            _down = e.position;
+            _when = e.timeStamp;
+            _right = e.buttons & kSecondaryButton != 0;
+          },
           onPointerUp: _tap,
           child: ListenableBuilder(
             listenable: widget.ark.words,

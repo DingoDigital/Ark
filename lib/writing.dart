@@ -239,6 +239,10 @@ class Sheet {
 
   /// The height of what stands between the words and the keyboard.
   double under = 0;
+
+  /// A word with a red line was pressed: what's said about it comes instead of
+  /// the editor's own menu.
+  bool spelling = false;
   late StreamSubscription<void> _news;
   late String _start;
 
@@ -488,7 +492,12 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           );
         },
         // The menu's own place is gone by the time one of these is done.
-        contextMenuBuilder: (_, s) => WordMenu(s.contextMenuAnchors, [
+        contextMenuBuilder: (_, s) {
+          if (sheet.spelling) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => s.mounted ? s.hideToolbar(false) : null);
+            return const SizedBox.shrink();
+          }
+          return WordMenu(s.contextMenuAnchors, [
           // Without anything chosen there's nothing to cut or copy.
           for (final i in s.contextMenuButtonItems) if (!sheet.control.selection.isCollapsed || (i.type != ContextMenuButtonType.cut && i.type != ContextMenuButtonType.copy)) i,
         ], gone: () => s.mounted ? s.hideToolbar(false) : null, more: [
@@ -496,7 +505,8 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
             s.hideToolbar();
             putLink(context, sheet);
           }),
-        ]),
+          ]);
+        },
         embedBuilders: PartBuilder.all(sheet.home),
         unknownEmbedBuilder: const PartBuilder(''),
         customStyleBuilder: (a) => richStyle(a.key, a.value, look, size) ?? const TextStyle(),

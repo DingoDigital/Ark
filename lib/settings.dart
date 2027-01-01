@@ -669,7 +669,7 @@ class _MyWordsState extends State<MyWords> {
                     decoration: InputDecoration(hintText: 'Add a word', suffixIcon: IconButton(tooltip: 'Add', icon: const Icon(Icons.add_rounded), onPressed: _add)),
                   ),
                 ),
-                if (mine.isEmpty)
+                if (mine.isEmpty && ark.words.ignored.isEmpty)
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 30), child: Text('Nothing here yet. While writing, tap a word with a red line to add it.', style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)))
                 else
                   Padding(
@@ -682,6 +682,19 @@ class _MyWordsState extends State<MyWords> {
                         }),
                     ]),
                   ),
+                if (ark.words.ignored case final left when left.isNotEmpty) ...[
+                  Padding(padding: const EdgeInsets.fromLTRB(16, 20, 16, 8), child: Text('Ignored on this device', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink))),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final w in left)
+                        Pill(w, onClose: () {
+                          ark.ignoreWord(w, on: false);
+                          say(context, '"$w" is checked again.', action: 'Undo', onAction: () => ark.ignoreWord(w));
+                        }),
+                    ]),
+                  ),
+                ],
               ]);
             },
           ),

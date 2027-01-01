@@ -37,6 +37,10 @@ class Speller extends ChangeNotifier {
   /// Out of files of his own: known while Ark is open, written nowhere.
   final _passing = <String, String>{};
   Set<String> _mine = const {};
+
+  /// Left as they are on this device: words in small letters, and whole slips
+  /// of grammar.
+  Set<String> _left = const {};
   final _from = <String>{};
   File? _file;
   bool spelling = true, grammar = true, fixSpelling = false, fixGrammar = false;
@@ -44,6 +48,8 @@ class Speller extends ChangeNotifier {
   bool get ready => _words.isNotEmpty;
   int get learned => _learned.length;
   List<String> get mine => _mine.toList()..sort();
+  List<String> get ignored => _left.toList()..sort();
+  static String leaves(String t) => t.trim().toLowerCase().replaceAll('’', "'");
 
   Future<void> open(String folder) async {
     _file = File('$folder/words.json');
@@ -80,13 +86,14 @@ class Speller extends ChangeNotifier {
   }
 
   /// What's checked, and his own words. Only tells when something's different.
-  void set({required bool spelling, required bool grammar, required bool fixSpelling, required bool fixGrammar, required Set<String> mine}) {
-    if (this.spelling == spelling && this.grammar == grammar && this.fixSpelling == fixSpelling && this.fixGrammar == fixGrammar && setEquals(_mine, mine)) return;
+  void set({required bool spelling, required bool grammar, required bool fixSpelling, required bool fixGrammar, required Set<String> mine, Set<String> ignored = const {}}) {
+    if (this.spelling == spelling && this.grammar == grammar && this.fixSpelling == fixSpelling && this.fixGrammar == fixGrammar && setEquals(_mine, mine) && setEquals(_left, ignored)) return;
     this.spelling = spelling;
     this.grammar = grammar;
     this.fixSpelling = fixSpelling;
     this.fixGrammar = fixGrammar;
     _mine = mine;
+    _left = ignored;
     _fresh();
   }
 
@@ -151,7 +158,7 @@ class Speller extends ChangeNotifier {
 
   bool knows(String word) {
     final w = _plain(word).toLowerCase().replaceAll('’', "'");
-    if (_has(w) || _short.contains(w)) return true;
+    if (_has(w) || _short.contains(w) || _left.contains(w)) return true;
     final cut = w.indexOf("'");
     return cut > 0 && const {"'s", "'ll", "'ve", "'re", "'d"}.contains(w.substring(cut)) && _has(w.substring(0, cut));
   }
@@ -164,7 +171,7 @@ class Speller extends ChangeNotifier {
     if (!ready || !spelling && !grammar || text.length < 2) return const [];
     if (_lines[text] case final had?) return had;
     if (_lines.length > 1500) _lines.clear();
-    return _lines[text] = [if (spelling) ..._spelt(text), if (grammar) ..._said(text)];
+    return _lines[text] = [if (spelling) ..._spelt(text), if (grammar) for (final f in _said(text)) if (_left.isEmpty || !_left.contains(leaves(text.substring(f.from, f.to)))) f];
   }
 
   List<Flaw> _spelt(String text) {

@@ -297,7 +297,8 @@ class Pill extends StatelessWidget {
   const Pill(this.text, {super.key, this.less, this.on = false, this.icon, this.onTap, this.onClose});
   final String text;
 
-  /// Said instead where there's no room for all of it.
+  /// Said instead where there's no room for all of it. What doesn't fit then
+  /// ends in dots: letters made smaller couldn't be read.
   final String? less;
   final bool on;
   final IconData? icon;
@@ -329,7 +330,7 @@ class Pill extends StatelessWidget {
                     final all = TextPainter(text: TextSpan(text: text, style: DefaultTextStyle.of(context).style.merge(style)), textDirection: TextDirection.ltr, textScaler: MediaQuery.textScalerOf(context), maxLines: 1)..layout();
                     final fits = all.width <= box.maxWidth;
                     all.dispose();
-                    return fits ? say(text) : Whole(say(less!));
+                    return say(fits ? text : less!);
                   });
                 }()),
                 if (onClose != null)

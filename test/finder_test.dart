@@ -4,6 +4,7 @@ import 'package:ark/finder.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/notes.dart' show NotePage;
 import 'package:ark/reader/seek.dart';
+import 'package:ark/reader/shelf.dart' show Telling;
 import 'package:ark/rich.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
@@ -290,6 +291,31 @@ void main() {
     expect(find.text('Romans 12:2'), findsOneWidget);
     expect(find.text('Psalms 23'), findsOneWidget);
     expect(find.text('You can type'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('a sentence is found, and opens at the paragraph that says it', (t) async {
+    final (ark, sheet) = await note(t, const Size(390, 844));
+    await t.runAsync(() => ark.shelf.lookInto('w|20260200'));
+    await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+    await settle(t);
+    await look(t, 'some words stand here and more');
+    await settle(t, until: () => find.text('Where it says that').evaluate().isNotEmpty);
+    await t.tap(find.textContaining('SOME words', findRichText: true).first);
+    // That paragraph is taken already: nothing to look for again.
+    await settle(t, until: () => find.textContaining('¶1').evaluate().isNotEmpty);
+    await t.tap(find.text('Insert'));
+    await settle(t, until: () => sheet.control.document.toPlainText().trim() != 'Think of this');
+    expect(sheet.control.document.toPlainText(), contains('SOME words'));
+    // And what else can be looked into.
+    await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+    await settle(t);
+    await look(t, 'words that nobody ever wrote');
+    final more = find.text('Look for this sentence in more');
+    await t.ensureVisible(more);
+    await t.tap(more);
+    await settle(t, until: () => find.textContaining('to get, about').evaluate().isNotEmpty);
+    expect(find.text('The Watchtower 2020s'), findsOneWidget);
     expect(t.takeException(), isNull);
   });
 
