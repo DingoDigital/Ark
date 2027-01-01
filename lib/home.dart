@@ -35,6 +35,7 @@ import 'questions.dart';
 import 'reader/quote.dart';
 import 'rich.dart' show glance;
 import 'settings.dart';
+import 'recording.dart';
 import 'scripture.dart';
 import 'safe.dart';
 import 'steady.dart';
@@ -606,6 +607,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     )),
                   ),
                 ]),
+              // A recording goes on whatever is done meanwhile: how it is, and a way back to it.
+              _Boxes(left: alone ? 0 : bar, children: [Positioned.fill(child: SafeArea(child: TapeBox(
+                ark: ark,
+                away: _tab == Tab.audio && !(_deep[Tab.audio] ?? false),
+                onFull: () => _wide(RecorderPage(ark: ark)),
+                onKept: (id) => _push(RecordingPage(ark: ark, id: id)),
+              )))]),
             ]),
             // The keyboard comes up over it: were it taken away, the page would
             // go down first and then up.

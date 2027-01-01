@@ -26,7 +26,7 @@ class _Ear extends Sound {
 
 void main() {
   testWidgets('a recording: nothing is done while it is paused, and little while nobody looks', (t) async {
-    final ear = _Ear(), tape = Tape(ear, '/nowhere', (_, _, _) async {});
+    final ear = _Ear(), tape = Tape(ear, '/nowhere', (_) async {});
     var drawn = 0;
     tape.addListener(() => drawn++);
     await tape.start();

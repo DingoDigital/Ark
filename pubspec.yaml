@@ -27,6 +27,10 @@ dependencies:
   pdfrx_engine: ^0.9.3
   qr: ^4.0.1
   record: ^7.2.0
+  # Speech into words, on the device: see lib/ears.dart.
+  sherpa_onnx: ^2.0.4
+  sound_code:
+    path: packages/sound_code
   sqlite3: ^3.9.4
   timezone: ^0.11.0
   typed_data: ^1.4.0

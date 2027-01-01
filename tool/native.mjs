@@ -49,6 +49,10 @@ if (what === 'android') {
     const g = at('android/app/build.gradle.kts');
     change(g, /\n(\s*)buildTypes \{/, `\n    signingConfigs { create("ours") { storeFile = file(${JSON.stringify(key.file)}); storePassword = ${pass}; keyAlias = "${key.alias}"; keyPassword = ${pass} } }\n$1buildTypes {`);
     change(g, 'signingConfigs.getByName("debug")', 'signingConfigs.getByName("ours")');
+    // Ark: what hears words in speech is large. Packed tight, and only for real phones: the computers that check the build
+    // don't need it, apart from the one that checks just that (SOUND_TEST).
+    const not = ['**/libsherpa-onnx-cxx-api.so', ...process.env.SOUND_TEST ? [] : ['x86_64', 'x86'].flatMap(a => ['libonnxruntime', 'libsherpa-onnx-c-api'].map(n => `**/${a}/${n}.so`))];
+    change(g, /\n(\s*)buildTypes \{/, `\n    packaging { jniLibs { useLegacyPackaging = true; excludes += setOf(${not.map(n => JSON.stringify(n)).join(', ')}) } }\n$1buildTypes {`);
   } else {
     const g = at('android/app/build.gradle');
     change(g, /versionCode \d+/, `versionCode ${build}`); change(g, /versionName "[^"]*"/, `versionName "${version}"`);

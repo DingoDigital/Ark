@@ -256,7 +256,7 @@ void main() {
     // A box of the kind a sound file ends with, so it counts as whole.
     final whole = Uint8List.fromList([0, 0, 0, 9, ...'moov'.codeUnits, 1]);
     var room = false;
-    final kept = <int>[], sound = TestSound(), tape = Tape(sound, dir.path, (b, _, _) async => room ? kept.add(b.length) : throw const FileSystemException('full'));
+    final kept = <int>[], sound = TestSound(), tape = Tape(sound, dir.path, (b) async => room ? kept.add(b.bytes.length) : throw const FileSystemException('full'));
     expect(await tape.start(), isNull);
     expect(await tape.start(), isNull);
     expect(await tape.stop(), contains('tries again'));

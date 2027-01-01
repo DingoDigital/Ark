@@ -145,15 +145,6 @@ class Updates extends ChangeNotifier {
   /// Its own print is in the name, so parts of two files never mix.
   String _name(Newer n) => 'ark-${n.build}-${n.sha256.substring(0, 12)}.${windows ? 'exe' : 'apk'}';
 
-  static Future<bool> _whole(String path, int size, String sha256) => Isolate.run(() async {
-        final f = File(path);
-        if (!await f.exists() || await f.length() != size) return false;
-        final sum = const DartSha256().newHashSink();
-        await f.openRead().forEach(sum.add);
-        sum.close();
-        return [for (final b in (await sum.hash()).bytes) b.toRadixString(16).padLeft(2, '0')].join() == sha256;
-      });
-
   /// Back in front, which on a phone is what starting it mostly is.
   Future<void> back() async {
     if (possible && ark.choice('updates', true) && (_looked == null || DateTime.now().difference(_looked!) > const Duration(minutes: 20))) await look(quiet: true);
@@ -176,7 +167,7 @@ class Updates extends ChangeNotifier {
       await _tidy();
       if (found != null && !portable && _ready == null) {
         final f = File('${_place.path}/${_name(found)}'), part = File('${f.path}.part');
-        if (await _whole(f.path, found.size, found.sha256)) _ready = f;
+        if (await isWhole(f.path, found.size, found.sha256)) _ready = f;
         had = await part.exists() ? (await part.length() / found.size).clamp(0, 1) : 0;
       }
       looking = false;
@@ -228,7 +219,7 @@ class Updates extends ChangeNotifier {
         }
       }
       if (_stop) throw const _Stopped();
-      if (!await _whole(part.path, n.size, n.sha256)) throw const FormatException();
+      if (!await isWhole(part.path, n.size, n.sha256)) throw const FormatException();
       _ready = await part.rename(to.path);
       _end('');
     } on _Stopped {
@@ -313,7 +304,7 @@ class Updates extends ChangeNotifier {
     if (f == null || n == null) return null;
     try {
       // Looked at once more, right before it's used.
-      if (!await _whole(f.path, n.size, n.sha256)) {
+      if (!await isWhole(f.path, n.size, n.sha256)) {
         _ready = null;
         await _gone(f);
         _say('');
@@ -455,3 +446,13 @@ class UpdateLine extends StatelessWidget {
         },
       );
 }
+
+/// Whether the file at [path] is byte for byte what was promised.
+Future<bool> isWhole(String path, int size, String sha256) => Isolate.run(() async {
+    final f = File(path);
+    if (!await f.exists() || await f.length() != size) return false;
+    final sum = const DartSha256().newHashSink();
+    await f.openRead().forEach(sum.add);
+    sum.close();
+    return [for (final b in (await sum.hash()).bytes) b.toRadixString(16).padLeft(2, '0')].join() == sha256;
+  });

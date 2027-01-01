@@ -1,0 +1,21 @@
+name: sound_code
+description: Sound to a small file and back, with what the device itself has for it. Made for Ark.
+version: 1.0.0
+publish_to: none
+environment:
+  sdk: ^3.12.0
+  flutter: '>=3.44.0'
+dependencies:
+  ffi: ^2.1.0
+  flutter:
+    sdk: flutter
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: com.dingo.sound
+        pluginClass: SoundCode
+      ios:
+        pluginClass: SoundCode
+      windows:
+        ffiPlugin: true

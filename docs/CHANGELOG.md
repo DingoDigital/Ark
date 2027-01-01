@@ -297,3 +297,7 @@
 116. [~] Tab puts in a real tab.
 117. [~] Part a, b or c of a verse, by a rule; not sure means all of it, and the letter stays in the name.
 118. [~] Every usual way of writing a reference to a publication, without false hits; Watchtowers whose pages run through the year.
+119. [~] The grey box in the link window no longer comes over the bar at the foot; a highlight that has a note says it with a pencil.
+120. [~] "look at googles recorder app … imitate": words while recording and for recordings that are there, voices, search, editing, cutting,
+   favourites, sharing (`lib/recording.dart`, `lib/ears.dart`, `lib/said.dart`, `packages/sound_code`).
+121. [~] "allow an audio recording to be started from within a study … a popup window … that you can maximize": Record in a study's +, and the small window.

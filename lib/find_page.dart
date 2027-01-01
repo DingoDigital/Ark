@@ -16,6 +16,7 @@ import 'reader/quote.dart';
 import 'reader/seek.dart';
 import 'reader/shelf.dart';
 import 'search.dart';
+import 'recording.dart';
 import 'scripture.dart';
 import 'study.dart';
 import 'topics.dart';
@@ -193,7 +194,7 @@ class _FindPageState extends State<FindPage> {
           final look = Look.of(context), one = _only.length == 1, typed = _asked.trim();
           // Worked out once for the same words and the same things to look in:
           // the page is drawn at every letter, and at every change in Ark.
-          final from = (_asked, _only, '$_shown', ark.study, ark.study.searchable, ark.bible, ark.bible?.searchable, _titles, _read, _told, look, DateUtils.dateOnly(DateTime.now()));
+          final from = (_asked, _only, '$_shown', ark.study, ark.clips.length, ark.study.searchable, ark.bible, ark.bible?.searchable, _titles, _read, _told, look, DateUtils.dateOnly(DateTime.now()));
           if (_rows.$1 != from) {
             _rows = (from, []);
             if (typed.length > 1) _find(look, typed, one, _rows.$2);
@@ -267,6 +268,10 @@ class _FindPageState extends State<FindPage> {
             final Leaf p => Held(title: () => p.name, all: () => leafOptions(context, ark, p), child: _Card(icon: p.sticky ? Icons.push_pin_outlined : Icons.history_edu_rounded, over: p.section.isEmpty ? (p.sticky ? 'Sticky note' : 'Study') : folderName(p.section), title: p.title, under: glimpse(p.plain, h.words), words: h.words, onTap: () => p.sticky ? go.sticky(p) : go.page(p))),
             _ => const SizedBox.shrink(),
           });
+    }
+    if (_on(Among.notes) && spots.isEmpty) {
+      final said = {for (final w in wordsIn(typed)) w.word};
+      part(Among.notes, 'In recordings', [for (final c in ark.clips) if (ark.heardIn(c, typed) case final s?) (c, s)], ((Recorded, String) x) => _Card(icon: Icons.graphic_eq_rounded, title: x.$1.title, under: x.$2, words: said, onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RecordingPage(ark: ark, id: x.$1.id, words: typed))).ignore()));
     }
     // A scripture that's typed whole isn't also a few numbers to look for.
     if (_on(Among.bible) && bible != null && spots.isEmpty) {

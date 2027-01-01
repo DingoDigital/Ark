@@ -38,6 +38,10 @@ import 'rich.dart' show Picture;
 import 'scripture.dart';
 import 'search.dart' show realWord;
 import 'sound.dart';
+import 'ears.dart';
+import 'm4a.dart';
+import 'said.dart';
+import 'scribe.dart';
 import 'spell.dart';
 import 'daily.dart';
 import 'reminder.dart';
@@ -97,7 +101,7 @@ class Source {
 
 /// A recording, or a sound file that was added.
 class Recorded {
-  const Recorded(this.id, this.title, this.type, this.file, this.on, this.size, this.length, this.made, [this.wave = '']);
+  const Recorded(this.id, this.title, this.type, this.file, this.on, this.size, this.length, this.made, [this.wave = '', this.star = false]);
   final String id, title, type, file, on;
 
   /// How loud each part of it is, in digits; empty if that isn't known.
@@ -105,6 +109,7 @@ class Recorded {
   final int size;
   final Duration length;
   final DateTime made;
+  final bool star;
   String get mime => const {'mp3': 'audio/mpeg', 'm4a': 'audio/mp4', 'mp4': 'audio/mp4', 'aac': 'audio/aac', 'wav': 'audio/wav', 'ogg': 'audio/ogg', 'opus': 'audio/ogg', 'flac': 'audio/flac'}[type] ?? 'audio/mpeg';
 }
 
@@ -519,7 +524,7 @@ class Ark extends ChangeNotifier {
     }).onError((_, _) {}));
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
-    unawaited(_rescue().onError((_, _) {}));
+    unawaited(rescue().onError((_, _) {}));
     unawaited(_silence().onError((_, _) {}));
     unawaited(clouds.go());
     unawaited(clouds.tidy().onError((_, _) {}));
@@ -1367,12 +1372,42 @@ class Ark extends ChangeNotifier {
       final r = records['audio/$id'];
       if (r != null && (r['ms'] as int? ?? 0) == 0) unawaited(save([(kind: 'audio', id: id, fields: {'ms': d.inMilliseconds})]));
     };
-  late final Tape tape = Tape(sound, folder!, (bytes, length, wave) => addAudio(bytes, [if (tape.of.isNotEmpty) tape.of, _recordingName(DateTime.now())].join(', '), 'm4a', length: length, wave: wave), awake: native.recording);
+  late final Tape tape = Tape(sound, folder!, (t) => addAudio(t.bytes, [if (t.of.isNotEmpty) t.of else ?t.said.title, _recordingName(DateTime.now())].join(', '), 'm4a', length: t.length, wave: t.wave, id: t.id, said: t.said), awake: native.recording, ears: () => choice('live words', true) ? ears : null, newId: newId, dropped: (id) async {
+    // A study may hold it: there it says what became of it.
+    if (records.of('page').any((r) => '${r['rich'] ?? ''}'.contains(id))) await save([(kind: 'audio', id: id, fields: {'title': 'Thrown away', 'gone': true, 'erased': true})]);
+  });
+
+  /// What writes down what's said: see ears.dart.
+  late Ears ears = Ears('${folder!}/ears')..look().then((_) => _closed ? null : scribe.back()).ignore();
+  /// What's said in a recording; null if nobody listened to it yet.
+  Said? saidIn(String id) {
+    final r = records['audio/$id'];
+    if (r == null) return null;
+    final had = _saidIn[id];
+    if (had != null && had.$1 == r.turn) return had.$2;
+    final s = Said.of(r), now = s == null || s.isEmpty ? null : s;
+    _saidIn[id] = (r.turn, now);
+    return now;
+  }
+
+  /// Whether [q] is in the name of [c] or said in it, and there what's around it.
+  String? heardIn(Recorded c, String q) {
+    final hit = saidIn(c.id)?.find(q).firstOrNull;
+    if (hit != null) {
+      final ((t, w), n) = hit;
+      final words = saidIn(c.id)!.turns[t].words, a = max(0, w - 6), z = min(words.length, w + n + 14);
+      return '${a > 0 ? '…' : ''}${words.sublist(a, z).join(' ')}${z < words.length ? '…' : ''}';
+    }
+    return [for (final w in q.toLowerCase().split(RegExp(r'\s+'))) if (w.isNotEmpty) w].every((w) => c.title.toLowerCase().contains(w)) ? '' : null;
+  }
+
+  final _saidIn = <String, (int, Said?)>{};
+  late final Scribe scribe = Scribe(this);
 
   List<Recorded> get clips => [
         for (final r in records.of('audio'))
-          Recorded(r.id, '${r['title'] ?? ''}', '${r['type'] ?? 'm4a'}', '${r['file'] ?? ''}', '${r['on'] ?? ''}', r['size'] as int? ?? 0, Duration(milliseconds: r['ms'] as int? ?? 0), DateTime.tryParse('${r['made']}') ?? DateTime(2027), '${r['wave'] ?? ''}'),
-      ]..sort((a, b) => b.made.compareTo(a.made));
+          Recorded(r.id, '${r['title'] ?? ''}', '${r['type'] ?? 'm4a'}', '${r['file'] ?? ''}', '${r['on'] ?? ''}', r['size'] as int? ?? 0, Duration(milliseconds: r['ms'] as int? ?? 0), DateTime.tryParse('${r['made']}') ?? DateTime(2027), '${r['wave'] ?? ''}', r['star'] == true),
+      ]..sort((a, b) => a.star != b.star ? (a.star ? -1 : 1) : b.made.compareTo(a.made));
 
   static String _recordingName(DateTime t) => 'Recording, ${t.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][t.month - 1]} ${t.hour}:${'${t.minute}'.padLeft(2, '0')}';
 
@@ -1392,6 +1427,7 @@ class Ark extends ChangeNotifier {
       if (wrong != null || !vault.holds(c.file) || p.playing) return wrong;
     }
     try {
+      p.gaps = saidIn(c.id)?.gaps ?? const [];
       await p.play(c.id, await vault.file(c.file), c.mime, c.length);
       if (from != null) await p.seek(from);
     } on VaultError catch (e) {
@@ -1403,16 +1439,25 @@ class Ark extends ChangeNotifier {
     return null;
   }
 
-  Future<void> addAudio(Uint8List bytes, String title, String type, {Duration length = Duration.zero, String wave = ''}) async {
+  Future<String> addAudio(Uint8List bytes, String title, String type, {Duration length = Duration.zero, String wave = '', String id = '', Said said = Said.empty}) async {
     if (bytes.isEmpty) throw const VaultError('There was nothing in it.');
     final file = await vault.keepFile(bytes);
-    await save([(kind: 'audio', id: newId(), fields: {'title': title, 'type': type, 'file': file, 'on': vault.device, 'size': bytes.length, 'ms': length.inMilliseconds, if (wave.isNotEmpty) 'wave': wave, 'made': DateTime.now().toUtc().toIso8601String()})]);
+    final to = id.isEmpty ? newId() : id, words = said.since();
+    await save([(kind: 'audio', id: to, fields: {...words, 'title': title, 'type': type, 'file': file, 'on': vault.device, 'size': bytes.length, 'ms': length.inMilliseconds, if (wave.isNotEmpty) 'wave': wave, 'made': DateTime.now().toUtc().toIso8601String()})]);
+    return to;
+  }
+
+  /// Keeps what was said as [now]; only what changed is written.
+  Future<void> sayIn(String id, Said now) async {
+    final more = now.since(saidIn(id) ?? Said.empty);
+    if (more.isNotEmpty) await save([(kind: 'audio', id: id, fields: more)]);
   }
 
   Future<void> eraseAudio(Record r) async {
+    final words = Said.of(r, all: true);
     final file = '${r['file'] ?? ''}';
     if (r['cloud'] != null || clouds.waits(r.id)) await clouds.erase(r.id);
-    await save([(kind: 'audio', id: r.id, fields: {'erased': true})]);
+    await save([(kind: 'audio', id: r.id, fields: {'erased': true, if (words != null) ...Said.empty.since(words)})]);
     if (file.isNotEmpty) await _silence();
   }
 
@@ -1428,11 +1473,11 @@ class Ark extends ChangeNotifier {
   }
 
   /// Recordings that couldn't be kept, or that Ark was closed in the middle of.
-  Future<void> _rescue() async {
+  Future<void> rescue() async {
     await for (final f in Directory(folder!).list()) {
       if (f is! File || !Tape.file.hasMatch(f.uri.pathSegments.last) || f.path == tape.path) continue;
       try {
-        final b = await f.readAsBytes(), made = await f.lastModified();
+        final b = await f.readAsBytes(), day = await f.lastModified();
         var whole = false;
         for (var i = 0; i + 8 <= b.length;) {
           final size = b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3];
@@ -1440,10 +1485,13 @@ class Ark extends ChangeNotifier {
           if (size < 8) break;
           i += size;
         }
-        // Without its end nothing can play it. It goes, but not at once.
-        if (whole) {
-          await addAudio(b, _recordingName(made), 'm4a');
-        } else if (DateTime.now().difference(made).inDays < 30) {
+        final name = RegExp(r'^recording-\d+-(.+)\.aac$').firstMatch(f.uri.pathSegments.last)?[1] ?? '';
+        if (f.path.endsWith('.aac')) {
+          final made = intoM4a(b);
+          if (made != null) await addAudio(made.bytes, _recordingName(day), 'm4a', length: made.length, id: name);
+        } else if (whole) { // without its end nothing can play it: then it goes, but not at once
+          await addAudio(b, _recordingName(day), 'm4a');
+        } else if (DateTime.now().difference(day).inDays < 30) {
           continue;
         }
         await f.delete();
@@ -1467,6 +1515,7 @@ class Ark extends ChangeNotifier {
   /// connection the boat in the title bar would sail all day.
   bool get onItsWay => _busy;
   bool _busy = false, _again = false, _closed = false;
+  bool get closed => _closed;
   int _misses = 0;
   Timer? _soon, _came, _later;
   Relay? _relay;
@@ -1534,7 +1583,10 @@ class Ark extends ChangeNotifier {
     _shelf?.hands.resting = _away;
     if (_away) _bibleAgain?.cancel();
     if (_vault != null) clouds.resting = _away;
-    if (_vault != null) tape.unseen = true;
+    if (_vault != null) {
+      tape.unseen = true;
+      scribe.resting = true;
+    }
     final waits = (_soon?.isActive ?? false) || _vault?.tail != null;
     if (waits) return _syncSoon(const Duration(milliseconds: 500));
     if (_away && !_busy) unawaited(_hangUp());
@@ -1547,7 +1599,10 @@ class Ark extends ChangeNotifier {
     _misses = _drops = 0;
     _shelf?.hands.resting = false;
     if (_vault != null) clouds.resting = false;
-    if (_vault != null) tape.unseen = false;
+    if (_vault != null) {
+      tape.unseen = false;
+      scribe.resting = false;
+    }
     _bringBibles();
     if (_delve case final d? when d.busy) d.back();
     unawaited(syncNow());

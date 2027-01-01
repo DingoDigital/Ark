@@ -2010,6 +2010,22 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (id != null && mounted) _add(ClipPart(id));
   }
 
+  /// Records right here: the recording stands in the study from the first
+  /// second, and can be played there as soon as it's kept.
+  Future<void> _record() async {
+    final t = ark.tape;
+    if (!t.going) {
+      if (ark.player.playing) await ark.player.hold();
+      final name = ark.study.page(_id)?.name ?? _title.text.trim();
+      final wrong = await t.start(of: name);
+      if (!mounted) return;
+      if (wrong != null) return say(context, wrong);
+    }
+    if (_sheet.rich.lines.any((l) => switch (l.part) { ClipPart(:final id) => id == t.id, _ => false })) return say(context, 'This recording stands here already.');
+    _add(ClipPart(t.id));
+    saveNow();
+  }
+
   /// What stands here now, kept, for what's done with a whole study.
   Future<Leaf?> _now() async {
     saveNow();
@@ -2222,7 +2238,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     _sheet.under = below ? Tools.height : 40;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.noteFace, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Scripture', () => putLink(context, _sheet)), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.graphic_eq_rounded, 'Audio', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Scripture', () => putLink(context, _sheet)), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.mic_rounded, 'Record', _record), (Icons.graphic_eq_rounded, 'Recording', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = Scaffold(

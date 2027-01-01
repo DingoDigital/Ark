@@ -1001,8 +1001,10 @@ class _LinkFinderState extends State<LinkFinder> {
                 ])),
               ),
             _top(look, step),
+            // What's drawn under a finger or the mouse stays in here too, and never
+            // comes over the buttons below.
             Expanded(
-              child: Swap(
+              child: Material(type: MaterialType.transparency, clipBehavior: Clip.hardEdge, child: Swap(
                 from: .985,
                 ms: 220,
                 align: Alignment.topCenter,
@@ -1021,7 +1023,7 @@ class _LinkFinderState extends State<LinkFinder> {
                     final _Reading s => _text(look, _lines(s).length, (i) => _lineText(s, i, look)),
                   },
                 ),
-              ),
+              )),
             ),
             AnimatedSize(duration: grows(context, 200), curve: Curves.easeOutCubic, alignment: Alignment.topCenter, child: _foot(look, step)),
           ]),

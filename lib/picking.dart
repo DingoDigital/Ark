@@ -91,6 +91,7 @@ mixin Picking<T extends StatefulWidget> on State<T> {
         colour: k.mark?.colour,
         onColour: k.mark == null && (k.words.isEmpty || !pickMarks) ? null : (c) => colour(k, c),
         onNote: k.on.put == null ? null : () => noteOn(k),
+        noted: _noteOf(k) != null,
         onScroll: pickOnlyLook || k.on.put?.place == null ? null : () => toStudy(k),
         onCopy: () => copy(k),
         booked: _canBook(k) && markedAt(pickArk, k.on.put!) != null,
@@ -186,7 +187,7 @@ mixin Picking<T extends StatefulWidget> on State<T> {
     final bible = p.put?.place?.isBible ?? false;
     showOptions(context, at, title: whole ? (bible ? 'The whole verse' : 'The whole paragraph') : k.mark != null ? 'The highlight' : 'The chosen words', [
       if (k.mark != null || marked.words.isNotEmpty && pickMarks) ...[OptColours(k.mark?.colour ?? 0, (c) => colour(marked, c), none: false), null],
-      if (p.put != null) Opt(Icons.edit_outlined, 'Write a note', () => noteOn(k)),
+      if (p.put != null) Opt(Icons.edit_outlined, _noteOf(k) == null ? 'Write a note' : 'Edit the note', () => noteOn(k)),
       Opt(Icons.copy_rounded, 'Copy', () => copy(k)),
       if (p.put?.place != null) Opt(Icons.bubble_chart_outlined, 'Put it in a study', () => toStudy(k)),
       if (_canBook(k)) Opt(markedAt(pickArk, p.put!) == null ? Icons.bookmark_add_outlined : Icons.bookmark_remove_outlined, markedAt(pickArk, p.put!) != null ? 'Take the bookmark off' : bible ? 'Bookmark this verse' : 'Bookmark this paragraph', () => _book(k)),
@@ -217,8 +218,10 @@ mixin Picking<T extends StatefulWidget> on State<T> {
     return m.id;
   }
 
+  static Note? _noteOf(Picked k) => k.mark == null ? null : k.on.notes.where((n) => n.mark == k.mark!.id).firstOrNull;
+
   Future<void> noteOn(Picked k) async {
-    final has = k.mark == null ? null : k.on.notes.where((n) => n.mark == k.mark!.id).firstOrNull;
+    final has = _noteOf(k);
     if (has != null) {
       unpick();
       return writeOn(k.on, has);

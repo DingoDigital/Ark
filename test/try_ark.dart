@@ -210,7 +210,7 @@ void madeUpBible(String folder) => File('$folder/bible-E.gz').writeAsBytesSync(g
 double shotScale = 1;
 
 /// Opens Ark on [size]. With [samples] it holds the made-up notes.
-Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = Brightness.light, bool samples = true, bool fresh = false, bool bible = false, TestNative? native, Rooms? rooms}) async {
+Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = Brightness.light, bool samples = true, bool fresh = false, bool bible = false, TestNative? native, Rooms? rooms, TestSound? sound}) async {
   t.view.devicePixelRatio = shotScale;
   t.view.physicalSize = size * shotScale;
   t.platformDispatcher.textScaleFactorTestValue = text;
@@ -221,7 +221,7 @@ Future<Ark> open(WidgetTester t, Size size, {double text = 1, Brightness mode = 
   await t.runAsync(() async {
     final dir = Directory.systemTemp.createTempSync('ark');
     if (bible) madeUpBible(dir.path);
-    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative(), sound: TestSound(), shelf: madeUpShelf(dir.path), rooms: rooms ?? TestRooms());
+    ark = Ark(folder: dir.path, keys: TestKeys(), native: native ?? TestNative(), sound: sound ?? TestSound(), shelf: madeUpShelf(dir.path), rooms: rooms ?? TestRooms());
     addTearDown(() async {
       // A save still waiting for the test's own clock never ends; don't wait.
       await ark.close().timeout(const Duration(seconds: 1), onTimeout: () {});

@@ -6,7 +6,7 @@ import 'parts.dart';
 
 /// The colours that float by the chosen words, and what else can be done.
 class MarkBar extends StatelessWidget {
-  const MarkBar({super.key, required this.at, required this.moving, required this.now, this.colour, this.onColour, required this.onNote, required this.onCopy, this.onRemove, this.onOpen, this.onScroll, this.onBook, this.booked = false});
+  const MarkBar({super.key, required this.at, required this.moving, required this.now, this.colour, this.onColour, required this.onNote, this.noted = false, required this.onCopy, this.onRemove, this.onOpen, this.onScroll, this.onBook, this.booked = false});
 
   /// The words, on what scrolls; and where that has come to [now].
   final Rect at;
@@ -20,6 +20,9 @@ class MarkBar extends StatelessWidget {
   final ValueChanged<int>? onColour;
   final VoidCallback onCopy;
   final VoidCallback? onNote, onRemove, onOpen, onScroll, onBook;
+
+  /// Whether the highlight has a note already: then that one opens.
+  final bool noted;
 
   /// Whether this verse or paragraph has a bookmark.
   final bool booked;
@@ -45,7 +48,7 @@ class MarkBar extends StatelessWidget {
                   Dots(chosen: colour, onPick: onColour!, size: 28),
                   Container(width: 1, height: 26, margin: const EdgeInsets.symmetric(horizontal: 4), color: look.line),
                 ],
-                if (onNote != null) TextButton.icon(onPressed: onNote, icon: const Icon(Icons.add_rounded, size: 21), label: const Text('Note')),
+                if (onNote != null) TextButton.icon(onPressed: onNote, icon: Icon(noted ? Icons.edit_outlined : Icons.add_rounded, size: noted ? 19 : 21, semanticLabel: noted ? 'Edit the' : 'Add a'), label: const Text('Note')),
                 button(Icons.copy_rounded, 'Copy', onCopy),
                 if (onScroll != null) button(Icons.bubble_chart_outlined, 'Put it in a study as a bubble', onScroll!),
                 if (onBook != null) button(booked ? Icons.bookmark_rounded : Icons.bookmark_add_outlined, booked ? 'Take the bookmark off' : 'Bookmark this', onBook!),

@@ -9,6 +9,7 @@ on:
     inputs:
       apps: { description: Build the apps even if project.json says no, type: boolean, default: true }
       ios: { description: The iPhone app too, type: boolean, default: false }
+      sound: { description: Try recordings and words from speech on a real Android and Windows, type: boolean, default: false }
 permissions: { contents: read }
 concurrency: { group: 'build-${{ github.ref }}', cancel-in-progress: true }
 env:
@@ -132,6 +133,9 @@ jobs:
       - name: One .exe that installs it, and a portable .zip
         shell: pwsh
         run: |
+          # Made for C++ only; Ark talks to the one beside it.
+          Remove-Item build\windows\x64\runner\Release\sherpa-onnx-cxx-api.dll
+          foreach ($d in 'sound_code.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll') { if (-not (Test-Path "build\windows\x64\runner\Release\$d")) { throw "$d is missing" } }
           # What Ark is built with, for a PC that has none of it yet.
           foreach ($d in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$env:SystemRoot\System32\$d" build\windows\x64\runner\Release }
           New-Item -ItemType Directory -Force dist-apps, "$env:RUNNER_TEMP\zip" | Out-Null
@@ -195,6 +199,54 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist-apps/ }
 
+  # Recordings and words from speech, with what only a real system has (integration_test/sound_test.dart). By hand: it's slow.
+  sound-android:
+    if: inputs.sound
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.47.8, cache: true }
+      - run: |
+          flutter create --org "com.dingo" --project-name "ark" --platforms android .
+          git checkout -- .
+          flutter pub get
+          SOUND_TEST=1 node tool/native.mjs android
+          flutter build apk --debug --target-platform android-x64 integration_test/sound_test.dart
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: |
+            (while true; do adb shell pm grant com.dingo.ark android.permission.RECORD_AUDIO 2>/dev/null; sleep 1; done) & echo $! > grant.pid
+            flutter test integration_test/sound_test.dart -d emulator-5554 --reporter expanded; echo $? > sound.code
+            kill $(cat grant.pid); exit $(cat sound.code)
+
+  sound-windows:
+    if: inputs.sound
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with: { channel: stable, flutter-version: 3.47.8, cache: true }
+      - run: |
+          flutter create --org "com.dingo" --project-name "ark" --platforms windows .
+          git checkout -- .
+          flutter pub get
+          flutter test integration_test/sound_test.dart -d windows --reporter expanded
+        env: { CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS }
+
   # iPhone comes later (Luca, 2026-12-29): only with [ios] in the commit message or by hand.
   ios:
     needs: check
@@ -225,7 +277,9 @@ jobs:
           new() { xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0)).devices;const all=Object.entries(d).filter(([k])=>k.includes("iOS")).sort(([a],[b])=>b.localeCompare(a,"en",{numeric:true})).flatMap(([,v])=>v);console.log(all.find(x=>x.name.startsWith(process.argv[1])).udid)' "$1"; }
           PHONE=$(new "iPhone"); PAD=$(new "iPad")
           xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b
+          xcrun simctl privacy "$PHONE" grant microphone com.dingo.ark || true
           flutter test integration_test/device_test.dart -d "$PHONE" --dart-define=JWPUB="$JWPUB"
+          flutter test integration_test/sound_test.dart -d "$PHONE" --reporter expanded
           flutter build ios --simulator --debug --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
           for one in "phone $PHONE" "pad $PAD"; do
             set -- $one

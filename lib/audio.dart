@@ -4,11 +4,14 @@ import 'package:flutter/services.dart';
 import 'ark.dart';
 import 'bubble.dart';
 import 'clouds.dart';
+import 'ears.dart';
 import 'follow.dart';
 import 'look.dart';
 import 'options.dart';
 import 'parts.dart';
 import 'player.dart';
+import 'recording.dart';
+import 'go.dart';
 import 'rich.dart' show ClipPart;
 import 'sound.dart';
 import 'vault/vault.dart';
@@ -26,6 +29,15 @@ class AudioPage extends StatefulWidget {
 
 class _AudioPageState extends State<AudioPage> {
   bool _busy = false;
+  final _words = TextEditingController();
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  void _show(Recorded c) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RecordingPage(ark: ark, id: c.id, words: _words.text.trim()))).ignore();
   Ark get ark => widget.ark;
 
   Future<void> _while(Future<String?> Function() work) async {
@@ -50,6 +62,19 @@ class _AudioPageState extends State<AudioPage> {
     if (mounted && wrong != null) say(context, wrong);
   }
 
+  /// Words from speech, and the room it takes.
+  List<Object?> _more() {
+    final e = ark.ears, live = ark.choice('live words', true);
+    return [
+      if (e.ready) ...[
+        Opt(live ? Icons.check_box_rounded : Icons.check_box_outline_blank_rounded, 'Words while recording', () => ark.choose('live words', !live)),
+        Opt(Icons.delete_sweep_outlined, 'Remove words from speech (${(Ears.size / 1e6).round()} MB)', () async {
+          if (await ask(context, 'Remove what hears words?', 'Words that were written down stay. Ark can fetch it again any time.', yes: 'Remove', no: 'Keep')) await e.drop();
+        }),
+      ] else Opt(Icons.notes_rounded, 'Words from speech', () => bringEars(context, ark)),
+    ];
+  }
+
   Future<void> _record() => _while(() async {
         if (ark.player.playing) await ark.player.hold();
         return ark.tape.start();
@@ -70,17 +95,20 @@ class _AudioPageState extends State<AudioPage> {
   Widget build(BuildContext context) => Follow(
         to: ark,
         builder: (context, _) {
-          final look = Look.of(context), all = ark.clips, changed = Listenable.merge([ark.player.what, ark.clouds]);
+          final look = Look.of(context), all = ark.clips, changed = Listenable.merge([ark.player.what, ark.clouds, ark.scribe]), q = _words.text.trim();
+          final found = q.isEmpty ? [for (final c in all) (c, '')] : [for (final c in all) if (ark.heardIn(c, q) case final s?) (c, s)];
           return Scaffold(
-            appBar: AppBar(title: const Big('Audio'), actions: [if (MediaQuery.textScalerOf(context).scale(10) > 13 || MediaQuery.sizeOf(context).width < 360) IconButton(tooltip: 'Add a file', onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded)) else TextButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded, size: 20), label: const Text('Add a file')), const SizedBox(width: 10)]),
+            appBar: AppBar(title: const Big('Audio'), actions: [if (MediaQuery.textScalerOf(context).scale(10) > 13 || MediaQuery.sizeOf(context).width < 360) IconButton(tooltip: 'Add a file', onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded)) else TextButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded, size: 20), label: const Text('Add a file')), if (ark.ears.can || ark.ears.ready) OptButton(tooltip: 'More to do', all: _more), const SizedBox(width: 6)]),
             // Only the rows that are seen, and each by itself.
             body: NarrowRows(count: 0, row: (_) => const SizedBox.shrink(), above: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), child: ListenableBuilder(listenable: ark.tape, builder: (context, _) => _tape(look, ark.tape))),
+              if (all.length > 3 || all.isNotEmpty && q.isNotEmpty || all.any((c) => ark.saidIn(c.id) != null)) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 12), child: SearchPill(hint: 'Find a recording, or what\'s said in one', controller: _words, onChanged: (_) => setState(() {}))),
+              if (q.isNotEmpty && found.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('No recording has that in it.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, color: look.quiet))),
               if (all.isEmpty)
                 Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('For talks and practice. Recordings are encrypted like the rest of Ark, and stay on this device unless you put one in the cloud.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))),
             ], cards: [
-              for (final c in all) ListenableBuilder(key: ValueKey(c.id), listenable: changed, builder: (_, _) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c))),
-              if (all.isNotEmpty)
+              for (final (c, heard) in found) ListenableBuilder(key: ValueKey(c.id), listenable: changed, builder: (_, _) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c, heard))),
+              if (all.isNotEmpty && q.isEmpty)
                 ListenableBuilder(
                   listenable: changed,
                   builder: (_, _) => Padding(
@@ -133,10 +161,12 @@ class _AudioPageState extends State<AudioPage> {
           Icon(held ? Icons.pause_rounded : Icons.fiber_manual_record_rounded, size: 18, color: held ? look.quiet : const Color(0xFFD04A52)),
           const SizedBox(width: 8),
           Expanded(child: Text(saving ? 'Saving…' : held ? 'Paused' : 'Recording', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: look.ink))),
+          IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 20), onPressed: () => (Go.maybeOf(context)?.whole ?? (p) => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => p)))(RecorderPage(ark: ark))),
           Text(clock(t.length), style: TextStyle(fontSize: 26, fontWeight: FontWeight.w800, color: look.ink, fontFeatures: const [FontFeature.tabularFigures()])),
         ]),
         const SizedBox(height: 10),
-        ExcludeSemantics(child: SizedBox(height: 46, child: CustomPaint(painter: _Levels([...t.levels], look.accent, look.much)))),
+        Levels(t),
+        if (t.writes) Padding(padding: const EdgeInsets.only(top: 10), child: Text(t.latest.isEmpty ? 'What\'s said appears here.' : t.latest, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.4, color: t.latest.isEmpty ? look.quiet : look.ink))),
         const SizedBox(height: 12),
         Wrap(spacing: 8, runSpacing: 8, children: [
           FilledButton.icon(onPressed: saving ? null : () => _while(t.stop), icon: const Icon(Icons.stop_rounded, size: 20), label: const Text('Stop and keep')),
@@ -152,12 +182,14 @@ class _AudioPageState extends State<AudioPage> {
     );
   }
 
-  Widget _row(Look look, Recorded c) {
+  Widget _row(Look look, Recorded c, [String heard = '']) {
     final p = ark.player, open = p.id == c.id, there = ark.clouds.where(c), here = there == Whereabouts.here, cloud = ark.clouds.has(c.id), waits = ark.clouds.waits(c.id), large = MediaQuery.textScalerOf(context).scale(10) > 14;
-    final under = [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length), megabytes(c.size), whereItIs(ark, c)].where((s) => s.isNotEmpty).join(', ');
+    final under = [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length), megabytes(c.size), if (ark.scribe.going[c.id] case final f?) f == 0 ? 'Words to come' : 'Writing it down, ${(f * 100).round()}%' else if (ark.saidIn(c.id) != null) 'With words', whereItIs(ark, c)].where((s) => s.isNotEmpty).join(', ');
     final top = open && p.length > Duration.zero ? p.length : c.length;
     List<Object?> options() => [
           if (here) Opt(open && p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, open && p.playing ? 'Pause' : 'Play', () => _tap(c)),
+          Opt(Icons.open_in_full_rounded, 'Open', () => _show(c)),
+          Opt(c.star ? Icons.star_border_rounded : Icons.star_rounded, c.star ? 'Not a favourite any more' : 'Favourite', () => ark.save([(kind: 'audio', id: c.id, fields: {'star': !c.star})])),
           Opt(Icons.edit_outlined, 'Rename', () => _rename(c)),
           Opt(Icons.history_edu_rounded, 'Put it in a study', () => putInScroll(context, ark, ClipPart(c.id))),
           if (here && ark.native.shares) Opt(Icons.ios_share_rounded, 'Share', () => _share(c)),
@@ -187,10 +219,11 @@ class _AudioPageState extends State<AudioPage> {
           Expanded(
             child: InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => _tap(c),
+              onTap: () => _show(c),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(c.title.isEmpty ? 'No name' : c.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
+                Text.rich(TextSpan(children: [if (c.star) WidgetSpan(alignment: PlaceholderAlignment.middle, child: Padding(padding: const EdgeInsets.only(right: 4), child: Icon(Icons.star_rounded, size: 17, color: look.accent, semanticLabel: 'Favourite'))), TextSpan(text: c.title.isEmpty ? 'No name' : c.title)]), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
                 Text(under, style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet)),
+                if (heard.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 3), child: Text(heard, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, height: 1.4, color: look.ink))),
               ]),
             ),
           ),
@@ -252,23 +285,4 @@ class _AudioPageState extends State<AudioPage> {
     await ark.delete('audio', c.id);
     if (mounted) say(context, 'Recording deleted.', action: 'Undo', onAction: () => ark.restore('audio', c.id));
   }
-}
-
-/// How loud the last few seconds were.
-class _Levels extends CustomPainter {
-  const _Levels(this.all, this.ink, this.quiet);
-  final List<double> all;
-  final Color ink, quiet;
-  @override
-  void paint(Canvas canvas, Size size) {
-    const step = 7.0;
-    final n = (size.width / step).floor();
-    for (var i = 0; i < n; i++) {
-      final at = all.length - n + i, l = at < 0 ? 0.0 : all[at], h = 4 + l * (size.height - 4);
-      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(i * step + step / 2, size.height / 2), width: 4, height: h), const Radius.circular(2)), Paint()..color = at < 0 ? quiet : ink);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Levels old) => true;
 }

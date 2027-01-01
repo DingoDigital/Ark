@@ -58,6 +58,10 @@ import 'made_up_pubs.dart' as pubs;
 import 'jw/folder_test.dart' show does, note, running;
 import 'package:image/image.dart' as img;
 import 'clouds_test.dart' show TestStore;
+import 'recorder_test.dart' show FakeEars, Mic, madeUpTalk;
+import 'package:ark/audio.dart' show AudioPage;
+import 'package:ark/ears.dart' show Heard;
+import 'package:ark/recording.dart';
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -97,7 +101,7 @@ void main() {
       // small: an old phone, with big letters.
       debugDisableShadows = false;
       TitleBar.on = size.width > 900;
-      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1);
+      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1, sound: Mic());
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
         {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 1}}, {'insert': 'And what comes of it'}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 2}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
@@ -1166,23 +1170,68 @@ void main() {
         await settle(t);
       });
       await part('audio', () async {
-        await go('Audio');
-        await tab('Practice, first time');
-        await settle(t, until: () => ark.player.playing);
-        await settle(t);
-        await shot(t, '$name-22-audio');
-        await t.tap(find.byIcon(Icons.mic_rounded).hitTestable().last);
-        for (var i = 0; i < 40; i++) {
-          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 5)));
-          await t.pump(const Duration(milliseconds: 125));
-        }
-        final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+        final mic = ark.player.sound as Mic, ears = ark.ears = FakeEars();
+        ears.whole = madeUpTalk;
         await t.runAsync(() async {
-          final i = await layer.toImage(Offset.zero & t.view.physicalSize);
-          File('$to/$name-23-recording.png').writeAsBytesSync((await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+          await ark.addAudio(Uint8List.fromList([1, 2, 3]), 'Visit, first talk', 'm4a', length: const Duration(seconds: 95), wave: '045768975310467897543213456787654320567897654567890124567897654321024567898765432567898765' '43210456', id: 'told', said: madeUpTalk);
+          await ark.savePage('shot-rec', title: 'The harvest', text: 'Notes while I listen.', section: '');
         });
-        await t.tap(find.text('Stop and keep'));
-        await settle(t, until: () => !ark.tape.going);
+        await go('Audio');
+        await shot(t, '$name-22-audio');
+        await t.tap(find.text('Visit, first talk').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Find in this recording').hitTestable());
+        await settle(t);
+        await t.enterText(find.byType(TextField).hitTestable().last, 'harvest');
+        await settle(t);
+        await shot(t, '$name-22-words-find');
+        await t.tap(find.byTooltip('Done').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Play').hitTestable().last);
+        await settle(t);
+        await t.runAsync(() => ark.player.seek(const Duration(seconds: 9)));
+        await settle(t);
+        await shot(t, '$name-22-words');
+        await t.tap(find.byTooltip('More to do').hitTestable().last);
+        await settle(t);
+        await shot(t, '$name-22-words-menu');
+        await t.tap(find.text('Cut').hitTestable());
+        await settle(t);
+        await t.drag(find.byType(CutWave), Offset(t.getSize(find.byType(CutWave)).width * .3, 0), warnIfMissed: false);
+        await settle(t);
+        await shot(t, '$name-22-words-cut');
+        await t.runAsync(() => ark.player.stop());
+        Navigator.of(t.element(find.byType(RecordingPage))).pop();
+        await settle(t);
+        Future<void> live(String what) async {
+          final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
+          await t.runAsync(() async {
+            final i = await layer.toImage(Offset.zero & t.view.physicalSize);
+            File('$to/$name-23-$what.png').writeAsBytesSync((await i.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List());
+          });
+        }
+
+        await t.runAsync(() => ark.tape.start(of: 'The harvest'));
+        for (var i = 0; i < 60; i++) {
+          mic.sings(i);
+          await t.pump(const Duration(milliseconds: 60));
+        }
+        ears.on!(Heard(madeUpTalk.turns, 'and so we come to the'));
+        await settle(t);
+        await live('recording');
+        await t.tap(find.byTooltip('The whole screen').hitTestable().last);
+        await settle(t);
+        await live('recorder');
+        await t.tap(find.byTooltip('Smaller, and go on with something else').hitTestable());
+        await settle(t);
+        final id = ark.tape.id;
+        final rich = Rich([RichLine(const [Piece('Notes while I listen.', {})], const {}), RichLine([], const {}, part: ClipPart(id)), RichLine(const [Piece('He began with Ruth.', {})], const {})]);
+        await t.runAsync(() => ark.savePage('shot-rec', rich: rich.kept, text: rich.text));
+        Go.maybeOf(t.element(find.byType(AudioPage)))!.page(ark.study.page('shot-rec'));
+        await settle(t);
+        await live('study');
+        await t.runAsync(() => ark.tape.drop());
+        await settle(t);
       });
       await part('browse', () async {
         await go('Browse');

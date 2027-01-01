@@ -288,6 +288,20 @@ How each area works and why. Read the section before changing it.
   (`RecordingService`). What was recorded before a crash is put in the list
   (`_rescue`): each has a file of its own, so a new one never lands on it.
 
+### Recording, and words from speech
+- **The microphone gives the sound itself** (16 bits, 44100 a second). `Tape` hands each piece to `packages/sound_code` (AAC by Android, iOS or
+  Windows: MediaCodec, ExtAudioFile, Media Foundation) and to `Ear`. The file is ADTS: readable up to wherever it stops, so a recording Ark was
+  closed in the middle of is whole (`Ark.rescue`). `lib/m4a.dart` puts it into an .m4a at the end, without touching the sound. Where a device can't do that, `record` makes the file as before, without words.
+- **Its id is known from the start**: a study holds the recording from the first second (`PageEditor._record`, `ClipCard._live`).
+- **The small window** (`TapeBox`) is over every page but the Audio tab, the full recorder and a talk (`Tape.full` counts those).
+- **Words** (`lib/ears.dart`): sherpa-onnx with Kroko (English, writes capitals and signs) and WeSpeaker for the voices, on a thread of its own.
+  100 MB, fetched once when asked for, checked by size and SHA-256; nothing is sent. At each pause the stream is made afresh, from just after the last word: its times start over otherwise.
+  Measured here: an hour takes about three minutes on one core; about 7 words in 100 are wrong in a clear reading, names more often. What voices sound like isn't kept.
+- **Kept** (`lib/said.dart`) in the recording's own record: one field per paragraph (`said <when it begins>`: who, words, times) and per name (`voice <n>`), so changing a word sends a paragraph, not the hour. They go to the other devices like notes do, encrypted; the sound doesn't, unless asked.
+- `lib/scribe.dart`: writes down what's there already, one after the other, waits while a recording is made or Ark isn't on the screen; and cuts (a new recording, the old one stays).
+- `integration_test/sound_test.dart` tries all of it on a real Android, Windows and iPhone: run Build by hand with "sound" ticked. `test/ears_test.dart` runs the real thing on Linux if `EARS`, `EARS_LIB` and `EARS_WAV` say where it lies.
+- Not there, unlike Google's Recorder: links for others, Google Docs, video clips, telling music from speech, other languages than English.
+
 ## Giving a talk (`lib/talk.dart`, `lib/times.dart`)
 - `timeOf` reads a time at the end of a line; a clock time or a verse isn't one. Headings, and bold or short lines with a time,
   are the points. What's set on the page (`talk …` choices) stays on the device.

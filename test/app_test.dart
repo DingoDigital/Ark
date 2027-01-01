@@ -563,7 +563,10 @@ void main() {
     final c = ark.clips.firstWhere((c) => c.title == 'My talk');
     expect((c.type, c.size), ('mp3', 3));
     await press(t, find.text('My talk'));
+    await press(t, find.byTooltip('Play').hitTestable());
     expect(ark.player.id, c.id);
+    await t.pageBack();
+    await settle(t);
     expect(find.byType(SeekWave), findsOneWidget);
     await press(t, find.byTooltip('More for My talk'));
     await press(t, find.text('Delete'));

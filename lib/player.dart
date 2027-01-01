@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -10,17 +11,21 @@ import 'go.dart';
 import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
+import 'recording.dart';
 import 'search.dart';
 import 'sound.dart';
 
 /// Where a recording is, to drag along. A recording made in Ark shows how loud
 /// each part was; any other shows an even line, never a made-up one.
 class SeekWave extends StatefulWidget {
-  const SeekWave({super.key, required this.clip, required this.player, required this.onSeek, this.height = 44});
+  const SeekWave({super.key, required this.clip, required this.player, required this.onSeek, this.height = 44, this.marks = const []});
   final Recorded clip;
   final Player player;
   final ValueChanged<Duration> onSeek;
   final double height;
+
+  /// Where something is that's looked for.
+  final List<Duration> marks;
   @override
   State<SeekWave> createState() => _SeekWaveState();
 }
@@ -77,7 +82,7 @@ class _SeekWaveState extends State<SeekWave> {
                     child: TweenAnimationBuilder(
                       tween: Tween<double>(end: _held != null || (_open && widget.player.playing) ? 1 : 0),
                       duration: Duration(milliseconds: still(context) ? 0 : 200),
-                      builder: (context, up, _) => CustomPaint(painter: _Wave(widget.clip.wave, part, up, look, _held == null ? '' : clock(at))),
+                      builder: (context, up, _) => CustomPaint(painter: _Wave(widget.clip.wave, part, up, look, _held == null ? '' : clock(at), [for (final m in widget.marks) if (can) m.inMilliseconds / top.inMilliseconds])),
                     ),
                   ),
                 ),
@@ -89,7 +94,8 @@ class _SeekWaveState extends State<SeekWave> {
 }
 
 class _Wave extends CustomPainter {
-  const _Wave(this.wave, this.part, this.up, this.look, this.says);
+  const _Wave(this.wave, this.part, this.up, this.look, this.says, [this.marks = const []]);
+  final List<double> marks;
   final String wave, says;
   final double part, up;
   final Look look;
@@ -106,6 +112,9 @@ class _Wave extends CustomPainter {
       h = min(1, h + near * near * .34 * up);
       canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(at, mid), width: 3, height: max(4, h * size.height * .8)), const Radius.circular(2)), Paint()..color = at <= x && part > 0 ? look.accent : look.much);
     }
+    for (final m in marks) {
+      canvas.drawCircle(Offset(m.clamp(0, 1) * size.width, size.height - 3), 3, Paint()..color = look.dot(1));
+    }
     if (up > 0 || part > 0) {
       canvas
         ..drawCircle(Offset(x.clamp(8, size.width - 8), mid), 6 + 2 * up, Paint()..color = look.card)
@@ -121,7 +130,7 @@ class _Wave extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Wave old) => old.part != part || old.up != up || old.says != says || old.wave != wave || old.look != look;
+  bool shouldRepaint(_Wave old) => old.part != part || old.up != up || old.says != says || old.wave != wave || old.look != look || !listEquals(old.marks, marks);
 }
 
 /// How fast it's played, step by step.
@@ -182,15 +191,50 @@ class ClipCard extends StatelessWidget {
     if (wrong != null && context.mounted) say(context, wrong);
   }
 
+  /// It's being made right now.
+  Widget _live(BuildContext context, Look look, Ark ark) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Material(
+          color: look.soft,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: look.accent)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () => Go.maybeOf(context)?.whole?.call(RecorderPage(ark: ark)),
+            child: ListenableBuilder(
+              listenable: ark.tape,
+              builder: (context, _) {
+                final t = ark.tape, held = t.now == Taping.paused, saving = t.now == Taping.saving || !t.going;
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  child: Row(children: [
+                    Icon(held ? Icons.pause_rounded : Icons.fiber_manual_record_rounded, size: 16, color: held ? look.quiet : const Color(0xFFD04A52)),
+                    const SizedBox(width: 10),
+                    Text(saving ? 'Saving…' : clock(t.length), style: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w800, color: look.ink, fontFeatures: const [FontFeature.tabularFigures()])),
+                    const SizedBox(width: 12),
+                    Expanded(child: Levels(t, height: 30)),
+                    IconButton(tooltip: held ? 'Go on recording' : 'Pause the recording', icon: Icon(held ? Icons.mic_rounded : Icons.pause_rounded), onPressed: saving ? null : () => (held ? t.on() : t.hold()).ignore()),
+                    IconButton(tooltip: 'Stop, and keep it here', icon: const Icon(Icons.stop_rounded), onPressed: saving ? null : () async {
+                      final wrong = await t.stop();
+                      if (wrong != null && context.mounted) say(context, wrong);
+                    }),
+                  ]),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), ark = Go.maybeOf(context)?.ark;
     if (ark == null) return const SizedBox.shrink();
     return ListenableBuilder(
-      listenable: Listenable.merge([ark, ark.player.what, ark.clouds]),
+      listenable: Listenable.merge([ark, ark.player.what, ark.clouds, GoingNow(ark.tape)]),
       builder: (context, _) {
         final c = ark.clips.where((c) => c.id == id).firstOrNull, p = ark.player, open = p.id == id, going = open && p.playing;
         final out = onDrop == null ? null : IconButton(tooltip: 'Take it out of here', icon: Icon(Icons.close_rounded, size: 19, color: look.quiet), onPressed: onDrop);
+        if (c == null && ark.tape.going && ark.tape.id == id) return _live(context, look, ark);
         final gone = c == null && (ark.records['audio/$id']?.gone ?? false);
         final there = c == null ? Whereabouts.here : ark.clouds.where(c);
         final top = c == null ? Duration.zero : open && p.length > Duration.zero ? p.length : c.length;
@@ -205,8 +249,8 @@ class ClipCard extends StatelessWidget {
                   ? Row(children: [
                       Icon(Icons.mic_off_rounded, color: look.quiet),
                       const SizedBox(width: 12),
-                      Expanded(child: Text(gone ? 'A deleted recording' : 'A recording that isn\'t here yet', style: TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w700, color: look.ink))),
-                      if (gone) TextButton(onPressed: () => ark.restore('audio', id), child: const Text('Bring it back')),
+                      Expanded(child: Text(gone ? (ark.records['audio/$id']?['erased'] == true ? 'A recording that was thrown away' : 'A deleted recording') : 'A recording that isn\'t here yet', style: TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w700, color: look.ink))),
+                      if (gone && ark.records['audio/$id']?['erased'] != true) TextButton(onPressed: () => ark.restore('audio', id), child: const Text('Bring it back')),
                       ?out,
                     ])
                   : Row(children: [
@@ -226,7 +270,7 @@ class ClipCard extends StatelessWidget {
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
                           Row(children: [
-                            Expanded(child: Text(c.title.isEmpty ? 'No name' : c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w800, color: look.ink))),
+                            Expanded(child: InkWell(borderRadius: BorderRadius.circular(8), onTap: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => RecordingPage(ark: ark, id: id))).ignore(), child: Text(c.title.isEmpty ? 'No name' : c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w800, color: look.ink)))),
                             const SizedBox(width: 8),
                             ListenableBuilder(listenable: open ? p : p.what, builder: (context, _) => Text([if (open && !p.ended) clock(p.at), if (top > Duration.zero) clock(top)].join(' / '), style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
                             if (out == null) const SizedBox(width: 6) else out,
@@ -297,4 +341,79 @@ class _ClipsState extends State<_Clips> {
       ),
     );
   }
+}
+
+/// The same line, with two ends to drag: what's in between is meant.
+class CutWave extends StatefulWidget {
+  const CutWave({super.key, required this.clip, required this.length, required this.from, required this.to, required this.onChanged});
+  final Recorded clip;
+  final Duration length, from, to;
+  final void Function(Duration from, Duration to) onChanged;
+  @override
+  State<CutWave> createState() => _CutWaveState();
+}
+
+class _CutWaveState extends State<CutWave> {
+  /// Which end the finger has.
+  bool? _first;
+  static const _least = Duration(milliseconds: 500);
+
+  void _to(double x) {
+    final at = widget.length * x.clamp(0.0, 1.0);
+    if (_first ?? true) {
+      final most = widget.to - _least;
+      widget.onChanged(at > most ? (most < Duration.zero ? Duration.zero : most) : at, widget.to);
+    } else {
+      final least = widget.from + _least;
+      widget.onChanged(widget.from, at < least ? least : at);
+    }
+  }
+
+  Widget _end(bool first) {
+    final at = first ? widget.from : widget.to;
+    void step(int s) {
+      _first = first;
+      _to((at.inMilliseconds + s * 1000) / widget.length.inMilliseconds);
+    }
+
+    return Semantics(container: true, slider: true, label: first ? 'Where it begins' : 'Where it ends', value: clock(at), increasedValue: clock(at + const Duration(seconds: 1)), decreasedValue: clock(at - const Duration(seconds: 1)), onIncrease: () => step(1), onDecrease: () => step(-1), child: const SizedBox.expand());
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        const edge = 12.0;
+        final wide = box.maxWidth - edge * 2, a = widget.from.inMilliseconds / widget.length.inMilliseconds, z = (widget.to.inMilliseconds / widget.length.inMilliseconds).clamp(0.0, 1.0);
+        double part(Offset o) => (o.dx - edge) / wide;
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragDown: (d) => _first = (part(d.localPosition) - a).abs() < (part(d.localPosition) - z).abs() || part(d.localPosition) < a,
+          onHorizontalDragUpdate: (d) => _to(part(d.localPosition)),
+          child: SizedBox(height: 64, width: box.maxWidth, child: CustomPaint(painter: _Ends(widget.clip.wave, a, z, Look.of(context)), child: Row(children: [Expanded(child: _end(true)), Expanded(child: _end(false))]))),
+        );
+      });
+}
+
+class _Ends extends CustomPainter {
+  const _Ends(this.wave, this.a, this.z, this.look);
+  final String wave;
+  final double a, z;
+  final Look look;
+  @override
+  void paint(Canvas canvas, Size size) {
+    const edge = 12.0, step = 5.0;
+    final wide = size.width - edge * 2, n = max(1, (wide / step).floor()), x = edge + a * wide, y = edge + z * wide;
+    canvas.drawRRect(RRect.fromLTRBR(x - 10, 2, y + 10, size.height - 2, const Radius.circular(12)), Paint()..color = look.some);
+    for (var i = 0; i < n; i++) {
+      final at = edge + (i + .5) * wide / n, h = wave.isEmpty ? .16 : .12 + .88 * int.parse(wave[(i * wave.length / n).floor()]) / 9;
+      canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(at, size.height / 2), width: 3, height: max(4, h * size.height * .7)), const Radius.circular(2)), Paint()..color = at >= x && at <= y ? look.accent : look.much);
+    }
+    for (final (at, out) in [(x, -1.0), (y, 1.0)]) {
+      canvas
+        ..drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(at + out * 5, size.height / 2), width: 11, height: size.height - 4), const Radius.circular(6)), Paint()..color = look.accent)
+        ..drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(at + out * 5, size.height / 2), width: 2.5, height: 18), const Radius.circular(2)), Paint()..color = look.card);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Ends old) => old.a != a || old.z != z || old.look != look || old.wave != wave;
 }
