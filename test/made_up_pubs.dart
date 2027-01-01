@@ -52,8 +52,8 @@ const studyPage = '''<html><body><p class="contextTtl" data-pid="1">ANY WEEK</p>
 <aside><h2 data-pid="30">WHAT WOULD YOU ANSWER?</h2><ul><li><p data-pid="31">Who waits?</p><div class="gen-field"><textarea id="tt27"></textarea></div></li></ul></aside><p class="pubRefs" data-pid="37">SONG 3</p></body></html>''';
 
 class MeetingShelf extends Shelf {
-  MeetingShelf(String folder) : super('$folder/publications', get: (_, {from, to}) => throw const NoLine());
-  final Shelf _usual = madeUpShelf('');
+  MeetingShelf(String folder) : _usual = madeUpShelf(folder), super('$folder/publications', get: (_, {from, to}) => throw const NoLine());
+  final Shelf _usual;
   @override
   Future<Meeting?> meeting(String symbol, DateTime monday) async => Meeting('$symbol|20270100', symbol == 'w' ? 501 : 500, 'How to Wait Well', monday);
   @override
