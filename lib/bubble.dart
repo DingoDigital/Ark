@@ -16,6 +16,7 @@ import 'parts.dart';
 import 'reader/quote.dart';
 import 'rich.dart';
 import 'study.dart';
+import 'twin.dart';
 import 'writing.dart' show Sheet, openJot;
 
 /// Says to the references in what's written which sheet they're on, so that they
@@ -229,6 +230,29 @@ class Movable extends StatelessWidget {
   }
 }
 
+/// The button of a bar that puts something in a study: with a study open beside
+/// it, it can be dragged to its place there too.
+class Carried extends StatelessWidget {
+  const Carried({super.key, required this.what, required this.onDone, required this.child});
+  final Bubble? what;
+  final VoidCallback onDone;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final w = what;
+    if (w == null || !Twins.now(context)) return child;
+    final go = Go.maybeOf(context);
+    return Draggable<Small>(
+      data: w,
+      dragAnchorStrategy: pointerDragAnchorStrategy,
+      rootOverlay: true,
+      onDragCompleted: onDone,
+      feedback: Transform.translate(offset: Offset(-24, Platform.isWindows ? -14 : -62), child: Material(type: MaterialType.transparency, child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 300), child: go == null ? BubbleView(w, size: 17, lifted: true) : Go.pass(context, BubbleView(w, size: 17, lifted: true))))),
+      child: child,
+    );
+  }
+}
+
 /// Takes the part at [from] and puts it at [to], both as they are now. One
 /// step for Undo.
 void movePart(QuillController c, int from, int to) {
@@ -381,6 +405,8 @@ final openScrolls = <String, void Function(Part)>{};
 
 /// Asks for a study and puts [part] at its end.
 Future<void> putInScroll(BuildContext context, Ark ark, Part part) async {
+  // The one that's open beside it, without asking.
+  if (putBeside(context, part)) return HapticFeedback.selectionClick().ignore();
   final go = Go.of(context), to = await pickScroll(context, ark);
   if (to == null) return;
   final id = to.isEmpty ? Ark.newId() : to;

@@ -26,6 +26,7 @@ import 'reader/own.dart';
 import 'reader/shelf.dart';
 import 'search.dart' show Index;
 import 'study.dart';
+import 'twin.dart';
 
 /// A week's meeting parts, found on jw.org and kept: this week's first, and
 /// any other by the arrows.
@@ -699,6 +700,7 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
                 IconButton(tooltip: _meeting == null ? 'Part before' : 'Week before', icon: const Icon(Icons.chevron_left_rounded), onPressed: _can(-1) ? () => _step(-1) : null),
                 IconButton(tooltip: _meeting == null ? 'Next part' : 'Next week', icon: const Icon(Icons.chevron_right_rounded), onPressed: _can(1) ? () => _step(1) : null),
               ],
+              const BesideButton(Half.writes),
               NotesButton(ark: ark),
               if (!isOwnPlace(at.publication)) BookmarkButton(ark: ark, here: Put(at, title: title)),
               if (jw) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),

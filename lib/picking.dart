@@ -93,6 +93,7 @@ mixin Picking<T extends StatefulWidget> on State<T> {
         onNote: k.on.put == null ? null : () => noteOn(k),
         noted: _noteOf(k) != null,
         onScroll: pickOnlyLook || k.on.put?.place == null ? null : () => toStudy(k),
+        carry: pickOnlyLook || k.on.put?.place == null ? null : _bubbleOf(k),
         onCopy: () => copy(k),
         booked: _canBook(k) && markedAt(pickArk, k.on.put!) != null,
         onBook: k.words.isNotEmpty || !_canBook(k) ? null : () => _book(k),
@@ -238,13 +239,18 @@ mixin Picking<T extends StatefulWidget> on State<T> {
 
   /// The verses or paragraphs that are chosen, as a bubble. Only the place.
   void toStudy(Picked k) {
+    final b = _bubbleOf(k);
+    unpick();
+    putInScroll(context, pickArk, b);
+  }
+
+  Bubble _bubbleOf(Picked k) {
     final at = k.on.put!.place!, ids = k.words.isEmpty ? [k.on.id] : [for (final w in k.words) w[1]! as int], one = pickAll.where((p) => p.id == ids.first).firstOrNull;
     final Object to = at.isBible
         ? Cite(at.book!, at.chapter!, [(ids.first, ids.last)], 0, 0)
         // The name of a file of one's own stays on this device.
         : PubCite(at.publication, [isOwnPlace(at.publication) ? 'From a file of mine' : publicationName(at.publication), if (one?.number != null) '¶${one!.number}'].join(' '), document: at.document, first: ids.first, last: ids.last);
-    unpick();
-    putInScroll(context, pickArk, Bubble(to));
+    return Bubble(to);
   }
 
   Future<void> remove(Mark m) async {

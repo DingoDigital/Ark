@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
+import 'bubble.dart' show Carried;
 import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
+import 'rich.dart' show Bubble;
 
 /// The colours that float by the chosen words, and what else can be done.
 class MarkBar extends StatelessWidget {
-  const MarkBar({super.key, required this.at, required this.moving, required this.now, this.colour, this.onColour, required this.onNote, this.noted = false, required this.onCopy, this.onRemove, this.onOpen, this.onScroll, this.onBook, this.booked = false});
+  const MarkBar({super.key, required this.at, required this.moving, required this.now, this.colour, this.onColour, required this.onNote, this.noted = false, this.carry, required this.onCopy, this.onRemove, this.onOpen, this.onScroll, this.onBook, this.booked = false});
 
   /// The words, on what scrolls; and where that has come to [now].
   final Rect at;
@@ -26,6 +28,9 @@ class MarkBar extends StatelessWidget {
 
   /// Whether this verse or paragraph has a bookmark.
   final bool booked;
+
+  /// What [onScroll] puts in a study, to drag it there.
+  final Bubble? carry;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +55,7 @@ class MarkBar extends StatelessWidget {
                 ],
                 if (onNote != null) TextButton.icon(onPressed: onNote, icon: Icon(noted ? Icons.edit_outlined : Icons.add_rounded, size: noted ? 19 : 21, semanticLabel: noted ? 'Edit the' : 'Add a'), label: const Text('Note')),
                 button(Icons.copy_rounded, 'Copy', onCopy),
-                if (onScroll != null) button(Icons.bubble_chart_outlined, 'Put it in a study as a bubble', onScroll!),
+                if (onScroll != null) Carried(what: carry, onDone: () {}, child: button(Icons.bubble_chart_outlined, 'Put it in a study as a bubble', onScroll!)),
                 if (onBook != null) button(booked ? Icons.bookmark_rounded : Icons.bookmark_add_outlined, booked ? 'Take the bookmark off' : 'Bookmark this', onBook!),
                 if (onOpen != null) button(Icons.open_in_new_rounded, 'Open in JW Library', onOpen!),
                 if (onRemove != null) button(Icons.format_color_reset_rounded, 'Take the highlight off', onRemove!),

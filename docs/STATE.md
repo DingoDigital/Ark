@@ -22,7 +22,8 @@ Build the branch before every push to `main`: two tries of 0.15.2 stopped at the
  TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
 (the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
-**0.15.4** (CHANGELOG 114 to 118) is ready on the working branch and waits for his word.
+**0.15.4** (CHANGELOG 114 to 121) is on the working branch and waits for his word. Its recorder (NOTES "Recording, and words from speech") adds
+parts that aren't Dart: run Build by hand with "sound" ticked after changing them.
 
 ## The deep dive on battery and efficiency, in short (0.15.4)
 Ask for anything, in any number: nothing is refused, and it's done bit by bit (`docs/NOTES.md`, "Battery"). Before and now, made-up data:

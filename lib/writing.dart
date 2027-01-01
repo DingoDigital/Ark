@@ -33,6 +33,7 @@ import 'scripture.dart';
 import 'spell.dart';
 import 'under.dart';
 import 'study.dart';
+import 'twin.dart';
 import 'talk.dart';
 import 'wrong.dart';
 import 'vault/change.dart' show canonical;
@@ -332,7 +333,11 @@ class Sheet {
 
 /// Whether the buttons are under the words. On a phone they are unless it was
 /// chosen otherwise: right over the keyboard, and the page keeps its height.
-bool toolsUnder(BuildContext context, Ark ark) => ark.toolsBelow ?? MediaQuery.sizeOf(context).shortestSide < 600;
+bool toolsUnder(BuildContext context, Ark ark) {
+  if (ark.toolsBelow case final chosen?) return chosen;
+  // Half of a window is no phone.
+  return MediaQuery.sizeOf(context).shortestSide < 600 && (!Twins.now(context) || MediaQuery.sizeOf(context).height < 600);
+}
 
 /// Room after the last line of a page that's written on: a little air, no more,
 /// so it ends where its words end.
@@ -552,14 +557,22 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     );
     if (sheet.home.isEmpty) return typed;
     // Where something that's dragged would come to stand.
-    return FlowPage(loose: (sheet.control as PageControl).loose, style: style, home: sheet.home, focus: sheet.focus, child: DragTarget<Moving>(
-      onWillAcceptWithDetails: (d) => identical(d.data.from, sheet.control),
+    return FlowPage(loose: (sheet.control as PageControl).loose, style: style, home: sheet.home, focus: sheet.focus, child: DragTarget<Object>(
+      onWillAcceptWithDetails: (d) => switch (d.data) { final Moving m => identical(m.from, sheet.control), Small() => true, _ => false },
       onMove: (d) => _over(d.offset, d.data),
       onLeave: (_) => _rest(),
       onAcceptWithDetails: (d) {
         final to = _drop;
         _rest();
-        if (to != null) movePart(sheet.control, d.data.at(), to);
+        if (to == null) return;
+        switch (d.data) {
+          case final Moving m:
+            movePart(sheet.control, m.at(), to);
+          // From the half beside this one.
+          case final Small p:
+            sheet.control.updateSelection(TextSelection.collapsed(offset: to), ChangeSource.local);
+            insertBubbles(sheet.control, [p]);
+        }
       },
       builder: (context, over, _) => Stack(children: [
         typed,
@@ -595,7 +608,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     if (mounted) setState(() => _drop = _line = null);
   }
 
-  void _over(Offset at, Moving what) {
+  void _over(Offset at, Object what) {
     final e = sheet.editor.currentState?.renderEditor, me = context.findRenderObject();
     if (e == null || !e.attached || me is! RenderBox) return;
     final to = e.getPositionForOffset(at).offset.clamp(0, sheet.control.document.length - 1), caret = e.getLocalRectForCaret(TextPosition(offset: to));
@@ -603,7 +616,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
     if (to != _drop) HapticFeedback.selectionClick();
     setState(() {
       _drop = to;
-      _line = partAt(sheet.control, what.at()) is Small ? Rect.fromLTWH(top.dx - 1.5, top.dy, 3, caret.height) : Rect.fromLTWH(0, top.dy + (caret.height > 60 ? 0 : caret.height), me.size.width, 3);
+      _line = what is! Moving || partAt(sheet.control, what.at()) is Small ? Rect.fromLTWH(top.dx - 1.5, top.dy, 3, caret.height) : Rect.fromLTWH(0, top.dy + (caret.height > 60 ? 0 : caret.height), me.size.width, 3);
     });
     final s = Scrollable.maybeOf(context);
     if (s != null) (_edge ??= EdgeDraggingAutoScroller(s, velocityScalar: 24)).startAutoScrollIfNecessary(Rect.fromCenter(center: at, width: 40, height: 90));
@@ -1913,7 +1926,10 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     _held = (widget.page?.title ?? '', widget.page?.text ?? '', widget.page?.kept);
     ark.addListener(kept);
     WidgetsBinding.instance.addPostFrameCallback((_) => kept());
-    if (!widget.sticky) openScrolls[_id] = _added;
+    if (!widget.sticky) {
+      openScrolls[_id] = _added;
+      besideStudies[this] = _here;
+    }
     if (widget.page != null) saved.value = _sheet.saved.value = 'Saved';
     saved.addListener(() => _sheet.saved.value = saved.value);
     final to = widget.cursor;
@@ -1980,6 +1996,17 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     p is Small ? insertBubbles(c, [p]) : insertPart(c, p);
     setState(() {});
     saveNow();
+  }
+
+  /// From the half beside it: where it's being written, or else at the end.
+  bool _here(Part p) {
+    if (_sheet.reading.value || !_sheet.control.selection.isValid) {
+      _added(p);
+    } else {
+      p is Small ? insertBubbles(_sheet.control, [p]) : insertPart(_sheet.control, p);
+      saveNow();
+    }
+    return true;
   }
 
   /// One that's there already, or a new one: that's pinned as soon as there's
@@ -2113,6 +2140,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     ark.removeListener(kept);
     widget.ark.wrote();
     if (openScrolls[_id] == _added) openScrolls.remove(_id);
+    besideStudies.remove(this);
     _title.dispose();
     _titleFocus.dispose();
     _sheet.dispose();
@@ -2241,7 +2269,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Scripture', () => putLink(context, _sheet)), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.mic_rounded, 'Record', _record), (Icons.graphic_eq_rounded, 'Recording', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
-    final page = Scaffold(
+    final page = DragTarget<Small>(onWillAcceptWithDetails: (_) => reading, onAcceptWithDetails: (d) => _added(d.data), builder: (context, _, _) => Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: widget.onDone == null,
         titleSpacing: widget.onDone == null ? 0 : 16,
@@ -2249,6 +2277,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         actions: [
           ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()),
           Tops([
+            const BesideButton(Half.reads),
             if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
             More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
             if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
@@ -2305,7 +2334,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
           below ? ToolsBelow(sheet: _sheet, child: tools) : Foot(sheet: _sheet, ark: ark),
         ]),
       ),
-    );
+    ));
     if (still) return page;
     return DropTarget(
       onDragDone: (d) async {

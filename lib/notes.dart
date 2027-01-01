@@ -18,6 +18,7 @@ import 'reader/bible.dart' show Verse;
 import 'reading.dart';
 import 'rich.dart';
 import 'study.dart';
+import 'twin.dart';
 import 'writing.dart';
 
 enum Kind { all, pages, notes }
@@ -670,6 +671,7 @@ class _NotePageState extends State<NotePage> {
         Tops([
           if (!slim) PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)),
           if (!slim && widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: () => _it?.whole()),
+          const BesideButton(Half.reads),
           more,
           if (pane || widget.cursor != null) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close),
         ]),

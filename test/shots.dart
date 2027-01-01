@@ -42,6 +42,7 @@ import 'package:ark/scripture.dart' show citesIn;
 import 'package:ark/tags.dart';
 import 'package:ark/playlist.dart';
 import 'package:ark/vault/vault.dart' show NewerArk;
+import 'package:ark/twin.dart';
 import 'package:ark/writing.dart' show PageEditor, SheetField;
 import 'package:ark/update.dart';
 import 'package:ark/verse_box.dart';
@@ -716,6 +717,30 @@ void main() {
         Navigator.of(t.element(find.byType(LinkFinder))).pop();
         await settle(t);
         await back();
+      });
+      await part('twin', () async {
+        if (size.width < 720) return;
+        await t.runAsync(() => ark.savePage('tw', title: 'A study', text: 'Think of this, and of what comes after it.'));
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('tw')))).ignore();
+        await settle(t);
+        await t.tap(find.byTooltip('Read beside it').hitTestable());
+        await shot(t, '$name-95-twin-books');
+        await t.tap(find.descendant(of: find.byType(SecondHalf), matching: find.text('Ge')).first);
+        await settle(t);
+        await t.tap(find.byTooltip('Write').hitTestable().first);
+        await shot(t, '$name-95b-twin-chapter');
+        await t.tap(find.text('Library').hitTestable().last);
+        await shot(t, '$name-95c-twin-library');
+        await t.tap(find.byTooltip('Close this half'));
+        await settle(t);
+        await t.tap(find.text('Bible').hitTestable().last);
+        await settle(t);
+        await t.tap(find.byTooltip('Write beside it').hitTestable());
+        await shot(t, '$name-95d-twin-write');
+        await t.tap(find.text('New study').hitTestable().first);
+        await shot(t, '$name-95e-twin-new');
+        await t.tap(find.byTooltip('Close this half'));
+        await settle(t);
       });
       await part('finder', () async {
         await t.runAsync(() => ark.savePage('fs', title: 'A study', text: 'Think of this'));

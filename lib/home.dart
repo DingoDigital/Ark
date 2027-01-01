@@ -39,6 +39,7 @@ import 'recording.dart';
 import 'scripture.dart';
 import 'safe.dart';
 import 'steady.dart';
+import 'twin.dart';
 import 'study.dart';
 import 'tags.dart';
 import 'update.dart';
@@ -120,7 +121,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   void _back() {
     if (_boxed) return _close(_boxes.lastWhere((b) => !_going.contains(b.place)).place);
-    if (_tab != Tab.home || (_deep[_tab] ?? false)) Navigator.of(context).maybePop();
+    if (_halved || _tab != Tab.home || (_deep[_tab] ?? false)) Navigator.of(context).maybePop();
   }
 
   /// Files dropped anywhere on the window, one after the other.
@@ -152,6 +153,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       ..removeEarlyKeyEventHandler(_early)
       ..removeLateKeyEventHandler(_late);
     ark.reminder.end();
+    _secondAt.dispose();
     _minutely?.cancel();
     _front.dispose();
     _hourly.cancel();
@@ -288,8 +290,51 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     await nav.push(to);
   }
 
+  // Two halves (twin.dart): the second has pages of its own.
+  Half? _second;
+  bool _halved = false, _inSecond = false;
+  GlobalKey<NavigatorState> _secondNav = GlobalKey();
+  final _secondAt = ValueNotifier(0);
+  Widget? _pane;
+
+  /// While there are two, reading goes to the left and writing to the right,
+  /// from wherever it's opened.
+  bool _toSecond(Half h) => _halved && _second == h;
+  Future<void> _besides(Widget page) => _secondNav.currentState!.push(MaterialPageRoute<void>(builder: (_) => page));
+  void _read(Widget page) => _toSecond(Half.reads) ? _besides(page) : _push(page);
+
+  void _halve(Half h) {
+    void first(int i) {
+      _secondNav.currentState?.popUntil((r) => r.isFirst);
+      _secondAt.value = i;
+    }
+
+    if (_tab == Tab.bible && h == Half.writes) _bible.currentState?.stay();
+    setState(() {
+      _second = h;
+      _secondNav = GlobalKey();
+      _secondAt.value = 0;
+      _inSecond = true;
+      _pane = SecondHalf(
+        nav: _secondNav,
+        half: h,
+        at: _secondAt,
+        onAt: first,
+        onNew: () => _page(null),
+        onClose: _unhalve,
+        start: (i) => h == Half.writes ? NotesPage(ark: ark) : i == 0 ? BibleTab(ark: ark) : LibraryPage(ark: ark),
+      );
+    });
+  }
+
+  void _unhalve() => setState(() {
+        _second = null;
+        _pane = null;
+        _inSecond = false;
+      });
+
   /// Something to write: on a phone it has all of the screen.
-  void _edit(Widget page) => MediaQuery.sizeOf(context).shortestSide < 600 ? _wide(page) : _push(page);
+  void _edit(Widget page) => _toSecond(Half.writes) ? _besides(page) : MediaQuery.sizeOf(context).shortestSide < 600 ? _wide(page) : _push(page);
 
   void _go(Tab t, {bool search = false}) {
     // The tab that's open again: back to its start.
@@ -327,10 +372,11 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   void _verse(int book, int chapter, [int? verse]) {
     final at = Spot(book, chapter, verse: verse);
+    if (_toSecond(Half.reads)) return _besides(ChapterPage(ark: ark, start: at)).ignore();
     // Beside the books on a wide window; from elsewhere on top, so back returns.
     if (_tab == Tab.bible && (_bible.currentState?.show(at) ?? false)) return _navs[Tab.bible]!.currentState!.popUntil((r) => r.isFirst);
     final page = ChapterPage(ark: ark, start: at);
-    BibleLook.of(ark) == BibleLook.full ? _wide(page) : _push(page);
+    BibleLook.of(ark) == BibleLook.full && !_halved ? _wide(page) : _push(page);
   }
 
   void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
@@ -380,7 +426,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                       place: place,
                       onOpen: (p, d, at) {
                         _close();
-                        _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: at));
+                        _read(ArticlePage(ark: ark, publication: p, document: d, paragraph: at));
                       },
                       onClose: () => _close(place),
                     )
@@ -454,8 +500,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           cite: _open,
           quote: _open,
           verse: _verse,
-          document: (p, d, {paragraph}) => _push(ArticlePage(ark: ark, publication: p, document: d, paragraph: paragraph)),
-          publication: (p) => _push(VolumePage(ark: ark, publication: p)),
+          document: (p, d, {paragraph}) => _read(ArticlePage(ark: ark, publication: p, document: d, paragraph: paragraph)),
+          publication: (p) => _read(VolumePage(ark: ark, publication: p)),
           page: _page,
           sticky: _sticky,
           note: (n) => _edit(NotePage(ark: ark, id: n.id, note: n)),
@@ -469,12 +515,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
               _notes.currentState?.only(t);
             });
           })),
-          child: FadeTransition(opacity: _come.drive(CurveTween(curve: Curves.easeOut)), child: IndexedStack(index: _tab.index, children: [
+          child: Halves(ark: ark, second: _second, pane: _pane == null ? null : Listener(key: ObjectKey(_secondNav), behavior: HitTestBehavior.translucent, onPointerDown: (_) => _inSecond = true, child: _pane), main: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _inSecond = false, child: FadeTransition(opacity: _come.drive(CurveTween(curve: Curves.easeOut)), child: IndexedStack(index: _tab.index, children: [
             for (final t in Tab.values)
               !_seen.contains(t)
                   ? const SizedBox.shrink()
                   : TickerMode(enabled: _tab == t, child: Steady(hold: _tab != t, child: _pages[t] ??= _pagesOf(t))),
-          ])),
+          ])))),
         );
         final alone = _alone, one = MediaQuery.textScalerOf(context).scale(10) > 15;
         final rail = (tight ? 92.0 : 116.0) + MediaQuery.paddingOf(context).left, bar = !wide ? 0.0 : rail + (look.rail == look.page && look.edged ? 1 : 0);
@@ -511,12 +557,19 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ),
                     ]),
                   ));
-        return PopScope(
-          canPop: _tab == Tab.home && !_boxed && !(_deep[_tab] ?? false),
+        final roomy = box.maxWidth - (alone ? 0 : bar) >= Halves.room;
+        _halved = roomy && _second != null;
+        return Twins(roomy: roomy, second: _second, open: _halve, child: PopScope(
+          canPop: _tab == Tab.home && !_boxed && !_halved && !(_deep[_tab] ?? false),
           onPopInvokedWithResult: (popped, _) {
             if (popped) return;
             if (_boxed) return _back();
-            final nav = _navs[_tab]!.currentState!;
+            // The half that was touched last goes back, and then goes away.
+            final nav = _navs[_tab]!.currentState!, second = _halved ? _secondNav.currentState : null;
+            if (second != null && (_inSecond || (_tab == Tab.home && !nav.canPop()))) {
+              second.canPop() ? second.maybePop() : _unhalve();
+              return;
+            }
             if (nav.canPop()) {
               // Asked, not told: a talk that runs wants to hear it first.
               nav.maybePop();
@@ -619,7 +672,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             // go down first and then up.
             bottomNavigationBar: wide || alone ? null : under(),
           ),
-        );
+        ));
       });
 }
 
@@ -668,6 +721,9 @@ class BibleTabState extends State<BibleTab> {
   bool _reads = false;
   bool get deeper => _reads && !_wide;
   void clear() => setState(() => _reads = false);
+
+  /// Its half of the window gets narrow: the chapter stays, not the books.
+  void stay() => _reads = _reads || _wide;
 
   /// Shows [at] beside the books. False on a narrow window.
   bool show(Spot at) {

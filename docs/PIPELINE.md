@@ -45,3 +45,6 @@ repos can't read them.
 - The App Store Connect key needs the Admin role.
 - The Cloudflare key must cover the domain, saved in the cloud
   environment for `api.cloudflare.com`.
+
+"sound", by hand only: recordings and words from speech on a real Android and Windows
+(`integration_test/sound_test.dart`). Without it the x86 build leaves out what hears words, so the .apk stays smaller.

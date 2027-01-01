@@ -18,6 +18,7 @@ import 'passages.dart';
 import 'reader/article.dart';
 import 'reader/bible.dart';
 import 'study.dart';
+import 'twin.dart';
 
 @immutable
 class Spot {
@@ -127,6 +128,7 @@ class _ChapterPageState extends State<ChapterPage> with KeepsAwake {
     return Headed(
       fold: _fold,
       bar: AppBar(leading: widget.onBack == null ? null : BackButton(onPressed: widget.onBack), title: Whole(Text(_name)), actions: [Tops([
+        const BesideButton(Half.writes),
         NotesButton(ark: ark),
         BibleButton(ark: ark),
         BookmarkButton(ark: ark, here: Put(at), verses: text == null ? 0 : text.keys.fold(0, max)),
