@@ -132,6 +132,18 @@ class Bookmark {
 /// The verses a text cites, each range by its first.
 List<({int book, int chapter, int verse})> versesIn(String text) => [for (final c in citesIn(text)) for (final v in c.verses) (book: c.book, chapter: c.chapter, verse: v.$1)];
 
+/// A note as it was last made, and what it was made from.
+class _Seen {
+  _Seen(this.turn, this.mark, this.around, this.note);
+  final int turn;
+  final int? mark;
+  final Object around;
+  final Note note;
+
+  /// The highlights it was last held against.
+  Object? marks;
+}
+
 class Study {
   Study({required List<Note> notes, required this.marks, this.pages = const [], this.bookmarks = const [], this.answers = const {}, this.titles = const {}, this.elsewhere = const {}, this.inDocuments = const {}}) : notes = _newest(notes);
 
@@ -162,10 +174,18 @@ class Study {
 
   /// JW Library's own name for an article where it's known, so notes join.
   Place article(String publication, int document, int language) {
-    for (final k in [for (final n in notes) ?n.at?.key, ...elsewhere.keys, ...titles.keys]) {
-      final p = Place.parse(k);
-      if (p.document == document) return p;
+    for (final n in notes) {
+      if (n.at?.document == document) return n.at!;
     }
+    final known = _part('known', [elsewhere, titles], () {
+      final out = <int, Place>{};
+      for (final k in elsewhere.keys.followedBy(titles.keys)) {
+        final p = Place.parse(k);
+        if (p.document case final int d) out[d] ??= p;
+      }
+      return out;
+    });
+    if (known[document] case final Place p) return p;
     final bits = publication.split('|');
     return Place(symbol: bits.first, issue: int.tryParse(bits.elementAtOrNull(1) ?? '') ?? 0, language: language, document: document);
   }
@@ -178,13 +198,13 @@ class Study {
     final (marks, elsewhere, inDocuments) = _part('marks', [records.stamp('mark')], () {
       final marks = <Mark>[], elsewhere = <String, int>{}, inDocuments = <int, List<Mark>>{};
       for (final r in records.of('mark')) {
-        final (at, its) = _once(_marked, r, r.turn, () => _marksOf(r));
+        final (at, key, its) = _once(_marked, r, r.turn, () => _marksOf(r));
         if (at == null || (r['words'] as List?)?.isEmpty == true) continue; // only a note's colour
         if (at.isBible && at.chapter != null) {
           marks.addAll(its);
           continue;
         }
-        elsewhere[at.key] = (elsewhere[at.key] ?? 0) + 1;
+        elsewhere[key] = (elsewhere[key] ?? 0) + 1;
         if (its.isNotEmpty) (inDocuments[at.document!] ??= []).addAll(its);
       }
       return (marks, elsewhere, inDocuments);
@@ -211,15 +231,25 @@ class Study {
     final titles = _part('titles', [records.stamp('place')], () => {for (final r in records.of('place')) r.id: drawn('${r['title']}').trim()});
     // While one note is written nothing around the others changes: then they
     // aren't even looked into, and only the one that did finds a new place.
-    final around = _part('around', [records.stamp('mark'), ...tagged, records.stamp('place'), records.stamp('setting'), for (final e in own.entries) ...[e.key, e.value]], Object.new);
+    // A highlight only touches the note that's on it.
+    final around = _part('around', [...tagged, records.stamp('place'), records.stamp('setting'), for (final e in own.entries) ...[e.key, e.value]], Object.new);
+    final lit = records.stamp('mark');
     List<Note> notes() {
       final same = <Note>[], other = <Note>[], was = _sorted;
       for (final r in records.of('note')) {
-        if (_seen[r] case (final t, final a, final n) when t == r.turn && identical(a, around)) {
-          same.add(n);
+        final had = _seen[r], still = had != null && had.turn == r.turn && identical(had.around, around);
+        // No highlight changed since: then its own didn't either.
+        if (still && identical(had.marks, lit)) {
+          same.add(had.note);
           continue;
         }
-          final at = _place(r['place']), mark = records['mark/${r['mark']}'], block = r['block'] as List?, title = at == null ? '' : titles[at.key] ?? own[at.document] ?? '', from = names[r.writers.keys.first] ?? 'another device', on = (tags[r.id] ?? [])..sort();
+        final mark = r['mark'] == null ? null : records['mark/${r['mark']}'];
+        if (still && had.mark == mark?.turn) {
+          had.marks = lit;
+          same.add(had.note);
+          continue;
+        }
+          final at = _place(r['place']), block = r['block'] as List?, title = at == null ? '' : titles[at.key] ?? own[at.document] ?? '', from = names[r.writers.keys.first] ?? 'another device', on = (tags[r.id] ?? [])..sort();
           final n = _once(_noted, r, (r.turn, mark?.turn, title, from, on.join('\n')), () => Note(
             id: r.id, at: at, article: title, mark: mark == null || mark.gone ? null : mark.id, title: drawn('${r['title'] ?? ''}').replaceAll('\n', ' '), text: drawn('${r['text'] ?? ''}'), //
             changed: DateTime.tryParse('${r['modified'] ?? r['created'] ?? ''}') ?? DateTime.fromMillisecondsSinceEpoch(r.writers.values.first),
@@ -230,7 +260,7 @@ class Study {
             verse: block != null && block[0] == 2 ? block[1] as int? : null, paragraph: block != null && block[0] == 1 ? block[1] as int? : null,
             tags: on,
           ));
-        _seen[r] = (r.turn, around, n);
+        _seen[r] = _Seen(r.turn, mark?.turn, around, n)..marks = lit;
         other.add(n);
       }
       int by(Note a, Note b) => b.changed.compareTo(a.changed);
@@ -250,7 +280,7 @@ class Study {
       inDocuments: inDocuments,
       answers: answers,
       titles: titles,
-      notes: _part('notes', [records.stamp('note'), around], notes),
+      notes: _part('notes', [records.stamp('note'), records.stamp('mark'), around], notes),
       pages: [for (final r in records.of('page')) _once(_leaves, r, (r.turn, (tags[r.id] ?? const []).join('\n')), () => Leaf(id: r.id, under: r['under'] as String?, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027)))]
         ..sort((a, b) => b.changed.compareTo(a.changed)),
       bookmarks: [
@@ -296,8 +326,8 @@ class Study {
   }
 
   static List<Note>? _sorted;
-  static final _seen = Expando<(int, Object, Note)>(), _leaves = Expando<(Object, Leaf)>();
-  static final _noted = Expando<(Object, Note)>(), _marked = Expando<(Object, (Place?, List<Mark>))>();
+  static final _seen = Expando<_Seen>(), _leaves = Expando<(Object, Leaf)>();
+  static final _noted = Expando<(Object, Note)>(), _marked = Expando<(Object, (Place?, String, List<Mark>))>();
   static T _once<T>(Expando<(Object, T)> had, Record r, Object now, T Function() make) {
     if (had[r] case (final was, final it) when was == now) return it;
     final it = make();
@@ -305,10 +335,10 @@ class Study {
     return it;
   }
 
-  static (Place?, List<Mark>) _marksOf(Record r) {
+  static (Place?, String, List<Mark>) _marksOf(Record r) {
     final at = _place(r['place']), colour = r['colour'] as int? ?? 0, words = (r['words'] as List?) ?? const [];
-    if (at == null) return (null, const []);
-    return (at, [
+    if (at == null) return (null, '', const []);
+    return (at, at.key, [
       for (final w in words)
         if (at.isBible && at.chapter != null) ...[
           if (w case [2, final int verse, final int? start, final int? end]) Mark(colour, at.book!, at.chapter!, verse, start ?? 0, end ?? -1, id: r.id, symbol: at.symbol, language: at.language),
@@ -502,6 +532,11 @@ class Study {
 
   Index<Object>? _index;
   Future<void>? _making;
+
+  /// What was ready to be searched before this: while he writes beside the
+  /// list, each pause is another Study, and what was found stays in sight.
+  static Index<Object>? _before;
+  static Study? _wanted;
   static List<(String, double)> _says(Object x) => switch (x) {
         final Note n => [(n.title, 2.5), (n.tags.join(' '), 2), ('${n.place} ${n.article}', 1.4), (n.text, 1)],
         final Leaf p => [(p.title, 2.5), (p.tags.join(' '), 2), (p.section, 1.4), (laidIn(p), 1)],
@@ -510,13 +545,33 @@ class Study {
 
   /// Gets everything written ready to be searched. A few notes need no wait.
   bool get searchable => _index != null || notes.length + pages.length < 150;
-  Future<void> prepare() => _making ??= () async {
-        _index ??= await Index.made<Object>([...notes, ...pages], _says);
-      }();
+  Future<void> prepare() {
+    _wanted = this;
+    return _making ??= () async {
+      // Not at every pause: once it has been still for a moment.
+      if (_before != null) {
+        await Future<void>.delayed(const Duration(seconds: 3));
+        if (!identical(_wanted, this)) {
+          _making = null;
+          return;
+        }
+      }
+      _before = _index ??= await Index.made<Object>([...notes, ...pages], _says);
+    }();
+  }
+
+  late final Map<String, Object> _now = {for (final n in notes) 'note ${n.id}': n, for (final p in pages) 'page ${p.id}': p};
 
   /// The notes and studies that are meant, the best first.
   List<Hit<Object>> find(String words, {int most = 300, bool Function(Object)? where}) {
-    if (!searchable) return const [];
+    if (!searchable) {
+      final had = _before;
+      if (had == null) return const [];
+      Object? now(Object x) => _now[x is Note ? 'note ${x.id}' : 'page ${(x as Leaf).id}'];
+      return [
+        for (final h in had.find(words, most: most, where: (x) => switch (now(x)) { final Object n => where == null || where(n), _ => false })) Hit(now(h.item)!, h.score, h.words, all: h.all),
+      ];
+    }
     return (_index ??= Index<Object>([...notes, ...pages], _says)).find(words, most: most, where: where);
   }
 }

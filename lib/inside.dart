@@ -10,6 +10,7 @@ import 'go.dart';
 import 'loose.dart';
 import 'look.dart';
 import 'motion.dart';
+import 'near.dart';
 import 'options.dart';
 import 'parts.dart';
 import 'player.dart';
@@ -143,21 +144,79 @@ void lookAt(BuildContext context, Picture p) {
         barrierColor: Colors.black87,
         barrierDismissible: true,
         pageBuilder: (context, _, _) => Stack(children: [
-          Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Center(child: _shown(context, ark, p, BoxFit.contain)))),
+          Positioned.fill(child: InteractiveViewer(maxScale: 6, child: Center(child: _Shown(ark, p, BoxFit.contain)))),
           SafeArea(child: Align(alignment: Alignment.topRight, child: Padding(padding: const EdgeInsets.all(12), child: IconButton.filledTonal(tooltip: 'Close', onPressed: () => Navigator.pop(context), icon: const Icon(Icons.close_rounded))))),
         ]),
         transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
       ));
 }
 
-Widget _shown(BuildContext context, Ark ark, Picture p, BoxFit fit) => FutureBuilder<Uint8List>(
-        future: ark.picture(p.file),
-        builder: (context, got) {
-          final look = Look.of(context);
-          if (got.data case final Uint8List b) return Image.memory(b, fit: fit, gaplessPlayback: true, semanticLabel: p.caption.isEmpty ? 'Picture' : p.caption);
-          return ColoredBox(color: look.soft, child: got.hasError ? Center(child: Padding(padding: const EdgeInsets.all(12), child: Text('On its way from your other device', textAlign: TextAlign.center, style: TextStyle(fontFamily: round, fontSize: 14, color: look.quiet)))) : null);
-        },
-      );
+/// A picture that's opened once and held while it's near the screen, and not
+/// drawn out larger than it's shown: [wide] of the page, or all of it.
+class _Shown extends StatefulWidget {
+  const _Shown(this.ark, this.p, this.fit, {this.wide});
+  final Ark ark;
+  final Picture p;
+  final BoxFit fit;
+  final double? wide;
+  @override
+  State<_Shown> createState() => _ShownState();
+}
+
+class _ShownState extends State<_Shown> {
+  Uint8List? _bytes;
+  var _missing = false, _asking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.ark.addListener(_again);
+    _open();
+  }
+
+  @override
+  void didUpdateWidget(_Shown old) {
+    super.didUpdateWidget(old);
+    if (old.p.file == widget.p.file) return;
+    _bytes = null;
+    _missing = _asking = false;
+    _open();
+  }
+
+  @override
+  void dispose() {
+    widget.ark.removeListener(_again);
+    super.dispose();
+  }
+
+  // It may have come from the other device by now.
+  void _again() => _missing && !_asking ? _open() : null;
+
+  void _open() {
+    final file = widget.p.file;
+    _asking = true;
+    void done(Uint8List? b) {
+      if (!mounted || widget.p.file != file) return;
+      _asking = false;
+      if (b == null && _missing) return;
+      setState(() => (_bytes = b, _missing = b == null));
+    }
+
+    widget.ark.picture(file).then(done, onError: (_) => done(null));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final look = Look.of(context), b = _bytes, wide = widget.wide;
+    if (b == null) return ColoredBox(color: look.soft, child: _missing ? Center(child: Padding(padding: const EdgeInsets.all(12), child: Text('On its way from your other device', textAlign: TextAlign.center, style: TextStyle(fontFamily: round, fontSize: 14, color: look.quiet)))) : null);
+    // In steps, so pulling it larger doesn't draw it out anew each time.
+    final dots = wide == null ? null : ((wide * MediaQuery.devicePixelRatioOf(context)) / 200).ceil() * 200;
+    return Image.memory(b, fit: widget.fit, cacheWidth: dots != null && dots < widget.p.w ? dots : null, gaplessPlayback: true, semanticLabel: widget.p.caption.isEmpty ? 'Picture' : widget.p.caption);
+  }
+}
+
+/// The same on a page: only while it's near the screen.
+Widget _onPage(BuildContext context, Ark ark, Picture p, double wide) => Near(builder: (context, near) => near ? _Shown(ark, p, BoxFit.cover, wide: wide) : ColoredBox(color: Look.of(context).soft));
 
 /// Gives back the changed picture, true to take it out, or null.
 Future<Object?> askPicture(BuildContext context, Picture p, {bool sizes = true}) => pop<Object>(context: context, builder: (_) => _PictureSheet(p, sizes));
@@ -182,7 +241,7 @@ class LaidView extends StatelessWidget {
         return Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           GestureDetector(
             onTap: () => lookAt(context, p),
-            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: AspectRatio(aspectRatio: p.w / p.h, child: ListenableBuilder(listenable: ark, builder: (context, _) => _shown(context, ark, p, BoxFit.cover)))),
+            child: ClipRRect(borderRadius: BorderRadius.circular(14), child: AspectRatio(aspectRatio: p.w / p.h, child: _onPage(context, ark, p, MediaQuery.sizeOf(context).width))),
           ),
           if (p.caption.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(2, 6, 2, 0), child: Text(p.caption, style: style.copyWith(fontSize: style.fontSize! * .82, fontStyle: FontStyle.italic, color: look.quiet))),
         ]);
@@ -227,7 +286,7 @@ class _PictureView extends StatelessWidget {
           Stack(children: [
             Gripped.on(context, GestureDetector(
               onTap: () => lookAt(context, p),
-              child: ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: w, height: w * p.h / p.w, child: ListenableBuilder(listenable: ark, builder: (context, _) => _shown(context, ark, p, BoxFit.cover)))),
+              child: ClipRRect(borderRadius: BorderRadius.circular(14), child: SizedBox(width: w, height: w * p.h / p.w, child: _onPage(context, ark, p, w))),
             )),
             if (onChange != null) Positioned(top: 6, right: 6, child: _Change('Change the picture', () => _change(context))),
           ]),

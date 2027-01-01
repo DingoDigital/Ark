@@ -4,6 +4,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 
+import 'package:cryptography/cryptography.dart' show SecretKey;
+
 import '../version.dart';
 import 'change.dart';
 import 'keys.dart';
@@ -258,21 +260,25 @@ class Sync {
       });
 
   /// Rounded up in size, so the length says little about what's inside.
-  static Future<Uint8List> _seal(Map<String, Object?> body, key, int format) async {
-    final small = gzip.encode(utf8.encode(jsonEncode(body)));
-    final padded = Uint8List(((small.length + 4) / 1024).ceil() * 1024)
-      ..buffer.asByteData().setUint32(0, small.length)
-      ..setAll(4, small);
-    return seal(padded, key, _about(format));
+  static Future<Uint8List> _seal(Map<String, Object?> body, SecretKey key, int format) {
+    // What makes it large: a picture, or many changes.
+    final size = body.values.fold(0, (n, v) => n + (v is String ? v.length : v is List ? v.length * 300 : v is Map ? v.values.fold(0, (m, x) => m + (x is String ? x.length : 0)) : 0));
+    return beside(size, key, (key) {
+      final small = gzip.encode(utf8.encode(jsonEncode(body)));
+      final padded = Uint8List(((small.length + 4) / 1024).ceil() * 1024)
+        ..buffer.asByteData().setUint32(0, small.length)
+        ..setAll(4, small);
+      return seal(padded, key, _about(format));
+    });
   }
 
-  static Future<Map<String, Object?>?> _open(Uint8List sealed, key, int most) async {
-    Uint8List? padded;
-    for (var f = most; f >= firstFormat && padded == null; f--) {
-      padded = await unseal(sealed, key, _about(f));
-    }
-    if (padded == null) return null;
-    final size = ByteData.sublistView(padded).getUint32(0);
-    return jsonDecode(utf8.decode(gzip.decode(Uint8List.sublistView(padded, 4, 4 + size)))) as Map<String, Object?>;
-  }
+  static Future<Map<String, Object?>?> _open(Uint8List sealed, SecretKey key, int most) => beside(sealed.length, key, (key) async {
+        Uint8List? padded;
+        for (var f = most; f >= firstFormat && padded == null; f--) {
+          padded = await unseal(sealed, key, _about(f));
+        }
+        if (padded == null) return null;
+        final size = ByteData.sublistView(padded).getUint32(0);
+        return jsonDecode(utf8.decode(gzip.decode(Uint8List.sublistView(padded, 4, 4 + size)))) as Map<String, Object?>;
+      });
 }

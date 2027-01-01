@@ -537,9 +537,10 @@ class Extras {
 }
 
 class PlaylistItem {
-  const PlaylistItem(this.name, this.picture, this.at, this.type, this.length, {this.trouble, this.file, this.fileName = ''});
+  const PlaylistItem(this.name, this.cover, this.at, this.type, this.length, {this.trouble, this.file, this.fileName = ''});
   final String name, type;
-  final Uint8List? picture;
+  /// Where its little picture is kept: only opened once it's looked at.
+  final String? cover;
   final Place? at;
   final Duration? length;
 

@@ -10,6 +10,7 @@ import 'go.dart';
 import 'jw/backup.dart';
 import 'jw/place.dart';
 import 'look.dart';
+import 'near.dart';
 import 'parts.dart';
 import 'playlist.dart';
 import 'study.dart';
@@ -80,9 +81,10 @@ class _BrowsePageState extends State<BrowsePage> {
           _load();
           final look = Look.of(context), study = ark.study, sources = ark.sources, more = _more;
           final counts = {_Part.playlists: _lists?.length ?? 0, _Part.answers: _answers(study), _Part.bookmarks: study.bookmarks.length, _Part.favourites: more?.favourites.length ?? 0, _Part.highlights: _marks(study).length, _Part.publications: study.used.length, _Part.files: more?.files.length ?? 0};
+          final rows = _part == _Part.publications && study.used.isNotEmpty ? _publications(context, look, study) : null;
           return Scaffold(
             appBar: AppBar(title: const Big('Browse')),
-            body: Narrow(width: 860, children: [
+            body: NarrowRows(width: 860, above: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), child: _stats(context, look, study, more)),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -97,8 +99,7 @@ class _BrowsePageState extends State<BrowsePage> {
                   child: Segments<String>(all: [for (final s in sources) (s.id, s.name, null)], chosen: _from ?? sources.first.id, onPick: (id) => setState(() => _from = id)),
                 ),
               const SizedBox(height: 14),
-              ..._shown(context, look, study, more, sources.isEmpty),
-            ]),
+            ], count: rows?.$1 ?? 0, row: rows?.$2 ?? (_) => const SizedBox.shrink(), cards: rows != null ? const [] : _shown(context, look, study, more, sources.isEmpty)),
           );
         },
       );
@@ -169,8 +170,42 @@ class _BrowsePageState extends State<BrowsePage> {
   bool get _own => const {_Part.playlists, _Part.answers, _Part.bookmarks, _Part.highlights, _Part.publications}.contains(_part);
   static int _answers(Study study) => study.answers.values.fold(0, (n, all) => n + all.where((a) => !a.tick).length);
 
+  // Thousands, asked several times for each tap: once for what there is now.
+  Object? _marksFrom;
+  List<(String, int, Place)> _marked = const [];
+
   /// Each highlight once, however many verses it runs over: place and colour.
-  List<(String, int, Place)> _marks(Study study) => [for (final r in ark.records.of('mark')) if ((r['words'] as List?)?.isNotEmpty ?? true) if (r['place'] case final String k) (r.id, r['colour'] as int? ?? 0, Place.parse(k))];
+  List<(String, int, Place)> _marks(Study study) {
+    if (identical(_marksFrom, study.marks)) return _marked;
+    _marksFrom = study.marks;
+    return _marked = [for (final r in ark.records.of('mark')) if ((r['words'] as List?)?.isNotEmpty ?? true) if (r['place'] case final String k) (r.id, r['colour'] as int? ?? 0, Place.parse(k))];
+  }
+
+  Object? _namedFrom;
+  List<String> _named = const [];
+  var _held = const <String, ({String key, int notes, int marks})>{};
+
+  /// The publications used, by name, one row at a time.
+  (int, Widget Function(int i)) _publications(BuildContext context, Look look, Study study) {
+    if (!identical(_namedFrom, study)) {
+      _namedFrom = study;
+      // Each name made once, not at every comparing.
+      final all = [for (final p in study.used) (hasName(p), publicationName(p).toLowerCase(), p)]..sort((a, b) => a.$1 != b.$1 ? (a.$1 ? -1 : 1) : a.$2.compareTo(b.$2));
+      _named = [for (final (_, _, p) in all) p];
+      _held = {for (final p in study.publications) p.key: p};
+    }
+    // One without a name is known by its articles.
+    String titles(String p) => {for (final e in study.titles.entries) if (e.value.isNotEmpty && e.key.startsWith('$p|')) e.value}.take(3).join(', ');
+    String said(String p) {
+      final h = _held[p], n = h?.notes ?? 0, m = h?.marks ?? 0, t = hasName(p) ? '' : titles(p);
+      return [if (t.isNotEmpty) t, [if (n > 0) n == 1 ? '1 note' : '$n notes', if (m > 0) m == 1 ? '1 highlight' : '$m highlights'].join(', ')].where((s) => s.isNotEmpty).join('\n');
+    }
+
+    return (_named.length, (i) {
+      final p = _named[i], under = said(p);
+      return Line(title: publicationName(p), under: under.isEmpty ? null : under, end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => Go.of(context).publication(p));
+    });
+  }
 
   List<Widget> _shown(BuildContext context, Look look, Study study, Extras? more, bool none) {
     Widget quiet(String t) => Padding(padding: const EdgeInsets.fromLTRB(30, 20, 30, 20), child: Text(t, textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)));
@@ -263,17 +298,7 @@ class _BrowsePageState extends State<BrowsePage> {
           ]),
         ];
       case _Part.publications:
-        if (study.used.isEmpty) return [quiet('No publications used yet.')];
-        final held = {for (final p in study.publications) p.key: p}, all = study.used.toList()..sort((a, b) => hasName(a) != hasName(b) ? (hasName(a) ? -1 : 1) : publicationName(a).toLowerCase().compareTo(publicationName(b).toLowerCase()));
-        // One without a name is known by its articles.
-        String titles(String p) => {for (final e in study.titles.entries) if (e.value.isNotEmpty && e.key.startsWith('$p|')) e.value}.take(3).join(', ');
-        String said(String p) {
-          final h = held[p], n = h?.notes ?? 0, m = h?.marks ?? 0;
-          return [if (!hasName(p) && titles(p).isNotEmpty) titles(p), [if (n > 0) n == 1 ? '1 note' : '$n notes', if (m > 0) m == 1 ? '1 highlight' : '$m highlights'].join(', ')].where((s) => s.isNotEmpty).join('\n');
-        }
-        return [
-          panel([for (final p in all) Line(title: publicationName(p), under: said(p).isEmpty ? null : said(p), end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => Go.of(context).publication(p))]),
-        ];
+        return [quiet('No publications used yet.')]; // else it's rows
       case _Part.files:
         if (more!.files.isEmpty) return [quiet('No pictures or files in this backup.')];
         _loadFiles();
@@ -300,7 +325,7 @@ class _BrowsePageState extends State<BrowsePage> {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         onTap: () => openPictures(context, ark, items, i, get: (p) => _file(p.file!)),
-                        child: b == null ? sign : Ink.image(image: ResizeImage(MemoryImage(b), width: 300, policy: ResizeImagePolicy.fit), fit: BoxFit.cover, onImageError: (_, _) {}),
+                        child: Near(builder: (_, near) => b == null || !near ? SizedBox.expand(child: sign) : Ink.image(image: ResizeImage(MemoryImage(b), width: 300, policy: ResizeImagePolicy.fit), fit: BoxFit.cover, onImageError: (_, _) {})),
                       ),
                     ),
                   );
@@ -311,6 +336,8 @@ class _BrowsePageState extends State<BrowsePage> {
         ];
     }
   }
+
+  static Widget _sign(Look look, PlaylistItem i) => Icon(i.isAudio ? Icons.audiotrack_rounded : i.isPicture ? Icons.image_outlined : Icons.play_arrow_rounded, color: look.accent);
 
   Widget _item(BuildContext context, Look look, List<PlaylistItem> all, PlaylistItem i) => InkWell(
         onTap: () => openItem(context, ark, all, i),
@@ -323,7 +350,7 @@ class _BrowsePageState extends State<BrowsePage> {
                 width: 74,
                 height: 46,
                 color: look.some,
-                child: i.picture == null ? Icon(i.isAudio ? Icons.audiotrack_rounded : i.isPicture ? Icons.image_outlined : Icons.play_arrow_rounded, color: look.accent) : Image.memory(i.picture!, fit: BoxFit.cover, cacheWidth: 222, excludeFromSemantics: true, errorBuilder: (_, _, _) => Icon(Icons.play_arrow_rounded, color: look.accent)),
+                child: i.cover == null ? _sign(look, i) : Near(builder: (_, near) => near ? Cover(ark: ark, hash: i.cover!, wide: 222, sign: _sign(look, i)) : const SizedBox.shrink()),
               ),
             ),
             const SizedBox(width: 12),

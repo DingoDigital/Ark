@@ -26,6 +26,7 @@ import 'jw/place.dart';
 import 'marking.dart';
 import 'look.dart' show serif;
 import 'native.dart';
+import 'near.dart' show Lately;
 import 'reader/bible.dart';
 import 'reader/jwpub.dart';
 import 'reader/own.dart';
@@ -717,16 +718,10 @@ class Ark extends ChangeNotifier {
   // Pictures: made small enough to travel, sealed, and sent to the other
   // devices like the words are.
 
-  final _pictures = <String, Future<Uint8List>>{};
+  final pictures = Lately();
 
   /// The picture itself. Fails while it hasn't come from another device yet.
-  Future<Uint8List> picture(String file) {
-    if (_pictures.length > 24) _pictures.remove(_pictures.keys.first);
-    return _pictures[file] ??= vault.file(file).catchError((Object e) {
-      _pictures.remove(file);
-      throw e;
-    });
-  }
+  Future<Uint8List> picture(String file) => pictures.get(file, () => vault.file(file));
 
   /// Keeps a picture. Throws a [VaultError] when it isn't one.
   Future<Picture> addPicture(Uint8List bytes) async {
@@ -1097,9 +1092,14 @@ class Ark extends ChangeNotifier {
       if (parts != null && !(await Future.wait(parts.map(vault.hasFile))).every((x) => x)) trouble ??= 'Its file is still on its way';
     }
     final kept = records['media/${file?['hash']}'], length = ticks is int && ticks > 0 ? Duration(microseconds: ticks ~/ 10) : null;
-    return PlaylistItem('${(r['item'] as Map?)?['Label'] ?? ''}', picture is String ? await media(picture) : null, at?['place'] is String ? Place.parse(at!['place']! as String) : null, '${kept?['type'] ?? ''}', length,
+    return PlaylistItem('${(r['item'] as Map?)?['Label'] ?? ''}', picture is String ? picture : null, at?['place'] is String ? Place.parse(at!['place']! as String) : null, '${kept?['type'] ?? ''}', length,
         trouble: trouble, file: file?['hash'] as String?, fileName: '${kept?['name'] ?? kept?['path'] ?? ''}');
   }
+
+  final _covers = Lately(room: 12 << 20);
+
+  /// The little picture of something in a playlist. Fails while it isn't here.
+  Future<Uint8List> coverOf(String hash) => _covers.get(hash, () async => await media(hash) ?? (throw const VaultError('It isn\'t here yet.')));
 
   /// A picture or file of a playlist, or null while it isn't here.
   Future<Uint8List?> media(String hash) async {

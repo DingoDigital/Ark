@@ -188,12 +188,12 @@ class _Plays extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(22, 8, 22, 22),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (i.picture != null)
+          if (i.cover != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 16),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(18),
-                child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 240), child: AspectRatio(aspectRatio: 16 / 9, child: Image.memory(i.picture!, fit: BoxFit.cover, excludeFromSemantics: true, errorBuilder: (_, _, _) => ColoredBox(color: look.some)))),
+                child: ConstrainedBox(constraints: const BoxConstraints(maxHeight: 240), child: AspectRatio(aspectRatio: 16 / 9, child: Cover(ark: ark, hash: i.cover!, sign: ColoredBox(color: look.some)))),
               ),
             ),
           Text(i.name, style: TextStyle(fontSize: 19, height: 1.3, fontWeight: FontWeight.w800, color: look.ink)),
@@ -231,4 +231,35 @@ class _Plays extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The little picture of something in a playlist, or [sign] while it isn't here.
+class Cover extends StatefulWidget {
+  const Cover({super.key, required this.ark, required this.hash, required this.sign, this.wide});
+  final Ark ark;
+  final String hash;
+  final Widget sign;
+  final int? wide;
+  @override
+  State<Cover> createState() => _CoverState();
+}
+
+class _CoverState extends State<Cover> {
+  late var _coming = widget.ark.coverOf(widget.hash);
+  late var _in = widget.ark.filesIn;
+
+  @override
+  void didUpdateWidget(Cover old) {
+    super.didUpdateWidget(old);
+    // Another one, or files came in since.
+    if (old.hash == widget.hash && _in == widget.ark.filesIn) return;
+    _in = widget.ark.filesIn;
+    _coming = widget.ark.coverOf(widget.hash);
+  }
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+        future: _coming,
+        builder: (_, got) => got.data == null ? widget.sign : Image.memory(got.data!, fit: BoxFit.cover, cacheWidth: widget.wide, gaplessPlayback: true, excludeFromSemantics: true, errorBuilder: (_, _, _) => widget.sign),
+      );
 }

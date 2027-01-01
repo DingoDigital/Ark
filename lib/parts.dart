@@ -453,8 +453,11 @@ class Narrow extends StatelessWidget {
 /// The same with a card of rows that can be very many: only those on the screen
 /// are made.
 class NarrowRows extends StatelessWidget {
-  const NarrowRows({super.key, required this.above, required this.count, required this.row, this.below = const [], this.width = 720, this.side = 12});
+  const NarrowRows({super.key, required this.above, required this.count, required this.row, this.below = const [], this.cards = const [], this.width = 720, this.side = 12});
   final List<Widget> above, below;
+
+  /// Cards of their own, which can be many too.
+  final List<Widget> cards;
   final int count;
   final Widget Function(int i) row;
   final double width, side;
@@ -476,6 +479,7 @@ class NarrowRows extends StatelessWidget {
                   ),
                 ),
               ),
+            if (cards.isNotEmpty) SliverPadding(padding: EdgeInsets.symmetric(horizontal: out), sliver: SliverList.builder(itemCount: cards.length, itemBuilder: (_, i) => cards[i])),
             all(below),
             SliverToBoxAdapter(child: SizedBox(height: 24 + MediaQuery.paddingOf(context).bottom)),
           ]),

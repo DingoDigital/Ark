@@ -70,27 +70,27 @@ class _AudioPageState extends State<AudioPage> {
   Widget build(BuildContext context) => Follow(
         to: ark,
         builder: (context, _) {
-          final look = Look.of(context), all = ark.clips;
+          final look = Look.of(context), all = ark.clips, changed = Listenable.merge([ark.player.what, ark.clouds]);
           return Scaffold(
             appBar: AppBar(title: const Big('Audio'), actions: [if (MediaQuery.textScalerOf(context).scale(10) > 13 || MediaQuery.sizeOf(context).width < 360) IconButton(tooltip: 'Add a file', onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded)) else TextButton.icon(onPressed: _busy ? null : _add, icon: const Icon(Icons.add_rounded, size: 20), label: const Text('Add a file')), const SizedBox(width: 10)]),
-            body: Narrow(children: [
+            // Only the rows that are seen, and each by itself.
+            body: NarrowRows(count: 0, row: (_) => const SizedBox.shrink(), above: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), child: ListenableBuilder(listenable: ark.tape, builder: (context, _) => _tape(look, ark.tape))),
               if (all.isEmpty)
-                Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('For talks and practice. Recordings are encrypted like the rest of Ark, and stay on this device unless you put one in the cloud.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)))
-              else
+                Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('For talks and practice. Recordings are encrypted like the rest of Ark, and stay on this device unless you put one in the cloud.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet))),
+            ], cards: [
+              for (final c in all) ListenableBuilder(key: ValueKey(c.id), listenable: changed, builder: (_, _) => Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c))),
+              if (all.isNotEmpty)
                 ListenableBuilder(
-                  listenable: Listenable.merge([ark.player.what, ark.clouds]),
-                  builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    for (final c in all) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c)),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(30, 10, 30, 20),
-                      child: Text(
-                        ark.clouds.used == 0 ? 'Recordings stay on this device. To hear one on your others, put it in the cloud: the three dots beside it.' : 'In the cloud: ${megabytes(ark.clouds.used)} of ${Clouds.room ~/ 1000000} MB, encrypted.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet),
-                      ),
+                  listenable: changed,
+                  builder: (_, _) => Padding(
+                    padding: const EdgeInsets.fromLTRB(30, 10, 30, 20),
+                    child: Text(
+                      ark.clouds.used == 0 ? 'Recordings stay on this device. To hear one on your others, put it in the cloud: the three dots beside it.' : 'In the cloud: ${megabytes(ark.clouds.used)} of ${Clouds.room ~/ 1000000} MB, encrypted.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet),
                     ),
-                  ]),
+                  ),
                 ),
             ]),
           );

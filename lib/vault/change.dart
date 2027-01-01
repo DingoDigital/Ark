@@ -355,10 +355,10 @@ class Records {
   /// How it all looks once [edits] by [who] are in: only to show, while they're
   /// being written. Nothing here changes, and nothing of it is kept.
   Records soon(Iterable<({String kind, String id, Map<String, Object?> fields})> edits, String who, {required bool primary}) {
-    final out = Records().._records.addAll(_records).._kinds.addAll(_kinds).._stamps.addAll(_stamps), now = seen, at = DateTime.now().millisecondsSinceEpoch, fresh = <String>{};
+    final out = Records().._records.addAll(_records).._kinds.addAll(_kinds).._stamps.addAll(_stamps), now = seen, at = DateTime.now().millisecondsSinceEpoch, fresh = <String, Map<String, Record>>{};
     for (final (i, e) in edits.indexed) {
       final key = '${e.kind}/${e.id}', was = out._records[key];
-      if (fresh.add(key)) {
+      if (!(fresh[e.kind]?.containsKey(e.id) ?? false)) {
         final r = out._records[key] = Record(e.kind, e.id);
         if (was != null) {
           r
@@ -367,10 +367,14 @@ class Records {
             ..writers.addAll(was.writers)
             ..turn = was.turn;
         }
-        out._kinds[e.kind] = [for (final x in out._kinds[e.kind] ?? const <Record>[]) if (x.id != e.id) x, r];
+        (fresh[e.kind] ??= {})[e.id] = r;
       }
       out._stamps[e.kind] = Object();
       out._records[key]!.take(Change(device: who, seq: count(who) + i + 1, at: at, kind: e.kind, id: e.id, fields: e.fields, seen: {...now}..remove(who), primary: primary));
+    }
+    // Each list once, however many changed: a tag can be on hundreds.
+    for (final MapEntry(key: kind, value: some) in fresh.entries) {
+      out._kinds[kind] = [for (final x in out._kinds[kind] ?? const <Record>[]) if (!some.containsKey(x.id)) x, ...some.values];
     }
     return out;
   }

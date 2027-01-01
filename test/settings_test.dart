@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:ark/browse.dart';
 import 'package:ark/ark.dart';
 import 'package:ark/evening.dart';
 import 'package:ark/find_setting.dart';
@@ -251,7 +252,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('Browse').hitTestable().last);
     await settle(t, until: () => find.text('A map').evaluate().isNotEmpty);
-    await t.ensureVisible(find.text('A chart'));
+    await t.scrollUntilVisible(find.text('A chart'), 120, scrollable: find.descendant(of: find.byType(BrowsePage), matching: find.byType(Scrollable)).first);
     await settle(t);
     expect(find.text('Video, 3:00'), findsOneWidget);
     await t.tap(find.text('A map'));

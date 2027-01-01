@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:cryptography/cryptography.dart' show SecretKey;
 import 'package:flutter/foundation.dart';
 
 import 'ark.dart';
@@ -51,7 +52,7 @@ class Clouds extends ChangeNotifier {
   Whereabouts where(Recorded c) => ark.vault.holds(c.file) ? Whereabouts.here : has(c.id) ? Whereabouts.cloud : Whereabouts.elsewhere;
 
   /// What they take up there, also those that were deleted and could come back.
-  int get used => [for (final r in ark.records.all) if (r.kind == 'audio' && _of(r) != null) r['size'] as int? ?? 0].fold(0, (a, b) => a + b);
+  int get used => [for (final r in ark.records.everyone('audio')) if (_of(r) != null) r['size'] as int? ?? 0].fold(0, (a, b) => a + b);
 
   // What's on its way: which letters of it are there already.
   Map<String, Object?> get _waiting => {...?(ark.vault.local('cloud up') as Map?)?.cast<String, Object?>()};
@@ -181,6 +182,15 @@ class Clouds extends ChangeNotifier {
 
   static List<int> _about(String file, int i, int of) => utf8.encode('$file $i of $of');
 
+  // Beside the screen: a piece is near a megabyte. Apart from the rest, so
+  // nothing but the piece itself is sent there.
+  static Future<Uint8List> _sealed(Uint8List clear, SecretKey key, List<int> about) {
+    final own = Uint8List.fromList(clear); // a view would take the whole recording along
+    return beside(own.length, key, (k) => seal(own, k, about));
+  }
+
+  static Future<Uint8List?> _unsealed(Uint8List sealed, SecretKey key, List<int> about) => beside(sealed.length, key, (k) => unseal(sealed, k, about));
+
   Future<void> _up(String id, String file) async {
     final had = (_waiting[id]! as Map).cast<String, Object?>();
     var epoch = had['epoch']! as String, at = [...(had['at']! as List).cast<int>()];
@@ -189,7 +199,7 @@ class Clouds extends ChangeNotifier {
     _step(id, true, at.length / of);
     final store = await _box(), key = await ark.secret.key('recordings');
     while (at.length < of) {
-      final i = at.length, sealed = await seal(Uint8List.sublistView(bytes, i * piece, min(bytes.length, (i + 1) * piece)), key, _about(file, i, of));
+      final i = at.length, sealed = await _sealed(Uint8List.sublistView(bytes, i * piece, min(bytes.length, (i + 1) * piece)), key, _about(file, i, of));
       if (_closed) return;
       final to = await store.post([sealed]);
       // Emptied or replaced meanwhile: then from the start.
@@ -311,7 +321,7 @@ class Clouds extends ChangeNotifier {
       }
       final all = BytesBuilder(copy: false);
       for (final (i, n) in at.indexed) {
-        final clear = await unseal(await _pieceOf(c, n).readAsBytes(), key, _about(c.file, i, at.length));
+        final clear = await _unsealed(await _pieceOf(c, n).readAsBytes(), key, _about(c.file, i, at.length));
         if (clear == null) return await _lost(c, 'What came from the cloud is damaged. Try it again.');
         all.add(clear);
       }
@@ -381,7 +391,7 @@ class Clouds extends ChangeNotifier {
   Future<void> tidy() async {
     final files = {for (final c in ark.clips) if (_wanted.contains(c.id)) c.file};
     await _clean((n) => !files.any((f) => n.startsWith('$f-')));
-    for (final r in [...ark.records.all]) {
+    for (final r in [...ark.records.everyone('audio')]) {
       if (r.kind != 'audio' || _of(r)?['on'] != false) continue;
       await _off(r.id);
       if (_of(ark.records['audio/${r.id}']) != null) return; // it still can't

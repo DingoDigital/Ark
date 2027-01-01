@@ -226,7 +226,8 @@ void main() {
     b = await other('b');
     await b.start();
     await until(() => b.clips.every((c) => b.vault.holds(c.file)));
-    expect(Directory('${dir.path}/b/coming').listSync(), isEmpty);
+    // Its pieces go right after it's kept whole.
+    await until(() => Directory('${dir.path}/b/coming').listSync().isEmpty);
   });
 
   test('in a pocket no other one is begun', () async {

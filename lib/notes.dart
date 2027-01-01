@@ -360,7 +360,7 @@ class NotesPageState extends State<NotesPage> {
               padding: const EdgeInsets.all(30),
               child: Column(children: [const Porthole(), const SizedBox(height: 14), Text(
                 typed.isNotEmpty || _tags.isNotEmpty || _colour != null
-                    ? 'Nothing matches.'
+                    ? asked && !study.searchable ? 'Looking…' : 'Nothing matches.'
                     : folder != null
                         ? 'Nothing in this folder yet. New studies and sticky notes made here go in it.'
                         : 'Nothing here yet. Studies are for longer writing: talks, projects, research, with pictures and tables. They stay in Ark.',

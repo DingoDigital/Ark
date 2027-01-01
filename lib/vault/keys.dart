@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -76,4 +77,13 @@ Future<Uint8List?> unseal(List<int> sealed, SecretKey key, List<int> about) asyn
   } on SecretBoxAuthenticationError {
     return null;
   }
+}
+
+/// Work with a key on something of [size] bytes: beside the screen when it's
+/// large, such as a photo or a recording. [work] may hold nothing but what
+/// can be sent there.
+Future<T> beside<T>(int size, SecretKey key, Future<T> Function(SecretKey key) work) async {
+  if (size < 100000) return work(key);
+  final bytes = await key.extractBytes();
+  return Isolate.run(() => work(SecretKey(bytes)));
 }

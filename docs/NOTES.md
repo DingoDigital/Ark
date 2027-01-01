@@ -303,6 +303,13 @@ He may ask for as much as he likes; nothing is refused, and he needn't know what
   connection less and less often, and after Ark was closed. What can't work (no room, damaged) isn't tried for ever.
 - A list like that lives in memory and is written from there: read, changed and written back, two at once lose one.
 - Nothing ticks that isn't seen: no timer by the minute away from the screen, no redrawing for what hasn't changed (`Player.what`).
+- Pictures on a page go in `Near` (`lib/near.dart`): made while within a screen of being seen, let go further off, and not opened for
+  flying past. `Lately` holds the last opened by size. Never ask for a picture (or any `Future`) while drawing: each letter would open all.
+- Lists that can be long: `NarrowRows`, rows or `cards`, so only what's seen is made. `Narrow` makes everything in it.
+- With a key, over 100 KB: `beside` (`lib/vault/keys.dart`), off the screen's thread.
+- `Study.from` after one change looks only at what changed; a highlight touches just the note on it. Measured with 7,000 notes and
+  20,000 highlights. Something new in it gets a stamp, not a walk over everything.
+- The search in Notes keeps its last index until three seconds after the writing stopped; what it found shows what it says now.
 - New work in bulk goes through `hands`; a new timer gets a line in `test/idle_test.dart`. What's measured: `MEASURE=1 flutter test
   --plain-name measure test/modest_test.dart`.
 

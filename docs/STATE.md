@@ -25,7 +25,15 @@ Build the branch before every push to `main`: two tries of 0.15.2 stopped at the
 **0.15.4** (CHANGELOG 114) is ready on the working branch and waits for his word.
 
 ## The deep dive on battery and efficiency, in short (0.15.4)
-Numbers and what is left: being written up.
+Ask for anything, in any number: nothing is refused, and it's done bit by bit (`docs/NOTES.md`, "Battery"). Before and now, made-up data:
+- 40 issues of a magazine: 840 requests, now 160; at most 4 things at once instead of 24. Waking up in an hour: 121, now 61 in front and 1 away.
+- A sentence looked for in 70 real publications: 870 ms of work, now 146, with the same best find 20 times out of 20.
+- A study with 40 pictures: all opened again at each letter, now none; about six are held instead of all.
+- A highlight, with 20,000 there: 141 ms, now 58. Merging a tag on 500 notes: 178, now 70.
+Three readers with fresh eyes found 12, 11 and 8 things; what he'd notice is fixed, with tests (`test/modest_test.dart`,
+`test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`, `test/clouds_test.dart`).
+Left: comparing a backup from JW Library is on the screen's thread, about a third of a second once a week here, more on a tablet; the
+battery itself can only be seen on his devices.
 ## The two deep dives of 2027-01-01, in short (0.15.2)
 **Years of use, and nothing lost or moved.** Goal: every note, highlight, tag, bookmark and answer ends up once, newest, in place.
 A simulator with an outside record (`test/years.dart`) found faults in most early runs; now 218 of 220 runs of 60 days are
