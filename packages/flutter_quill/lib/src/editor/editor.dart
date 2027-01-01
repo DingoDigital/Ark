@@ -109,6 +109,10 @@ abstract class RenderAbstractEditor implements TextLayoutMetrics {
   /// {@macro flutter.rendering.editable.select}
   void selectWord(SelectionChangedCause cause);
 
+  /// Ark: selects all of the line that the last tap down was on, from one Enter
+  /// to the next.
+  void selectParagraph(SelectionChangedCause cause);
+
   /// Move selection to the location of the last tap down.
   ///
   /// {@template flutter.rendering.editable.select}
@@ -1112,6 +1116,23 @@ class RenderEditor extends RenderEditableContainerBox
   @override
   void selectWord(SelectionChangedCause cause) {
     selectWordsInRange(_lastTapDownPosition!, null, cause);
+  }
+
+  // Ark
+  @override
+  void selectParagraph(SelectionChangedCause cause) {
+    final text = document.toPlainText();
+    final at = getPositionForOffset(
+      _lastTapDownPosition!,
+    ).offset.clamp(0, text.length - 1);
+    final end = text.indexOf('\n', at);
+    _handleSelectionChange(
+      TextSelection(
+        baseOffset: at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1,
+        extentOffset: end < 0 ? text.length : end,
+      ),
+      cause,
+    );
   }
 
   @override

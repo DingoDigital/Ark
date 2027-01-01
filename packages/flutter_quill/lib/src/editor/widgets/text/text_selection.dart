@@ -694,6 +694,7 @@ class EditorTextSelectionGestureDetector extends StatefulWidget {
     this.onSingleLongTapMoveUpdate,
     this.onSingleLongTapEnd,
     this.onDoubleTapDown,
+    this.onTripleTapDown, // Ark
     this.onDragSelectionStart,
     this.onDragSelectionUpdate,
     this.onDragSelectionEnd,
@@ -755,6 +756,9 @@ class EditorTextSelectionGestureDetector extends StatefulWidget {
   /// time (within [kDoubleTapTimeout]) to a previous short tap.
   final GestureTapDownCallback? onDoubleTapDown;
 
+  /// Ark: a third one right after.
+  final GestureTapDownCallback? onTripleTapDown;
+
   /// Called when a mouse starts dragging to select text.
   final GestureDragStartCallback? onDragSelectionStart;
 
@@ -797,6 +801,10 @@ class _EditorTextSelectionGestureDetectorState
   // subsequent tap up / tap hold of the same tap.
   bool _isDoubleTap = false;
 
+  // Ark: runs after the second tap of two; a tap meanwhile is the third.
+  Timer? _tripleTapTimer;
+  Offset? _secondTapOffset;
+
   // _isDoubleTap for mouse right click
   bool _isSecondaryDoubleTap = false;
 
@@ -813,6 +821,7 @@ class _EditorTextSelectionGestureDetectorState
   @override
   void dispose() {
     _doubleTapTimer?.cancel();
+    _tripleTapTimer?.cancel(); // Ark
     _dragUpdateThrottleTimer?.cancel();
     widget.dragOffsetNotifier?.removeListener(_dragOffsetListener);
     super.dispose();
@@ -844,6 +853,16 @@ class _EditorTextSelectionGestureDetectorState
   void _handleTapDown(TapDownDetails details) {
     widget.onTapDown?.call(details);
 
+    // Ark: the third of three. Its end does nothing either.
+    if ((_tripleTapTimer?.isActive ?? false) &&
+        (details.globalPosition - _secondTapOffset!).distance <=
+            kDoubleTapSlop) {
+      _tripleTapTimer!.cancel();
+      _isDoubleTap = true;
+      widget.onTripleTapDown?.call(details);
+      return;
+    }
+
     // This isn't detected as a double tap gesture in the gesture recognizer
     // because it's 2 single taps, each of which may do different things
     // depending on whether it's a single tap, the first tap of a double tap,
@@ -858,6 +877,10 @@ class _EditorTextSelectionGestureDetectorState
       _doubleTapTimer!.cancel();
       _doubleTapTimeout();
       _isDoubleTap = true;
+      // Ark
+      _secondTapOffset = details.globalPosition;
+      _tripleTapTimer?.cancel();
+      _tripleTapTimer = Timer(kDoubleTapTimeout * 1.5, () {});
     }
   }
 

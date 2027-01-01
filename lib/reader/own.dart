@@ -7,6 +7,7 @@ import 'package:archive/archive.dart';
 import 'package:cryptography/dart.dart';
 import 'package:xml/xml.dart';
 
+import '../jw/place.dart' show catalogued;
 import 'article.dart';
 import 'jwpub.dart';
 import 'pdf.dart';
@@ -18,7 +19,7 @@ import 'shelf.dart' show ShelfError;
 class OwnFile {
   const OwnFile({required this.key, required this.name, required this.type, required this.size, required this.parts, this.file = '', this.cover, this.language = 0});
   OwnFile.fromJson(Map<String, Object?> j)
-      : key = j['key']! as String,
+      : key = catalogued(j['key']! as String),
         name = j['name']! as String,
         type = j['type']! as String,
         file = j['file']! as String,
@@ -76,7 +77,7 @@ class OwnFile {
         }
       case 'jwpub':
         final a = JwPub(bytes).about();
-        return OwnFile(key: '${a.symbol}|${a.issue}', name: a.name, type: type, size: bytes.length, parts: [for (final p in a.parts) (document: p.document, title: p.title, path: '')], cover: a.cover, language: a.language);
+        return OwnFile(key: catalogued('${a.symbol}|${a.issue}'), name: a.name, type: type, size: bytes.length, parts: [for (final p in a.parts) (document: p.document, title: p.title, path: '')], cover: a.cover, language: a.language);
       default:
         throw const ShelfError('Ark opens PDF, .jwpub, EPUB, Word (.docx), text and web page (.html) files.');
     }

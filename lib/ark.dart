@@ -127,9 +127,15 @@ class Steps extends ChangeNotifier {
 }
 
 class Read {
-  const Read(this.at, this.title);
+  const Read(this.at, this.title, {this.when = 0, this.name = ''});
   final Place at;
   final String title;
+
+  /// When, in ms; 0 if it was before Ark kept that.
+  final int when;
+
+  /// How it was written, where it was linked to.
+  final String name;
 }
 
 /// Whatever is being written now: saves it, and throws if that didn't work.
@@ -460,13 +466,13 @@ class Ark extends ChangeNotifier {
 
   /// Saves what's different in a note. [knowing]: what the writer had seen,
   /// so a change from elsewhere meanwhile is a question, not lost.
-  Future<void> saveNote(String id, {String? title, String? text, String? rich, String? before, int? colour, String? mark, Put? put, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) async {
+  Future<void> saveNote(String id, {String? title, String? text, String? rich, String? before, bool forget = false, int? colour, String? mark, Put? put, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) async {
     // A form still open can hold a highlight that's gone by now.
     if (records['mark/$mark']?.gone ?? false) mark = null;
     final now = Backup.stamp(DateTime.now()), fresh = records['note/$id'] == null;
     final fields = <String, Object?>{
       if (fresh) ...{'title': '', 'text': '', 'created': now},
-      'title': ?title, 'text': ?text, 'rich': ?rich, 'before': ?before, //
+      'title': ?title, 'text': ?text, 'rich': ?rich, if (forget) 'before': null else 'before': ?before, //
       if (put != null) ...{'place': put.place?.key, 'block': put.block, if (!fresh) ...{'moved': true, 'mark': put.mark} else if (put.mark != null) 'mark': put.mark},
       if (colour != null && mark == null) 'tint': colour,
     };
@@ -736,9 +742,13 @@ class Ark extends ChangeNotifier {
       }
     }
     await vault.write(edits);
+    if (typedAt != null && DateTime.now().difference(typedAt!).inSeconds < 30) becameTwo.addAll(both.keys.map((r) => r.key));
     _changed();
     _syncSoon();
   }
+
+  /// What became two while there was writing, until it's said (writing.dart).
+  final becameTwo = <String>{};
 
   static String _derived(String from) => _guid(Uint8List.fromList(const DartSha256().hashSync(utf8.encode(from)).bytes.sublist(0, 16)));
 
@@ -1107,8 +1117,10 @@ class Ark extends ChangeNotifier {
   Future<void> dropOwn(OwnFile f) async {
     await _keepOwn([for (final o in own) if (o.key != f.key) o], f.key);
     await vault.dropFile(f.file);
-    final left = [for (final r in reading) if (r.at.publication != f.key) [r.at.key, r.title]];
-    await _keep({'reading': left});
+    await _keep({
+      'reading': [for (final r in reading) if (r.at.publication != f.key) [r.at.key, r.title, r.when]],
+      'linked': [for (final r in linked) if (r.at.publication != f.key) [r.at.key, r.title, r.name, r.when]],
+    });
   }
 
   // Recordings: encrypted files on this device. Their names go to the others,
@@ -1517,12 +1529,22 @@ class Ark extends ChangeNotifier {
   /// What was read last: chapters and articles, newest first.
   List<Read> get reading => [
         for (final r in (vault.local('reading') as List?) ?? const [])
-          if (r case [final String key, final String title]) Read(Place.parse(key), title),
+          if (r case [final String key, final String title, ...final more]) Read(Place.parse(key), title, when: more.firstOrNull as int? ?? 0),
       ];
   void reads(Place at, String title) {
     if (reading.firstOrNull?.at.key == at.key) return;
-    final all = [[at.key, title], for (final r in reading) if (r.at.key != at.key) [r.at.key, r.title]];
-    unawaited(_keep({'reading': all.take(12).toList()}));
+    final all = [[at.key, title, DateTime.now().millisecondsSinceEpoch], for (final r in reading) if (r.at.key != at.key) [r.at.key, r.title, r.when]];
+    unawaited(_keep({'reading': all.take(40).toList()}));
+  }
+
+  /// What was linked to last, newest first. Only on this device, as [reading].
+  List<Read> get linked => [
+        for (final r in (vault.local('linked') as List?) ?? const [])
+          if (r case [final String key, final String title, final String name, final int at]) Read(Place.parse(key), title, when: at, name: name),
+      ];
+  void links(Place at, String title, String name) {
+    final all = [[at.key, title, name, DateTime.now().millisecondsSinceEpoch], for (final r in linked) if (r.at.key != at.key || r.name != name) [r.at.key, r.title, r.name, r.when]];
+    unawaited(_keep({'linked': all.take(40).toList()}));
   }
 
   /// How JW Library counts words, going by the highlights here themselves.

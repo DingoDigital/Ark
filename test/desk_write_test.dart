@@ -56,6 +56,33 @@ void main() {
 
   bool bold(QuillController c, int from, int len) => c.document.collectStyle(from, len).containsKey('bold');
 
+  for (final kind in const [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
+    testWidgets('two taps take the word, three the whole line (${kind.name})', (t) async {
+      final c = await study(t, words: 'The line above\nFirst words of a line that is long enough to run on to a second row in the editor, as most of them do, and a little more so that it surely does on a screen this wide\nThe line below');
+      final text = c.document.toPlainText(), from = text.indexOf('First');
+      String taken() => c.selection.textInside(text);
+      Future<void> tap(int times) async {
+        for (var i = 0; i < times; i++) {
+          await t.tapAt(at(t, from + 8), kind: kind);
+          await t.pump(const Duration(milliseconds: 80));
+        }
+      }
+
+      await tap(2);
+      expect(taken(), 'words');
+      await t.pump(const Duration(seconds: 1));
+      await tap(3);
+      expect(taken(), text.split('\n')[1]);
+      await t.pumpAndSettle();
+      expect(taken(), text.split('\n')[1]);
+      // And one more only puts the cursor there again.
+      await t.pump(const Duration(seconds: 1));
+      await tap(1);
+      expect(c.selection.isCollapsed, isTrue);
+      await t.pumpAndSettle();
+    }, variant: desk);
+  }
+
   testWidgets('words marked by dragging listen to the keyboard, whatever had it before', (t) async {
     String? copied;
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {

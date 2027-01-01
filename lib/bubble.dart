@@ -7,6 +7,7 @@ import 'package:flutter_quill/flutter_quill.dart' show ChangeSource, Embed, Quil
 import 'ark.dart';
 import 'go.dart';
 import 'inside.dart';
+import 'jw/place.dart' show isOwnPlace;
 import 'look.dart';
 import 'motion.dart';
 import 'options.dart';
@@ -27,13 +28,14 @@ class BubbleView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), go = Go.maybeOf(context), pub = b.to is PubCite, tall = size * 1.9;
+    final name = switch (b.to) { final PubCite c when isOwnPlace(c.publication) => c.shown, _ => b.name };
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
       child: Semantics(
         button: true,
         child: Held(
           hold: false,
-          title: () => b.name,
+          title: () => name,
           all: () => go == null ? const [] : citeOptions(context, go.ark, b.to),
           child: Material(
           color: pub ? Color.alphaBlend(look.accent.withValues(alpha: .07), look.card) : look.some,
@@ -50,7 +52,7 @@ class BubbleView extends StatelessWidget {
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(pub ? Icons.auto_stories_rounded : Icons.menu_book_rounded, size: size * .95, color: look.accent),
                   SizedBox(width: size * .4),
-                  Flexible(child: Text(b.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: size * .88, height: 1.2, fontWeight: FontWeight.w800, color: look.ink))),
+                  Flexible(child: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: size * .88, height: 1.2, fontWeight: FontWeight.w800, color: look.ink))),
                 ]),
               ),
             ),

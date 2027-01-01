@@ -653,12 +653,35 @@ void main() {
       });
       await part('finder', () async {
         await t.runAsync(() => ark.savePage('fs', title: 'A study', text: 'Think of this'));
+        await t.runAsync(() async {
+          Future<void> put(VoidCallback does) async {
+            does();
+            await Future<void>.delayed(const Duration(milliseconds: 60));
+          }
+
+          await put(() => ark.reads(const Place.verse(1, 1), 'Genesis 1'));
+          for (final (d, n) in const [(101, 'A Made-up Article'), (102, 'Another Made-up One'), (103, 'A Third')]) {
+            await put(() => ark.reads(Place(symbol: 'w', issue: 20260200, language: 0, document: d), n));
+          }
+          await put(() => ark.reads(const Place(symbol: 'lff', language: 0, document: 104), 'A Made-up Lesson'));
+          await put(() => ark.links(const Place.verse(1, 3), 'Genesis 3', 'Genesis 3:15'));
+          await put(() => ark.links(const Place(symbol: 'w', issue: 20260200, language: 0, document: 102), 'Another Made-up One', 'w26.02 8'));
+        });
         t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('fs')))).ignore();
         await settle(t);
         await t.tap(find.byTooltip('Write').hitTestable());
         await settle(t);
         await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
         await shot(t, '$name-80-finder');
+        await t.scrollUntilVisible(find.text('Watchtower'), 80, scrollable: find.descendant(of: find.byType(LinkFinder), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)).last);
+        await t.tap(find.text('Watchtower').last);
+        await shot(t, '$name-80b-years');
+        await t.tap(find.text('2024'));
+        await shot(t, '$name-80c-year');
+        await t.tap(find.byTooltip('Back').hitTestable());
+        await settle(t);
+        await t.tap(find.byTooltip('Back to the results').hitTestable());
+        await settle(t);
         final field = find.descendant(of: find.byType(LinkFinder), matching: find.byType(TextField));
         for (final (i, q) in ['god made light', 'watchtower 2026 page 2', 'made-up'].indexed) {
           await t.enterText(field, q);

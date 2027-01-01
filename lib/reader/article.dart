@@ -21,7 +21,7 @@ class Run {
 enum BlockKind { heading, subheading, small, question, text, item, caption, picture, answer }
 
 class Block {
-  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.box = ''});
+  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.aside = false, this.box = ''});
   final BlockKind kind;
 
   /// The paragraph's number in JW Library's own count.
@@ -30,6 +30,9 @@ class Block {
   final String? number, picture;
   final String about;
   final bool boxed;
+
+  /// In a box that the page sets apart from its text.
+  final bool aside;
 
   /// Of an answer: what JW Library calls the box, such as `tt14`.
   final String box;
@@ -75,6 +78,14 @@ class Article {
   /// The paragraph each printed page starts in, or just before.
   final Map<int, int> pages;
 
+  /// The paragraphs from [from] on in the order they're counted where none has
+  /// a number: what's in a box set apart comes after all the others, so that it
+  /// never changes the count of the text.
+  List<Block> counted([int from = 0]) {
+    final all = [for (final b in blocks.skip(from)) if (b.kind == BlockKind.text || b.kind == BlockKind.item) b];
+    return [...all.where((b) => !b.aside), ...all.where((b) => b.aside)];
+  }
+
   String get title => blocks.where((b) => b.kind == BlockKind.heading).firstOrNull?.text ?? '';
 
   static final _spaces = RegExp(r'[ \t\r\n]+');
@@ -93,6 +104,8 @@ class Article {
         refs[a.id] = PubCite(p, a.attributes['data-name'] ?? '', document: n('doc'), first: n('first'), last: n('last') ?? n('first'), words: asides[a.id]!);
       }
     }
+    // JW Library's numbers are on it: one of theirs, in whatever file it came.
+    final theirs = body.querySelector('[data-pid]') != null;
     final waiting = <int>[];
     var inPid = 0;
     void look(Element e) {
@@ -113,19 +126,32 @@ class Article {
     }
 
     look(body);
-    void walk(Element e, bool boxed, bool item) {
+    void walk(Element e, bool boxed, bool item, bool apart) {
       final c = e.classes, name = e.localName;
       // A box to type in. Ticks aren't shown: how JW Library keeps them is
       // not known, so they only travel along.
-      void boxes(Element e) => e.querySelectorAll('textarea').where((t) => t.id.isNotEmpty).forEach((t) => blocks.add(Block(BlockKind.answer, box: t.id, boxed: boxed)));
-      if (name == 'textarea' && e.id.isNotEmpty) return blocks.add(Block(BlockKind.answer, box: e.id, boxed: boxed));
-      if (c.contains('gen-field')) return boxes(e);
-      if (const {'textarea', 'label', 'aside', 'script', 'nav', 'hr'}.contains(name)) return;
+      void boxes(Element e) => e.querySelectorAll('textarea').where((t) => t.id.isNotEmpty).forEach((t) => blocks.add(Block(BlockKind.answer, box: t.id, boxed: boxed, aside: apart)));
+      if (name == 'textarea' && e.id.isNotEmpty) return blocks.add(Block(BlockKind.answer, box: e.id, boxed: boxed, aside: apart));
+      if (c.contains('gen-field')) {
+        // What a tick stands for is text like any other, but not what only a
+        // screen reader says of a box, nor a page of chapter numbers.
+        for (final l in theirs ? e.querySelectorAll('label') : const <Element>[]) {
+          if (l.classes.contains('dc-screenReaderText') || !l.text.contains(RegExp(r'\p{L}{2}', unicode: true))) continue;
+          blocks.add(Block(BlockKind.item, pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: _runs(l), boxed: boxed, aside: apart));
+        }
+        return boxes(e);
+      }
+      if (const {'textarea', 'label', 'script', 'nav', 'hr'}.contains(name)) return;
+      // Boxes stand in one, and footnotes do, which are shown when they're asked for.
+      if (name == 'aside') {
+        if ((e.attributes['epub:type'] ?? '').contains('note')) return;
+        boxed = apart = true;
+      }
       if (c.any(const {'groupExt', 'groupFootnote', 'dc-screenReaderText', 'pageNum'}.contains)) return;
       if (name == 'img') {
         final src = e.attributes['src'] ?? '';
         final to = from == null ? src : _inside(from, src);
-        if (to.isNotEmpty) blocks.add(Block(BlockKind.picture, picture: to, about: e.attributes['alt'] ?? '', boxed: boxed));
+        if (to.isNotEmpty) blocks.add(Block(BlockKind.picture, picture: to, about: e.attributes['alt'] ?? '', boxed: boxed, aside: apart));
         return;
       }
       final kind = switch (name) {
@@ -142,21 +168,23 @@ class Article {
                     : BlockKind.text,
         _ => null,
       };
-      final inner = e.children.any((x) => (from == null ? const {'p', 'div', 'ul', 'ol', 'figure'} : _boxes).contains(x.localName));
+      final inner = e.children.any((x) => (from == null ? const {'p', 'div', 'ul', 'ol', 'figure', 'table', 'section', 'fieldset', 'h2', 'h3', 'h4'} : _boxes).contains(x.localName) || theirs && x.localName == 'aside');
       if (from != null && kind == null && !inner && !_boxes.contains(name) && const {'svg', 'style', 'head', 'title', 'math'}.contains(name)) return;
-      final loose = from != null && kind == null && !inner && name != 'body' && e.text.trim().isNotEmpty;
+      // jw.org's own pages have loose words too: the heading of a box.
+      final titled = theirs && kind == null && c.any((x) => x.endsWith('Ttl')) && e.querySelector('[data-pid], p') == null;
+      final loose = titled || kind == null && !inner && (from != null || const {'div', 'li', 'td', 'th', 'legend'}.contains(name)) && name != 'body' && e.text.trim().isNotEmpty;
       if (from != null && (kind == null || inner) && !loose && e.nodes.any((n) => n is Text && n.data.trim().isNotEmpty)) {
         // Words between the paragraphs: each stretch is one of its own.
         var p = Element.tag('p');
         void done() {
-          if (p.text.trim().isNotEmpty) walk(p, boxed, item || name == 'li');
+          if (p.text.trim().isNotEmpty) walk(p, boxed, item || name == 'li', apart);
           p = Element.tag('p');
         }
 
         for (final n in [...e.nodes]) {
           if (n is Element && (_boxes.contains(n.localName) || n.localName == 'img')) {
             done();
-            walk(n, boxed, item || name == 'li');
+            walk(n, boxed, item || name == 'li', apart);
           } else {
             p.append(n.clone(true));
           }
@@ -165,23 +193,26 @@ class Article {
       }
       if ((kind == null || inner) && !loose) {
         for (final x in e.children) {
-          walk(x, boxed || c.contains('boxContent') || c.contains('blockTeach'), item || name == 'li');
+          walk(x, boxed || c.contains('boxContent') || c.contains('blockTeach') || c.contains('boxSupplement'), item || name == 'li', apart);
         }
         return;
       }
       for (final i in e.querySelectorAll('img')) {
-        walk(i, boxed, item);
+        walk(i, boxed, item, apart);
       }
       final runs = _runs(e);
       if (runs.isEmpty) return boxes(e);
-      blocks.add(Block(kind ?? (item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed));
+      blocks.add(Block(kind ?? (titled || name == 'legend' ? BlockKind.subheading : item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed, aside: apart));
       boxes(e);
     }
 
-    walk(body, false, false);
+    walk(body, false, false, false);
     if (from != null && blocks.every((b) => b.pid == null)) {
-      var n = 0;
-      return Article(id, [for (final b in blocks) b.kind == BlockKind.picture || b.kind == BlockKind.answer ? b : Block(b.kind, pid: ++n, runs: b.runs, number: b.number, boxed: b.boxed)], asides, refs: refs, pages: pages);
+      // What stands in a box set apart is counted last: it wasn't shown once,
+      // and what's marked in the rest keeps its number.
+      bool has(Block b) => b.kind != BlockKind.picture && b.kind != BlockKind.answer;
+      var n = 0, late = blocks.where((b) => has(b) && !b.aside).length;
+      return Article(id, [for (final b in blocks) has(b) ? Block(b.kind, pid: b.aside ? ++late : ++n, runs: b.runs, number: b.number, boxed: b.boxed, aside: b.aside) : b], asides, refs: refs, pages: pages);
     }
     return Article(id, blocks, asides, refs: refs, pages: pages);
   }

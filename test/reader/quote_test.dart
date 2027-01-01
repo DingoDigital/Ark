@@ -26,6 +26,8 @@ void main() {
     expect(all('(th study\u00a011) (lmd lesson\u00a01 point\u00a03) lfb lessons 52-53, it-1 400 ¶2'), ['th|0 th study 11  n11', 'lmd|0 lmd lesson 1  n1', 'lfb|0 lfb lessons 52-53  n52', 'it-1|0 it-1 400 ¶2 p400  2-2']);
     expect(all('cl chap. 5 ¶3-4; cl 56 ¶3'), ['cl|0 cl chap. 5 ¶3-4  n5 3-4', 'cl|0 cl 56 ¶3 p56  3-3']);
     expect(all('Song 138 and Prayer. sjj song 30. SONG 5'), ['sjj|0 Song 138  n138', 'sjj|0 sjj song 30  n30', 'sjj|0 Song 5  n5']);
+    expect(all('be p. 52; ws18.05 4; km 1/95 p. 3'), ['be|0 be p. 52 p52', 'ws|20180500 ws18.05 4 p4', 'km|19950100 km 1/95 p. 3 p3']);
+    expect(all('My file 0123456789ab, part 3 ¶4-5').single, contains('own-0123456789ab|0'));
     // Words and scriptures that only look like it.
     expect(all('It will be 3 days. The 4 th 11 of them. Song 2:3. w18.13 7. World 18.06 7. The Song of Solomon 1'), isEmpty);
   });

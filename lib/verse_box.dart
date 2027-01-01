@@ -684,7 +684,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin, Pi
     }
 
     return boxed(BoxFrame(
-      title: c.name,
+      title: c.shown,
       width: widget.width,
       place: widget.place,
       onClose: widget.onClose,

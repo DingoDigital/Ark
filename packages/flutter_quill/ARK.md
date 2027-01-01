@@ -15,6 +15,7 @@ And at a desk (`test/desk_write_test.dart`):
 - Bold, colour and the like never come from the line above. Enter takes along what
   the buttons show, an emptied line keeps it, and nothing else does (`collectStyle`,
   `PreserveInlineStylesRule`, `keep` in the controller).
+- A third tap or click takes the whole line (`onTripleTapDown`, `selectParagraph`).
 
 To take a newer version: copy its `lib`, then bring over `flow.dart` and the
 marked lines (`grep -rn "// Ark:" lib`).

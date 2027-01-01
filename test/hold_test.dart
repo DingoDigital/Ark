@@ -236,7 +236,7 @@ void main() {
     await settle(t);
     await t.longPressAt(t.getTopLeft(find.byType(QuillEditor)) + const Offset(20, 12));
     await settle(t);
-    expect(find.descendant(of: find.byType(WordMenu), matching: find.text('Link a scripture')), findsOneWidget);
+    expect(find.descendant(of: find.byType(WordMenu), matching: find.text('Link a reference')), findsOneWidget);
     // A tap beside puts it away.
     await t.tapAt(const Offset(200, 600));
     await settle(t);

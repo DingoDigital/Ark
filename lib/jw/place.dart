@@ -31,6 +31,18 @@ class Place {
   String get publication => '${symbol ?? ''}|$issue';
 }
 
+/// [publication] as JW Library's own catalogue files it. An older issue calls
+/// itself by its year, `w79`, in its own file and where others refer to it; in
+/// the catalogue, and in JW Library's notes, it's an issue of `w`.
+String catalogued(String publication) {
+  final m = _yearly.firstMatch(publication);
+  if (m == null) return publication;
+  final issue = int.parse(m[3]!), year = issue ~/ 10000, first = m[1] == 'w' && issue % 100 == 1 && year > 2007 && year < 2016;
+  return '${first ? 'wp' : m[1]}|$issue';
+}
+
+final _yearly = RegExp(r'^(wp|ws|w|g|mwb)(\d\d)\|(\d+)$');
+
 /// Where a publication belongs on the shelf.
 enum Sort {
   watchtower('Watchtower'),

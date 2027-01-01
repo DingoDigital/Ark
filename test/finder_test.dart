@@ -1,4 +1,5 @@
 import 'package:ark/ark.dart';
+import 'package:ark/bubble.dart' show BubbleView;
 import 'package:ark/finder.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/notes.dart' show NotePage;
@@ -11,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
 
 void main() {
@@ -262,6 +264,78 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('before anything is typed: what was used lately, each publication once', (t) async {
+    final (ark, _) = await note(t, const Size(390, 844));
+    Place at(int document, [int issue = 20260200]) => Place(symbol: 'w', issue: issue, language: 0, document: document);
+    Future<void> put(VoidCallback does) => t.runAsync(() async {
+          does();
+          await Future<void>.delayed(const Duration(milliseconds: 60));
+        });
+    await put(() => ark.reads(const Place.verse(19, 23), 'Psalms 23'));
+    await put(() => ark.reads(at(201, 20250100), 'An Older One'));
+    for (final (d, name) in const [(101, 'First'), (102, 'Second'), (103, 'Third'), (104, 'Fourth')]) {
+      await put(() => ark.reads(at(d), name));
+    }
+    // Just linked: that's what comes first then.
+    await put(() => ark.links(at(201, 20250100), 'An Older One', 'w25.01 2'));
+    await put(() => ark.links(const Place.verse(45, 12), 'Romans 12', 'Romans 12:2'));
+    await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+    await settle(t);
+    final older = find.text('The Watchtower, January 2025'), newer = find.text('The Watchtower, February 2026');
+    expect([older, newer].map((f) => f.evaluate().length), [1, 1]);
+    expect(t.getTopLeft(older).dy, lessThan(t.getTopLeft(newer).dy));
+    expect(find.text('An Older One'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('^Linked')), findsOneWidget);
+    expect(find.text('First'), findsNothing); // the last three are enough
+    expect(find.text('Romans 12:2'), findsOneWidget);
+    expect(find.text('Psalms 23'), findsOneWidget);
+    expect(find.text('You can type'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('one\'s own file is found by its name and by its words, and linked without its name', (t) async {
+    final (ark, sheet) = await note(t, const Size(390, 844));
+    final key = (await t.runAsync(() => ark.addOwn('A Made-up Booklet.pdf', pubs.pdf())))!;
+    await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+    await settle(t);
+    await t.scrollUntilVisible(find.text('My files'), 80, scrollable: find.descendant(of: find.byType(LinkFinder), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)).last);
+    await t.tap(find.text('My files'));
+    await settle(t);
+    expect(find.text('A Made-up Booklet'), findsOneWidget);
+    await t.tap(find.byTooltip('Back to the results'));
+    await settle(t);
+    await look(t, 'booklet');
+    await t.tap(find.text('As a bubble'));
+    await settle(t);
+    await t.tap(find.text('A Made-up Booklet').first);
+    await settle(t, until: () => find.textContaining('Choose an article').evaluate().isNotEmpty || find.textContaining('Some made-up').evaluate().isNotEmpty);
+    if (find.textContaining('Some made-up').evaluate().isEmpty) {
+      await t.tap(find.textContaining('1').first);
+      await settle(t, until: () => find.textContaining('Some made-up').evaluate().isNotEmpty);
+    }
+    await t.tap(find.textContaining('Some made-up').first);
+    await settle(t);
+    await t.tap(find.text('Insert'));
+    await settle(t, until: () => sheet.control.document.toDelta().toJson().toString().contains('own-'));
+    final kept = sheet.control.document.toDelta().toJson().toString();
+    expect(kept, contains(key));
+    expect(kept, isNot(contains('Booklet.pdf')));
+    expect(kept, contains('From a file of mine'));
+    // On this device it's called what it's called.
+    expect(find.descendant(of: find.byType(BubbleView), matching: find.text('A Made-up Booklet')), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  test('every year of a magazine can be chosen, and its issues', () {
+    final now = DateTime(2026, 12, 30);
+    expect(yearsOf('w', now).last, 1950);
+    expect(yearsOf('g', now).last, 1970);
+    expect(issuesIn('w', 1979, now), hasLength(24));
+    expect(issuesIn('w', 1979, now), containsAll(['w|19790101', 'w|19791215']));
+    expect([for (final t in ['lff 5', 'yearbook 1979', 'daily text 2024', 'km 1995']) Asked.read(t).symbols.single], ['lff', 'yb79', 'es24', 'km']);
+    expect(Asked.read('lff 5').loose, isTrue);
+  });
+
   for (final size in const [Size(390, 844), Size(820, 1180), Size(1180, 820)]) {
     testWidgets('the menu over chosen words links a scripture, clear of the buttons and the keyboard (${size.width.toInt()})', (t) async {
       final ark = await open(t, size, samples: false, bible: true);
@@ -276,8 +350,8 @@ void main() {
       }
       await t.longPressAt(t.getTopLeft(find.byType(QuillEditor)) + const Offset(20, 12));
       await settle(t);
-      await t.ensureVisible(find.text('Link a scripture'));
-      await t.tap(find.text('Link a scripture').hitTestable());
+      await t.ensureVisible(find.text('Link a reference'));
+      await t.tap(find.text('Link a reference').hitTestable());
       await settle(t);
       final box = find.byType(LinkFinder);
       expect(box, findsOneWidget);

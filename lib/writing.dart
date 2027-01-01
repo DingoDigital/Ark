@@ -99,9 +99,10 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
   /// Something here isn't on the disk yet.
   bool get busy => _going || saved.value == 'Saving…' || saved.value == 'Not saved';
 
-  /// Other words came while there was writing here a moment ago.
-  void bothKept() {
-    if (typedAt != null && DateTime.now().difference(typedAt!).inSeconds < 30) _messenger?.showSnackBar(const SnackBar(content: Text('This was changed on another device too. Both versions are kept.')));
+  /// Said once, when [key] really became two while there was writing. That it
+  /// says something else now isn't enough: the same one may be open twice here.
+  void bothKept(Ark ark, String key) {
+    if (ark.becameTwo.remove(key)) _messenger?.showSnackBar(const SnackBar(content: Text('This was changed on another device too. Both versions are kept.')));
   }
 
   /// One save at a time, so a new note is only made once.
@@ -491,7 +492,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           // Without anything chosen there's nothing to cut or copy.
           for (final i in s.contextMenuButtonItems) if (!sheet.control.selection.isCollapsed || (i.type != ContextMenuButtonType.cut && i.type != ContextMenuButtonType.copy)) i,
         ], gone: () => s.mounted ? s.hideToolbar(false) : null, more: [
-          if (!sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a scripture', () {
+          if (!sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a reference', () {
             s.hideToolbar();
             putLink(context, sheet);
           }),
@@ -1339,6 +1340,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     if (!mounted || _deleted || _fresh || busy) return;
     final r = ark.records['note/${widget.id}'];
     if (r == null || r.gone) return;
+    bothKept(ark, r.key);
     final now = ('${r['title'] ?? ''}', '${r['text'] ?? ''}', r['rich'] as String?), n = ark.study.notes.where((n) => n.id == widget.id).firstOrNull;
     if (n == null) return;
     _knowing = ark.records.seen;
@@ -1357,7 +1359,6 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
         _echo &= Echo.of(n.title, _quote) == Echo.same;
         if (rich.rich.kept != _sheet.rich.kept) {
           _sheet.renew(rich.rich);
-          if (!_lent) bothKept();
         }
       }
       if (colour) _sheet.colour.value = _colour = _hadColour = n.colour;
@@ -1380,14 +1381,10 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     });
   }
 
-  /// It's being written on a page of its own: what changes comes from there.
-  bool _lent = false;
-
   /// Back from there.
   void goOn(TextSelection cursor) {
     if (ark.records['note/${widget.id}'] case final r? when !r.gone) _fresh = false;
     kept();
-    _lent = false;
     final end = _sheet.control.document.length - 1;
     _sheet.control.updateSelection(TextSelection(baseOffset: cursor.baseOffset.clamp(0, end), extentOffset: cursor.extentOffset.clamp(0, end)), ChangeSource.local);
     _sheet.focus.requestFocus();
@@ -1416,18 +1413,20 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   @override
   Future<void> Function()? job() {
     if (_deleted) return null;
-    final title = _title.text.trim(), wrote = _sheet.changed, rich = wrote ? _sheet.rich : null;
+    final title = _title.text.trim(), forget = _forget, wrote = _sheet.changed || forget, rich = wrote ? _sheet.rich : null;
     if (_fresh && title.isEmpty && (rich?.text ?? '').isEmpty) return null;
     // Only the look changed: the words stay exactly as JW Library has them.
     final text = rich != null && rich.text != Rich.tidy(_hadText) ? rich.text : null;
     final add = _tags.difference(_hadTags), drop = _hadTags.difference(_tags), moved = !identical(_put, _hadPut);
     if (!_fresh && title == _hadTitle && rich == null && add.isEmpty && drop.isEmpty && _colour == _hadColour && !moved) return null;
+    _forget = false;
     final fresh = _fresh, colour = _colour != _hadColour || (moved && widget.note?.mark != null) ? _colour : null, mark = _mark, put = fresh || moved ? _put : null, newTitle = title == _hadTitle ? null : title;
     final keep = _carried && rich != null ? _before : null, knowing = _knowing;
     // Plain words need no second copy, unless there was one to replace.
     final kept = rich == null || (rich.isPlain && !_wasRich) ? null : rich.kept;
     final had = (_fresh, _hadTitle, _hadText, _hadTags, _hadColour, _hadPut, _wasRich, _held), sheet = _sheet.undo;
     undo = () {
+      _forget |= forget;
       _fresh = had.$1;
       _hadTitle = had.$2;
       _hadText = had.$3;
@@ -1447,7 +1446,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     _hadPut = _put;
     _wasRich |= kept != null;
     if (rich != null) _sheet.settled();
-    return () => ark.saveNote(widget.id, title: newTitle, text: text, rich: kept, before: keep, colour: colour, mark: mark, put: put, add: add, drop: drop, knowing: knowing);
+    return () => ark.saveNote(widget.id, title: newTitle, text: text, rich: kept, before: keep, forget: forget, colour: colour, mark: mark, put: put, add: add, drop: drop, knowing: knowing);
   }
 
   void _set(VoidCallback f) {
@@ -1515,7 +1514,6 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     // Not saved: it stays here, where the words are.
     if (!mounted || saved.value == 'Not saved') return;
     Grow.leave(widget.big ? Scaffold.of(context).context : context);
-    _lent = !widget.big;
     widget.onWhole!(ark.study.notes.where((n) => n.id == widget.id).firstOrNull, _put, _sheet.control.selection);
   }
 
@@ -1634,24 +1632,53 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     );
   }
 
+  /// The words from before JW Library changed them aren't kept beside these
+  /// any more; Earlier versions still has them.
+  bool _forget = false;
+  void _settle() {
+    _set(() {
+      _before = null;
+      _carried = false;
+      _forget = true;
+    });
+    saveNow();
+  }
+
+  /// His own words again. Undo brings back JW Library's, and the question.
+  void _asBefore() {
+    final old = Rich.parse(_before), now = _sheet.rich, had = _before;
+    if (old == null) return _settle();
+    _sheet.put(old);
+    _settle();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('Your words from before are back.'),
+        duration: const Duration(seconds: 8),
+        persist: false,
+        action: SnackBarAction(label: 'Undo', onPressed: () {
+          if (!mounted) return;
+          _sheet.put(now);
+          _set(() {
+            _before = had;
+            _carried = true; // so that it's kept along again
+          });
+        }),
+      ));
+  }
+
   Widget _changedElsewhere(Look look) => Container(
         margin: const EdgeInsets.only(top: 10),
-        padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
+        padding: const EdgeInsets.fromLTRB(14, 4, 4, 4),
         decoration: BoxDecoration(color: look.card, borderRadius: BorderRadius.circular(16)),
-        child: Wrap(alignment: WrapAlignment.spaceBetween, crossAxisAlignment: WrapCrossAlignment.center, children: [
-          Text('Its words were changed in JW Library.', style: TextStyle(fontSize: 14, color: look.ink)),
-          TextButton(
-            onPressed: () {
-              final now = _sheet.rich.kept, old = Rich.parse(_before);
-              if (old == null) return;
-              _sheet.put(old);
-              _set(() {
-                _before = now;
-                _carried = true;
-              });
-            },
-            child: const Text('Swap with the version from before'),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+            child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              Padding(padding: const EdgeInsets.symmetric(vertical: 10), child: Text('These words come from JW Library.', style: TextStyle(fontSize: 14, color: look.ink))),
+              TextButton(onPressed: _asBefore, child: const Text('Use mine from before')),
+            ]),
           ),
+          IconButton(tooltip: 'Keep these words', visualDensity: VisualDensity.compact, icon: const Icon(Icons.close_rounded, size: 20), onPressed: () => _settle()),
         ]),
       );
 }
@@ -1884,6 +1911,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (!mounted || _deleted || _fresh || busy) return;
     final r = ark.records['page/$_id'];
     if (r == null || r.gone) return;
+    bothKept(ark, r.key);
     final now = ('${r['title'] ?? ''}', '${r['text'] ?? ''}', r['rich'] as String?), p = ark.study.page(_id);
     if (p == null) return;
     _knowing = ark.records.seen;
@@ -1897,7 +1925,6 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         final rich = p.rich;
         if (rich.kept != _sheet.rich.kept) {
           _sheet.renew(rich);
-          bothKept();
         }
       }
       if (colour) _colour = _hadColour = p.colour;

@@ -305,6 +305,18 @@ class EditorTextSelectionGestureDetectorBuilder {
     }
   }
 
+  /// Ark: three taps take the whole line, as a paragraph is in other editors.
+  @protected
+  void onTripleTapDown(TapDownDetails details) {
+    if (!delegate.selectionEnabled) return;
+    renderEditor!.selectParagraph(SelectionChangedCause.tap);
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      if (checkSelectionToolbarShouldShow(isAdditionalAction: false)) {
+        editor?.showToolbar();
+      }
+    });
+  }
+
   /// Handler for [EditorTextSelectionGestureDetector.onDragSelectionStart].
   ///
   /// By default, it selects a text position specified in [details].
@@ -380,6 +392,7 @@ class EditorTextSelectionGestureDetectorBuilder {
       onSingleLongTapMoveUpdate: onSingleLongTapMoveUpdate,
       onSingleLongTapEnd: onSingleLongTapEnd,
       onDoubleTapDown: onDoubleTapDown,
+      onTripleTapDown: onTripleTapDown, // Ark
       onSecondarySingleTapUp: onSecondarySingleTapUp,
       onDragSelectionStart: onDragSelectionStart,
       onDragSelectionUpdate: onDragSelectionUpdate,

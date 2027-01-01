@@ -10,6 +10,7 @@ import 'package:ark/library.dart' show rightName;
 import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/joining.dart';
+import 'package:ark/notes.dart' show NotePage;
 import 'package:ark/mark_bar.dart';
 import 'package:ark/page_view.dart';
 import 'package:ark/player.dart';
@@ -20,6 +21,7 @@ import 'package:ark/rich.dart';
 import 'package:ark/version.dart';
 import 'package:ark/speed.dart';
 import 'package:ark/study.dart';
+import 'package:ark/vault/change.dart' show Change;
 import 'package:ark/verse_box.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/gestures.dart';
@@ -289,12 +291,78 @@ void main() {
     await press(t, find.text('T'));
     await t.tap(find.byTooltip('Write'));
     await settle(t);
-    expect(find.text('Its words were changed in JW Library.'), findsOneWidget);
-    await t.tap(find.text('Swap with the version from before'));
+    final asks = find.text('These words come from JW Library.');
+    expect(asks, findsOneWidget);
+    await t.tap(find.text('Use mine from before'));
+    await settle(t, until: () => ark.study.notes.single.text == 'Wait three seconds');
+    expect(ark.study.notes.single.text, 'Wait three seconds');
+    expect(asks, findsNothing);
+    // Taken back, and then left as JW Library has it: it doesn't ask again.
+    await t.tap(find.text('Undo'));
+    await t.pump(const Duration(seconds: 2));
+    await settle(t, until: () => ark.study.notes.single.text == 'Wait three long seconds');
+    expect(Rich.parse(ark.study.notes.single.before)!.text, 'Wait three seconds');
+    expect(asks, findsOneWidget);
+    await t.tap(find.byTooltip('Keep these words'));
+    await settle(t, until: () => ark.study.notes.single.before == null);
+    expect(asks, findsNothing);
+    final n = ark.study.notes.single;
+    expect((n.text, n.before, n.rich.changed, n.rich.rich.text), ('Wait three long seconds', null, false, 'Wait three long seconds'));
+  });
+
+  testWidgets('JW Library\'s words are left as they are with one tap, before anything was typed', (t) async {
+    final ark = await open(t, phone, samples: false);
+    await t.runAsync(() async {
+      final rich = Rich.ops([{'insert': 'Wait '}, {'insert': 'three', 'attributes': {'bold': true}}, {'insert': ' seconds\n'}]);
+      await ark.saveNote('n', title: 'T', text: rich.text, rich: rich.kept, put: const Put(null));
+      await ark.save([(kind: 'note', id: 'n', fields: {'text': 'Wait three long seconds'})]);
+    });
+    await settle(t);
+    await press(t, find.text('T'));
+    await t.tap(find.byTooltip('Keep these words'));
+    await settle(t, until: () => !ark.study.notes.single.rich.changed);
+    expect(find.text('These words come from JW Library.'), findsNothing);
+    expect((ark.study.notes.single.rich.changed, ark.study.notes.single.text, ark.study.notes.single.before), (false, 'Wait three long seconds', null));
+  });
+
+  testWidgets('a note open in two places here isn\'t another device; one that really became two is said once', (t) async {
+    final ark = await open(t, surface, samples: false);
+    await t.runAsync(() => ark.saveNote('n', title: 'T', text: 'First words', put: const Put(null)));
+    await settle(t);
+    await press(t, find.text('T'));
+    await t.tap(find.byTooltip('Write').hitTestable());
+    await settle(t);
+    final under = find.byType(SheetField).hitTestable().evaluate().single.widget as SheetField;
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => NotePage(ark: ark, id: 'n', note: ark.study.notes.single))).ignore();
+    await settle(t);
+    if (find.byTooltip('Write').hitTestable().evaluate().isNotEmpty) {
+      await t.tap(find.byTooltip('Write').hitTestable());
+      await settle(t);
+    }
+    final here = (find.byType(SheetField).hitTestable().evaluate().last.widget as SheetField).sheet;
+    expect(identical(here, under.sheet), isFalse);
+    final said = find.textContaining('Both versions are kept');
+    for (final more in const [' and', ' some', ' more']) {
+      here.control.replaceText(here.control.document.length - 1, 0, more, null);
+      await t.pump(const Duration(seconds: 2));
+      await settle(t);
+      expect(said, findsNothing, reason: more);
+    }
+    expect(ark.study.notes.single.text, 'First words and some more');
+    expect(under.sheet.rich.text, 'First words and some more');
+    // Now another device had it too, without knowing of these.
+    here.control.replaceText(0, 5, 'Last', null);
+    await t.runAsync(() => ark.vault.receive([Change(device: 'elsewhere', seq: 1, at: 9, kind: 'note', id: 'n', fields: const {'text': 'Something else'})]));
+    await t.pump(const Duration(seconds: 2));
+    await settle(t, until: () => ark.study.notes.length > 1);
+    expect(said, findsOneWidget);
+    await t.pump(const Duration(seconds: 6));
+    await settle(t);
+    here.control.replaceText(0, 4, 'Once', null);
     await t.pump(const Duration(seconds: 2));
     await settle(t);
-    expect(ark.study.notes.single.text, 'Wait three seconds');
-    expect(Rich.parse(ark.study.notes.single.before)!.text, 'Wait three long seconds');
+    expect(said, findsNothing);
+    expect(ark.study.notes, hasLength(2));
   });
 
   testWidgets('a scripture in a note opens the floating box, and from there the Bible', (t) async {

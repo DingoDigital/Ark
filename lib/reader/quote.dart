@@ -29,6 +29,10 @@ class PubCite {
   /// Where it stands in the text.
   final int start, end;
 
+  /// [name], but one's own file by what it's called here. That's never kept in
+  /// what is written: it doesn't leave this device.
+  String get shown => isOwnPlace(publication) ? ownNames[publication] ?? name : name;
+
   PubCite named(String name) => PubCite(publication, name, document: document, first: first, last: last, page: page, pageTo: pageTo, part: part, from: from, to: to, title: title);
   Map<String, Object?> toJson() => {'pub': publication, 'name': name, 'doc': ?document, 'first': ?first, 'last': ?last, 'page': ?page, 'to page': ?pageTo, 'part': ?part, 'from': ?from, 'to': ?to, if (title.isNotEmpty) 'title': title};
   PubCite.fromJson(Map<String, Object?> j)
@@ -60,13 +64,22 @@ class Quote {
 
 const _months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 const _s = '[\\s\u200b]*', _gap = '[\\s\u200b]+', _pages = '(?:pp?\\.$_s)?(\\d{1,4})(?:$_s[-–,]$_s(\\d{1,4}))?', _pars = '(?:,?$_s(?:¶|pars?\\.)$_s(\\d{1,3})(?:$_s[-–,]$_s(\\d{1,3}))?)?';
-final _magazine = RegExp('(?<![\\p{L}\\p{N}])(wp|w|g)(\\d\\d)(?:\\.(\\d{1,2})|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
+final _magazine = RegExp('(?<![\\p{L}\\p{N}])(wp|ws|w|g)(\\d\\d)(?:\\.(\\d{1,2})|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
 final _book = RegExp(
     '(?<![\\p{L}\\p{N}-])(lff|lfb|lmd|lvs|lv|th|bhs|bh|bt|jy|jr|cf|ia|cl|rr|wcg|kr|od|fg|it-[12]|ip-[12]|be|fy|jd|cj|re|dp|ypq|yp1|yp2|mrt|rs|si|jv|gt|kl|sjj)$_gap(?:(?:lessons?|study|studies|chapters?|chaps?\\.?|ch\\.|songs?)$_gap(\\d{1,3})(?:[-–]\\d{1,3})?|(pp?\\.$_s)?(\\d{1,4})(?:$_s[-–]$_s(\\d{1,4}))?)$_pars(?!\\d|:)',
     unicode: true);
+/// Any other publication by its short name, if it's said that it's a page or a
+/// chapter: "ct chap. 3", "yb79 p. 20", "CO-pgm25 p. 2".
+final _other = RegExp('(?<![\\p{L}\\p{N}-])([A-Za-z][A-Za-z0-9-]{1,9})$_gap(?:(lessons?|study|chapters?|chaps?\\.?)$_gap(\\d{1,3})|(pp?\\.)$_s(\\d{1,4})(?:$_s[-–]$_s(\\d{1,4}))?)$_pars(?!\\d|:)', unicode: true);
+
+/// Our Kingdom Ministry: "km 1/95 p. 3".
+final _ministry = RegExp('(?<![\\p{L}\\p{N}-])km$_gap(\\d{1,2})/(\\d\\d)$_gap$_pages$_pars(?!\\d|:)', unicode: true);
+
+/// A file of one's own, without its name: that never leaves the device.
+final _mine = RegExp('(?<![\\p{L}\\p{N}-])My file ([A-Za-z0-9]{12}), part (\\d{1,5})(?: ¶(\\d{1,5})(?:-(\\d{1,5}))?)?(?!\\d)', unicode: true);
 final _song = RegExp('(?<![\\p{L}\\p{N}])(?:Song|SONG)$_gap(\\d{1,3})(?!\\d|$_s:)', unicode: true);
 
-final _named = RegExp('(?<![\\p{L}\\p{N}-])(?:(wp|w|g)(\\d\\d)(?:\\.(\\d{1,2})|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)|([a-z][a-z0-9-]{1,6})|(?:Insight|INSIGHT)(?: on the Scriptures)?),?$_gap[“"]([^“”"\\n]{2,100})[”"]$_pars', unicode: true);
+final _named = RegExp('(?<![\\p{L}\\p{N}-])(?:(wp|ws|w|g)(\\d\\d)(?:\\.(\\d{1,2})|$_gap(\\d{1,2})/(\\d{1,2})|$_gap(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\\.?)|([a-z][a-z0-9-]{1,6})|(?:Insight|INSIGHT)(?: on the Scriptures)?),?$_gap[“"]([^“”"\\n]{2,100})[”"]$_pars', unicode: true);
 /// Short names that are words, and never lead to a title: he is "it".
 const _said = {'be', 're', 'th', 'od', 'it', 'is', 'my', 'we', 'am', 'us', 'go', 'at', 'in', 'on', 'to', 'of', 'or', 'as', 'by', 'so', 'if', 'do', 'he', 'me', 'no', 'up', 'an', 'word', 'song', 'say', 'said', 'the', 'and', 'for', 'was', 'are', 'but'};
 
@@ -85,7 +98,7 @@ List<PubCite> pubsIn(String text) {
   String? issue(Match m) {
     final yy = int.parse(m[2]!), year = yy < 50 ? 2000 + yy : 1900 + yy, printed = n(m[3]) ?? n(m[4]) ?? _months.indexOf(m[6]!.toLowerCase()) + 1, day = n(m[5]) ?? 0;
     // From 2016 on these two count their numbers, not the months.
-    final month = m[3] == null || year < 2016 || m[1] == 'w' ? printed : m[1] == 'wp' ? (year < 2018 ? printed * 2 - 1 : printed * 4 - 3) : year < 2018 ? printed * 2 : printed * 4 - 1;
+    final month = m[3] == null || year < 2016 || m[1] == 'w' || m[1] == 'ws' ? printed : m[1] == 'wp' ? (year < 2018 ? printed * 2 - 1 : printed * 4 - 3) : year < 2018 ? printed * 2 : printed * 4 - 1;
     // The issues of the 1st were for the public.
     final symbol = m[1] == 'w' && day == 1 && year > 2007 && year < 2016 ? 'wp' : m[1];
     return month < 1 || month > 12 || day > 31 ? null : '$symbol|${year * 10000 + month * 100 + day}';
@@ -107,6 +120,20 @@ List<PubCite> pubsIn(String text) {
     if (!free(m) || m[2] == null && m[3] == null && m[6] == null && _words.contains(m[1])) continue;
     final song = m[1] == 'sjj';
     out.add(PubCite('${m[1]}|0', said(m), part: n(m[2]) ?? (song ? n(m[4]) : null), page: song ? null : n(m[4]), pageTo: song ? null : _after(n(m[4]), n(m[5])), from: n(m[6]), to: n(m[7]) ?? n(m[6]), start: m.start, end: m.end));
+  }
+  for (final m in _ministry.allMatches(text)) {
+    final month = int.parse(m[1]!), yy = int.parse(m[2]!);
+    if (!free(m) || month < 1 || month > 12) continue;
+    out.add(PubCite('km|${((yy < 50 ? 2000 : 1900) + yy) * 10000 + month * 100}', said(m), page: n(m[3]), pageTo: _after(n(m[3]), n(m[4])), from: n(m[5]), to: n(m[6]) ?? n(m[5]), start: m.start, end: m.end));
+  }
+  for (final m in _other.allMatches(text)) {
+    if (!free(m) || !((publications[m[1]]?.year ?? 0) > 0) || _said.contains(m[1]) && m[4] == null && !m[2]!.endsWith('.')) continue;
+    out.add(PubCite('${m[1]}|0', said(m), part: n(m[3]), page: n(m[5]), pageTo: _after(n(m[5]), n(m[6])), from: n(m[7]), to: n(m[8]) ?? n(m[7]), start: m.start, end: m.end));
+  }
+  if (text.contains('My file ')) {
+    for (final m in _mine.allMatches(text)) {
+      out.add(PubCite('own-${m[1]}|0', said(m), part: n(m[2]), first: n(m[3]), last: n(m[4]) ?? n(m[3]), start: m.start, end: m.end));
+    }
   }
   for (final m in _song.allMatches(text)) {
     if (free(m) && int.parse(m[1]!) > 0) out.add(PubCite('sjj|0', 'Song ${m[1]}', part: n(m[1]), start: m.start, end: m.end));
@@ -137,5 +164,5 @@ Block linked(Block b, List<({int start, int end, String link})> at) {
     if (r.text.isEmpty) out.add(r);
     from = end;
   }
-  return Block(b.kind, pid: b.pid, runs: out, number: b.number, picture: b.picture, about: b.about, boxed: b.boxed);
+  return Block(b.kind, pid: b.pid, runs: out, number: b.number, picture: b.picture, about: b.about, boxed: b.boxed, aside: b.aside);
 }

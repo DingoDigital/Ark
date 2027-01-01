@@ -71,7 +71,8 @@ class Shelf {
       final a = await q.close().timeout(const Duration(seconds: 20));
       if (a.statusCode != (from == null ? 200 : 206)) {
         await a.drain<void>();
-        if (a.statusCode == 404) throw const NotOffered();
+        // 400 is its answer to a name it doesn't know.
+        if (a.statusCode == 404 || a.statusCode == 400) throw const NotOffered();
         throw ShelfError('jw.org answered ${a.statusCode}. Try again in a moment.');
       }
       final all = BytesBuilder(copy: false);
@@ -94,10 +95,43 @@ class Shelf {
   /// [publication] as [Place.publication] writes it: `w|20251200`. As an EPUB
   /// if there is one; many older ones are only offered as JW Library's own file.
   Future<Volume> open(String publication) async {
+    final key = catalogued(publication);
+    return _again(key, () async {
+      try {
+        return await _light(key);
+      } on NotOffered {
+        return _packed(key);
+      }
+    });
+  }
+
+  /// What was kept may be damaged, or jw.org may have put another file at the
+  /// same address: then the list of what's in it leads to the wrong place. It's
+  /// dropped and asked for once more before anything is said about it.
+  Future<T> _again<T>(String key, Future<T> Function() f) async {
     try {
-      return await _light(publication);
-    } on NotOffered {
-      return _packed(publication);
+      return await f();
+    } on ShelfError {
+      rethrow;
+    } catch (_) {
+      if (own[key] == null && own[_home(key)] == null) await _drop(key);
+    }
+    try {
+      return await f();
+    } on ShelfError {
+      rethrow;
+    } catch (e) {
+      // The kind of thing that went wrong, so it can be told.
+      throw ShelfError('${publicationName(key)} couldn\'t be read (${e.runtimeType}). Try again in a moment.');
+    }
+  }
+
+  Future<void> _drop(String key) async {
+    forget(key);
+    for (final f in [File('${_dir(key)}/index.json'), _pack(key), File('${_pack(key).parent.path}/pub.db')]) {
+      try {
+        await f.delete();
+      } catch (_) {} // not there, or held by something else
     }
   }
 
@@ -171,7 +205,9 @@ class Shelf {
   Future<(String, Uri, int)> _offer(String publication, String form) async {
     final [symbol, issue] = publication.split('|');
     if (!_safe.hasMatch(symbol)) throw const NotOffered();
-    final n = int.parse(issue), dated = n == 0 ? '' : '&issue=${n % 100 == 0 ? n ~/ 100 : n}';
+    final n = int.parse(issue);
+    if (n == 0 && const {'w', 'wp', 'ws', 'g', 'mwb', 'km'}.contains(symbol)) throw const ShelfError('It doesn\'t say which issue.');
+    final dated = n == 0 ? '' : '&issue=${n % 100 == 0 ? n ~/ 100 : n}';
     final about = jsonDecode(utf8.decode(await _get(Uri.parse('https://b.jw-cdn.org/apis/pub-media/GETPUBMEDIALINKS?output=json&langwritten=E&alllangs=0&fileformat=$form&pub=$symbol$dated'))));
     final all = switch (about) { {'files': {'E': final Map m}} when m[form] is List => m[form] as List, _ => const [] };
     if (all.isEmpty) throw const NotOffered();
@@ -215,8 +251,8 @@ class Shelf {
   final _fronts = <String, Uint8List>{};
 
   /// The front of [publication], without keeping a whole file open for it.
-  Future<Uint8List> front(String publication) async {
-    final f = own[publication];
+  Future<Uint8List> front(String any) async {
+    final publication = catalogued(any), f = own[publication];
     if (f == null && own[_home(publication)] == null) {
       final dir = _dir(publication), kept = File('$dir/cover.jpg'), none = File('$dir/nocover');
       if (await kept.exists()) return kept.readAsBytes();
@@ -259,7 +295,22 @@ class Shelf {
     return now;
   }
 
-  Future<Article> article(Volume v, int id) => _once(_pages, '${v.key} ${v.own ? '' : v._inside == null ? '' : 'packed '}$id', () async {
+  Future<Article> article(Volume v, int id) async {
+    try {
+      return await _article(v, id);
+    } on ShelfError {
+      rethrow;
+    } catch (e) {
+      if (v.own) throw ShelfError('That part couldn\'t be read (${e.runtimeType}).');
+      // See _again.
+      try {
+        await File('${_dir(v.key)}/$id.xhtml').delete();
+      } catch (_) {}
+    }
+    return _again(v.key, () async => _article(v._inside == null ? await _light(v.key) : await _packed(v.key), id));
+  }
+
+  Future<Article> _article(Volume v, int id) => _once(_pages, '${v.key} ${v.own ? '' : v._inside == null ? '' : 'packed '}$id', () async {
         if (v._inside case final OwnPages p) return p.article(id, v._paths[id] ?? (throw const ShelfError('That part isn\'t in the file.')));
         return _read(id, await _file(v, '$id.xhtml', 'OEBPS/$id.xhtml'));
       });
@@ -298,13 +349,16 @@ class Shelf {
       if (c.page == null || c.document != null || c.publication.endsWith('|0')) rethrow;
       return _printed(c);
     }
-    final docs = <int>[];
+    final docs = <int>[], mine = isOwnPlace(c.publication);
     Map<int, int> pages = const {};
     if (c.document != null) {
       docs.add(c.document!);
     } else if (c.title.isNotEmpty) {
       final want = bare(c.title);
       docs.addAll((v.contents.where((e) => bare(e.title) == want).followedBy(v.contents.where((e) => want.length > 6 && bare(e.title).startsWith(want)))).map((e) => e.document).take(1));
+    } else if (c.part != null && mine) {
+      // "My file 3f9a2c, part 3": simply the third.
+      docs.addAll(v.contents.skip(c.part! - 1).take(1).map((e) => e.document));
     } else if (c.part != null) {
       final places = v._inside?.places ?? const [];
       docs.addAll(places.where((p) => p.chapter == c.part).map((p) => p.document).take(1));
@@ -356,8 +410,9 @@ class Shelf {
     final a = start!, i = c.page == null && c.from != null ? 0 : a.blocks.indexWhere((b) => b.pid != null && b.pid == a.pages[c.page]);
     if (i >= 0 && c.from != null && a.blocks.every((b) => b.printed == null)) {
       // Without numbers they're counted from the top of the page, or article.
-      final on = a.blocks.sublist(i).where((b) => b.kind == BlockKind.text || b.kind == BlockKind.item).skip(c.from! - 1).take(c.to! - c.from! + 1).toList();
-      if (on.isNotEmpty) return quote(docs.first, a, on);
+      final on = a.counted(i).skip(c.from! - 1).take(c.to! - c.from! + 1).toList();
+      // With what stands between them.
+      if (on.isNotEmpty) return quote(docs.first, a, [for (final b in a.blocks.sublist(a.blocks.indexOf(on.first), max(a.blocks.indexOf(on.first), a.blocks.indexOf(on.last)) + 1)) if (shown(b)) b]);
     }
     if (c.page == null || i < 0) return quote(docs.first, a, a.blocks);
     final next = a.pages[(c.pageTo ?? c.page!) + 1], z = next == null ? a.blocks.length : a.blocks.indexWhere((b) => b.pid == next);
@@ -432,7 +487,9 @@ class Shelf {
       if (!v._parts.containsKey(inside)) rethrow;
       bytes = await part(await _anew(v));
     }
-    await _keep(f, bytes);
+    try {
+      await _keep(f, bytes);
+    } on FileSystemException catch (_) {} // it's read all the same, and kept another time
     return bytes;
   }
 
@@ -455,7 +512,20 @@ class Shelf {
     await f.parent.create(recursive: true);
     final part = File('${f.path}.${_nth++}.part');
     await part.writeAsBytes(bytes, flush: true);
-    await part.rename(f.path);
+    // On Windows a file can be held for a moment, by what looks for viruses or
+    // by somebody reading it.
+    for (var i = 0;; i++) {
+      try {
+        await part.rename(f.path);
+        return;
+      } on FileSystemException {
+        if (i == 5 || !Platform.isWindows) {
+          part.delete().ignore();
+          rethrow;
+        }
+        await Future<void>.delayed(Duration(milliseconds: 40 << i));
+      }
+    }
   }
 
   // The zip, read from afar: its list of contents is at the end of the file.
@@ -534,8 +604,8 @@ class Shelf {
   static const _noTitle = {'Table of Contents', 'Title Page/Publishers’ Page', 'Study Edition', 'Page Two', 'Page Thirty-Two'};
 
   /// [open], and where the EPUB doesn't say what's in it, the other file.
-  Future<Volume> full(String publication) async {
-    final v = await open(publication);
+  Future<Volume> full(String any) async {
+    final publication = catalogued(any), v = await open(publication);
     if (v.contents.isNotEmpty || v._inside != null) return v;
     try {
       return await _packed(publication);
@@ -814,6 +884,9 @@ class Volume {
   /// For a PDF, whose pages are shown as they look.
   PdfPages? get pdf => _inside?.pdf;
   final Map<int, String> _paths;
+
+  /// The chapter that [document] is, where the file counts them.
+  int? chapter(int document) => _inside?.places.where((p) => p.document == document).firstOrNull?.chapter;
 
   /// Whether it's a file of one's own.
   final bool own;

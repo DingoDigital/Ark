@@ -10,6 +10,7 @@ import 'package:sqlite3/common.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:typed_data/typed_buffers.dart';
 
+import '../jw/place.dart' show catalogued;
 import '../study.dart' show books;
 import 'shelf.dart' show ShelfError;
 
@@ -125,7 +126,7 @@ class JwPub {
             : {
                 for (final e in db.select('select e.Link, e.Caption, e.RefMepsDocumentId, e.RefBeginParagraphOrdinal, e.RefEndParagraphOrdinal, r.UndatedSymbol, r.IssueTagNumber, r.ShortTitle from Extract e join DocumentExtract x on x.ExtractId = e.ExtractId join RefPublication r on r.RefPublicationId = e.RefPublicationId where x.DocumentId = ? and r.MepsLanguageIndex = ?', [d['DocumentId'], p['MepsLanguageIndex']]))
                   '${e['Link']}': {
-                    'pub': '${e['UndatedSymbol']}|${int.tryParse('${e['IssueTagNumber'] ?? 0}') ?? 0}', 'doc': e['RefMepsDocumentId'], 'first': e['RefBeginParagraphOrdinal'], 'last': e['RefEndParagraphOrdinal'], //
+                    'pub': catalogued('${e['UndatedSymbol']}|${int.tryParse('${e['IssueTagNumber'] ?? 0}') ?? 0}'), 'doc': e['RefMepsDocumentId'], 'first': e['RefBeginParagraphOrdinal'], 'last': e['RefEndParagraphOrdinal'], //
                     'name': _plain('${_some(e['Caption'])?.split('<span class="etitle">').first ?? _some(e['ShortTitle']) ?? e['UndatedSymbol']}'),
                   },
               },

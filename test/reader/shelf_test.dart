@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ark/jw/place.dart' show catalogued;
 import 'package:ark/reader/article.dart';
 import 'package:ark/reader/shelf.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +22,24 @@ void main() {
     expect([for (var i = 0; i < p.text.length; i++) if (p.skip(i)) p.text[i]], ['*']);
     expect(a.asides, {'footnote1': 'A footnote.', 'citation1': '(Ps. 1:1) Made-up verse.'});
     expect(a.blocks[6].boxed, isTrue);
+  });
+
+  test('what stands in a box is read too, and the numbers of the rest stay as they were', () {
+    // As jw.org lays out a box: with an <aside>, which is also what its footnotes are in.
+    final a = Article.read(102, '''<html><body><h1 data-pid="1">A Made-up Study</h1><div class="bodyTxt"><p data-pid="2">First words.</p>
+<div class="boxSupplement"><aside><div class="boxTtl">HOW TO DO IT</div><div class="boxContent"><ul><li><p data-pid="3">A made-up point</p></li></ul></div></aside></div>
+<p data-pid="4">Second words.</p>
+<fieldset><legend>Goal</legend><div class="gen-field" data-pid="5"><input type="checkbox" id="c"/><label for="c">Read something made up</label></div>
+<div class="gen-field"><label class="dc-screenReaderText" for="d">Your answer</label><textarea id="d"></textarea></div></fieldset></div>
+<div class="groupFootnote"><aside epub:type="footnote"><p>^ A footnote.</p></aside></div></body></html>''');
+    expect([for (final b in a.blocks) (b.kind, b.text, b.aside)], [
+      (BlockKind.heading, 'A Made-up Study', false), (BlockKind.text, 'First words.', false), //
+      (BlockKind.subheading, 'HOW TO DO IT', true), (BlockKind.item, 'A made-up point', true),
+      (BlockKind.text, 'Second words.', false), (BlockKind.subheading, 'Goal', false), (BlockKind.item, 'Read something made up', false), (BlockKind.answer, '', false),
+    ]);
+    // "¶2" was written for the second one before the box was there.
+    expect(a.counted().map((b) => b.pid).take(2), [2, 4]);
+    expect(a.counted().last.pid, 3);
   });
 
   group('from afar', () {
@@ -92,6 +111,27 @@ void main() {
     test('not offered, and never a strange path', () async {
       await expectLater(shelf().open('zz|0'), throwsA(isA<NotOffered>()));
       await expectLater(shelf().open('../x|0'), throwsA(isA<NotOffered>()));
+    });
+
+    test('what JW Library calls it inside its own files is what jw.org has', () async {
+      expect([catalogued('w79|19790101'), catalogued('g79|19790108'), catalogued('w11|20110601'), catalogued('be|0'), catalogued('yb79|0')], ['w|19790101', 'g|19790108', 'wp|20110601', 'be|0', 'yb79|0']);
+      expect((await shelf().open('w25|20251200')).name, 'The Watchtower');
+      expect((await shelf().full('w25|20251200')).contents, hasLength(2));
+    });
+
+    test('kept files that were damaged are fetched again by themselves', () async {
+      final v = await shelf().open('w|20251200');
+      await shelf().article(v, 101);
+      final about = Directory('${dir.path}/pubs').listSync(recursive: true).whereType<File>().singleWhere((f) => f.path.endsWith('index.json'));
+      // It can still be read, but leads nowhere.
+      about.writeAsStringSync('{"url": "https://cfp2.jw-cdn.org/w.epub", "size": 7}');
+      final s = shelf(), w = await s.open('w|20251200');
+      expect(w.contents, hasLength(2));
+      expect((await s.article(w, 101)).title, 'A Made-up Article');
+      // Without a connection it says what it is, and not only that it can't.
+      about.writeAsStringSync('{"url": 3}');
+      online = false;
+      await expectLater(shelf().open('w|20251200'), throwsA(isA<ShelfError>()));
     });
 
     test('the oldest goes when there is no more room', () async {
