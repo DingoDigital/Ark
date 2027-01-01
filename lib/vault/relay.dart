@@ -16,14 +16,14 @@ class Refused extends HttpException {
 }
 
 /// The mailbox on Dingo's Cloudflare (`relay/worker.js`).
-class Relay implements Mailbox {
+class Relay implements Store {
   Relay._(this._box, this._key);
 
   static const home = 'https://ark-relay.darkroomphotoapp.workers.dev';
 
-  static Future<Relay> open(Secret secret, {String host = home}) async {
+  static Future<Relay> open(Secret secret, {String host = home, String box = 'mailbox'}) async {
     Future<String> word(String use) async => base64Url.encode(await (await secret.key(use)).extractBytes()).replaceAll('=', '');
-    return Relay._(Uri.parse('$host/v1/${await word('mailbox address')}'), await word('mailbox key'));
+    return Relay._(Uri.parse('$host/v1/${await word('$box address')}'), await word('$box key'));
   }
 
   final Uri _box;
@@ -73,6 +73,17 @@ class Relay implements Mailbox {
     }
     final (a, _) = await _ask('POST', _box, all.takeBytes());
     return (epoch: a.headers.value('x-epoch')!, newest: int.parse(a.headers.value('x-newest')!));
+  }
+
+  @override
+  Future<bool> clear(List<int> numbers) async {
+    try {
+      await _ask('DELETE', _box.replace(queryParameters: {'n': numbers.join(',')}));
+      return true;
+    } on Refused catch (e) {
+      if (e.status == 405) return false;
+      rethrow;
+    }
   }
 
   /// Speaks up whenever something is left, with its number. Ends when the

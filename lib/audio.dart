@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'ark.dart';
 import 'bubble.dart';
+import 'clouds.dart';
 import 'follow.dart';
 import 'look.dart';
 import 'options.dart';
@@ -71,9 +72,22 @@ class _AudioPageState extends State<AudioPage> {
             body: Narrow(children: [
               Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 14), child: ListenableBuilder(listenable: ark.tape, builder: (context, _) => _tape(look, ark.tape))),
               if (all.isEmpty)
-                Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('For talks and practice. Recordings are encrypted like the rest of Ark, and stay on this device.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)))
+                Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('For talks and practice. Recordings are encrypted like the rest of Ark, and stay on this device unless you put one in the cloud.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)))
               else
-                ListenableBuilder(listenable: ark.player, builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final c in all) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c))])),
+                ListenableBuilder(
+                  listenable: Listenable.merge([ark.player, ark.clouds]),
+                  builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    for (final c in all) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c)),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(30, 10, 30, 20),
+                      child: Text(
+                        ark.clouds.used == 0 ? 'Recordings stay on this device. To hear one on your others, put it in the cloud: the three dots beside it.' : 'In the cloud: ${megabytes(ark.clouds.used)} of ${Clouds.room ~/ 1000000} MB, encrypted.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet),
+                      ),
+                    ),
+                  ]),
+                ),
             ]),
           );
         },
@@ -135,14 +149,23 @@ class _AudioPageState extends State<AudioPage> {
   }
 
   Widget _row(Look look, Recorded c) {
-    final p = ark.player, open = p.id == c.id, here = c.on == ark.vault.device, large = MediaQuery.textScalerOf(context).scale(10) > 14;
-    final under = [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length), here ? megabytes(c.size) : 'on ${ark.nameOf(c.on)}'].join(', ');
+    final p = ark.player, open = p.id == c.id, there = ark.clouds.where(c), here = there == Whereabouts.here, cloud = ark.clouds.has(c.id), waits = ark.clouds.waits(c.id), large = MediaQuery.textScalerOf(context).scale(10) > 14;
+    final under = [dayName(c.made, DateTime.now()), if (c.length > Duration.zero) clock(c.length), megabytes(c.size), whereItIs(ark, c)].where((s) => s.isNotEmpty).join(', ');
     final top = open && p.length > Duration.zero ? p.length : c.length;
     List<Object?> options() => [
           if (here) Opt(open && p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, open && p.playing ? 'Pause' : 'Play', () => _tap(c)),
           Opt(Icons.edit_outlined, 'Rename', () => _rename(c)),
           Opt(Icons.history_edu_rounded, 'Put it in a study', () => putInScroll(context, ark, ClipPart(c.id))),
+          if (here && ark.native.shares) Opt(Icons.ios_share_rounded, 'Share', () => _share(c)),
           if (here) Opt(Icons.save_alt_rounded, 'Save a copy', () => _copy(c)),
+          null,
+          if (waits)
+            Opt(Icons.cloud_off_rounded, 'Don\'t put it in the cloud', () => ark.clouds.cancel(c.id))
+          else if (!cloud && here)
+            Opt(Icons.cloud_upload_outlined, 'Put it in the cloud', () => _up(c)),
+          if (cloud && !here) Opt(Icons.cloud_download_outlined, 'Bring it to this device', () => _while(() => ark.clouds.fetch(c))),
+          if (cloud && here) Opt(Icons.phonelink_erase_rounded, 'Take it off this device', () => _leave(c)),
+          if (cloud) Opt(Icons.cloud_off_rounded, 'Take it out of the cloud', () => _while(() => ark.clouds.out(c))),
           null,
           Opt(Icons.delete_outline_rounded, 'Delete', () => _delete(c), grave: true),
         ];
@@ -150,12 +173,12 @@ class _AudioPageState extends State<AudioPage> {
       padding: const EdgeInsets.fromLTRB(10, 8, 4, 8),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          IconButton.filledTonal(
+          OnItsWay(clouds: ark.clouds, id: c.id, child: IconButton.filledTonal(
             tooltip: open && p.playing ? 'Pause' : 'Play',
-            style: IconButton.styleFrom(backgroundColor: look.some, foregroundColor: here ? look.accent : look.quiet),
-            icon: Icon(!here ? Icons.devices_rounded : open && p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 26),
+            style: IconButton.styleFrom(backgroundColor: look.some, foregroundColor: there == Whereabouts.elsewhere ? look.quiet : look.accent),
+            icon: Icon(there == Whereabouts.elsewhere ? Icons.devices_rounded : !here ? Icons.cloud_download_outlined : open && p.playing ? Icons.pause_rounded : Icons.play_arrow_rounded, size: 26),
             onPressed: () => _tap(c),
-          ),
+          )),
           const SizedBox(width: 10),
           Expanded(
             child: InkWell(
@@ -169,7 +192,7 @@ class _AudioPageState extends State<AudioPage> {
           ),
           OptButton(tooltip: 'More for ${c.title}', icon: Icons.more_vert_rounded, colour: look.quiet, all: options),
         ]),
-        if (open)
+        if (open && here)
           Padding(
             padding: const EdgeInsets.fromLTRB(4, 4, 8, 0),
             child: Column(children: [
@@ -193,9 +216,31 @@ class _AudioPageState extends State<AudioPage> {
     if (name != null) await ark.save([(kind: 'audio', id: c.id, fields: {'title': name})]);
   }
 
+  Future<void> _up(Recorded c) => _while(() async {
+        if (ark.syncing) return ark.clouds.put(c);
+        return 'First turn on "Keep them in step" in Settings, Devices.';
+      });
+
+  Future<void> _leave(Recorded c) async {
+    if (!await ask(context, 'Take it off this device?', 'It stays in the cloud, and comes back when you play it.', yes: 'Take it off')) return;
+    await _while(() async {
+      await ark.clouds.leave(c);
+      return null;
+    });
+  }
+
+  static String _named(Recorded c) {
+    final name = c.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').trim();
+    return '${name.isEmpty ? 'Recording' : name}.${c.type}';
+  }
+
+  Future<void> _share(Recorded c) => _while(() async {
+        await ark.native.share(_named(c), await ark.vault.file(c.file));
+        return null;
+      });
+
   Future<void> _copy(Recorded c) => _while(() async {
-        final name = c.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), ' ').trim();
-        return await ark.native.save('${name.isEmpty ? 'Recording' : name}.${c.type}', await ark.vault.file(c.file)) ? 'Saved. That copy isn\'t encrypted.' : null;
+        return await ark.native.save(_named(c), await ark.vault.file(c.file)) ? 'Saved. That copy isn\'t encrypted.' : null;
       });
 
   Future<void> _delete(Recorded c) async {

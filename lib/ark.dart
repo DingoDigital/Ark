@@ -14,6 +14,7 @@ import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
 import 'audio.dart' show megabytes;
+import 'clouds.dart';
 import 'awake.dart';
 import 'evening.dart';
 import 'jw/backup.dart';
@@ -424,6 +425,8 @@ class Ark extends ChangeNotifier {
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(_rescue().onError((_, _) {}));
     unawaited(_silence().onError((_, _) {}));
+    unawaited(clouds.go());
+    unawaited(clouds.tidy().onError((_, _) {}));
     unawaited(clearTakenOut(this));
     unawaited(recount().onError((_, _) {}));
     unawaited(_answers = _oldAnswers().onError((_, _) {}));
@@ -1140,7 +1143,8 @@ class Ark extends ChangeNotifier {
   }
 
   // Recordings: encrypted files on this device. Their names go to the others,
-  // the sound itself doesn't yet.
+  // the sound itself only when he puts it in the cloud (clouds.dart).
+  late final clouds = Clouds(this);
 
   late final Player player = Player(sound)
     ..onLength = (id, d) {
@@ -1165,7 +1169,12 @@ class Ark extends ChangeNotifier {
       if (from == null || !p.playing) await (p.playing ? p.hold() : p.on());
       return null;
     }
-    if (!await vault.hasFile(c.file)) return 'This recording is on ${nameOf(c.on)}. The sound doesn\'t travel between devices yet.';
+    if (!vault.holds(c.file)) {
+      if (!clouds.has(c.id)) return 'The sound is only on ${nameOf(c.on)}. Put it in the cloud there, and it plays here too.';
+      final wrong = await clouds.fetch(c);
+      // Something else may have been put on meanwhile.
+      if (wrong != null || !vault.holds(c.file) || p.playing) return wrong;
+    }
     try {
       await p.play(c.id, await vault.file(c.file), c.mime, c.length);
       if (from != null) await p.seek(from);
@@ -1186,6 +1195,7 @@ class Ark extends ChangeNotifier {
 
   Future<void> eraseAudio(Record r) async {
     final file = '${r['file'] ?? ''}';
+    if (r['cloud'] != null || clouds.waits(r.id)) await clouds.erase(r.id);
     await save([(kind: 'audio', id: r.id, fields: {'erased': true})]);
     if (file.isNotEmpty) await _silence();
   }
@@ -1193,8 +1203,11 @@ class Ark extends ChangeNotifier {
   /// The sound of recordings deleted for good, on whichever device: gone here.
   Future<void> _silence() async {
     final all = [for (final r in records.all) if (r.kind == 'audio') r], kept = {for (final r in all) if (r['erased'] != true) r['file']}; // the same sound may have been added twice
-    for (final f in {for (final r in all) if (r['erased'] == true && r['on'] == vault.device) r['file']}) {
-      if (f is String && f.isNotEmpty && !kept.contains(f)) await vault.dropFile(f);
+    for (final m in records.of('media')) {
+      kept.addAll((m['parts'] as List?) ?? const []);
+    }
+    for (final f in {for (final r in all) if (r['erased'] == true) r['file']}) {
+      if (f is String && vault.holds(f) && !kept.contains(f)) await vault.dropFile(f);
     }
   }
 
@@ -1312,6 +1325,7 @@ class Ark extends ChangeNotifier {
     _away = false;
     _misses = _drops = 0;
     unawaited(syncNow());
+    if (_vault != null) unawaited(clouds.go());
   }
 
   /// A page that was written on is closed.
@@ -1414,6 +1428,7 @@ class Ark extends ChangeNotifier {
 
   // Is everything safe? (`safe.dart`)
 
+  Secret get secret => _secret!;
   List<int> get secretBytes => _secret!.bytes;
 
   /// When this device was last in step.
@@ -1661,6 +1676,7 @@ class Ark extends ChangeNotifier {
     _closed = true;
     _soon?.cancel();
     _came?.cancel();
+    clouds.close();
     updates.dispose();
     copies.dispose();
     folderOfJw.dispose();

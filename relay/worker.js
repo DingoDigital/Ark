@@ -43,7 +43,8 @@ export class Box extends DurableObject {
     }
     if (request.method === 'POST') return this.post(new Uint8Array(await request.arrayBuffer()), about.epoch);
     if (request.method === 'GET') return this.after(Number(new URL(request.url).searchParams.get('after') ?? 0), about.epoch);
-    return no(405, 'GET or POST.');
+    if (request.method === 'DELETE') return this.clear((new URL(request.url).searchParams.get('n') ?? '').split(',').map(Number), about.epoch);
+    return no(405, 'GET, POST or DELETE.');
   }
 
   // Body: each letter as its length (4 bytes, big end first) and itself.
@@ -59,6 +60,13 @@ export class Box extends DurableObject {
     if (!letters.length) return no(400, 'No letters.');
     this.ctx.storage.transactionSync(() => { for (const l of letters) this.sql.exec('insert into letters (body) values (?)', l.buffer); });
     for (const s of this.ctx.getWebSockets()) try { s.send(String(this.newest())); } catch {}
+    return new Response(null, {status: 204, headers: this.head(epoch)});
+  }
+
+  // Only recordings are ever taken out again, and they have a box of their own.
+  clear(numbers, epoch) {
+    if (numbers.length > 1000 || !numbers.every(n => Number.isSafeInteger(n) && n > 0)) return no(400, 'Which ones?');
+    this.ctx.storage.transactionSync(() => { for (const n of numbers) this.sql.exec('delete from letters where n = ?', n); });
     return new Response(null, {status: 204, headers: this.head(epoch)});
   }
 

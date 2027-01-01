@@ -325,6 +325,10 @@ class MainActivity : FlutterFragmentActivity() {
         "html" -> "text/html"
         "txt" -> "text/plain"
         "zip" -> "application/zip"
+        "m4a", "mp4" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "aac", "wav", "ogg", "flac" -> "audio/" + name.substringAfterLast('.').lowercase()
+        "opus" -> "audio/ogg"
         else -> "application/octet-stream"
     }
 

@@ -57,6 +57,7 @@ import 'inside_test.dart' show madeUpPicture;
 import 'made_up_pubs.dart' as pubs;
 import 'jw/folder_test.dart' show does, note, running;
 import 'package:image/image.dart' as img;
+import 'clouds_test.dart' show TestStore;
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -1094,6 +1095,36 @@ void main() {
         await shot(t, '$name-21-compare');
         await back();
         await back();
+      });
+      await part('clouds', () async {
+        final box = TestStore();
+        ark.clouds.open = (_) async => box;
+        await t.runAsync(() async {
+          for (final c in ark.clips) {
+            if (c.type == 'mp3') await ark.clouds.put(c);
+          }
+          for (var i = 0; i < 100 && !ark.clips.any((c) => ark.clouds.has(c.id)); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+          await ark.clouds.leave(ark.clips.firstWhere((c) => c.type == 'mp3'));
+          final file = await ark.vault.keepFile([9, 9]);
+          await ark.vault.dropFile(file);
+          await ark.save([(kind: 'audio', id: 'far', fields: {'title': 'On my other one', 'type': 'm4a', 'file': file, 'on': 'another', 'size': 7200000, 'ms': 900000, 'made': DateTime.now().toIso8601String()})]);
+          final c = ark.clips.firstWhere((c) => c.title.startsWith('Practice'));
+          ark.clouds.going[c.id] = (up: true, part: .4);
+        });
+        await go('Audio');
+        await shot(t, '$name-50-clouds');
+        await t.tap(find.byTooltip('More for A made-up talk').hitTestable());
+        await settle(t);
+        await shot(t, '$name-51-clouds-menu');
+        await t.tapAt(const Offset(30, 60));
+        await settle(t);
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(20), child: Column(mainAxisSize: MainAxisSize.min, children: [for (final c in ark.clips) ClipCard(id: c.id)])))))).ignore();
+        await settle(t);
+        await shot(t, '$name-52-clouds-cards');
+        t.state<NavigatorState>(find.byType(Navigator).last).pop();
+        await settle(t);
       });
       await part('audio', () async {
         await go('Audio');

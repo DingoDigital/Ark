@@ -403,6 +403,7 @@ class Vault {
       await part.writeAsBytes(await _aside(bytes.length, await _secret.key('files'), (k) => seal(bytes, k, utf8.encode(name))), flush: true);
       await part.rename(f.path);
     }
+    _held[name] = true;
     return name;
   }
 
@@ -413,9 +414,14 @@ class Vault {
   }
 
   Future<bool> hasFile(String name) => File(_blob(name)).exists();
+
+  /// The same at once, for what's drawn.
+  bool holds(String name) => name.isNotEmpty && (_held[name] ??= File(_blob(name)).existsSync());
+  final _held = <String, bool>{};
   Future<void> dropFile(String name) async {
     final f = File(_blob(name));
     if (await f.exists()) await f.delete();
+    _held[name] = false;
   }
 
   /// A large file, such as a recording, is worked on beside the screen.

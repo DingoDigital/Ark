@@ -30,6 +30,13 @@ abstract interface class Mailbox {
   Future<({String epoch, int newest})> post(List<Uint8List> sealed);
 }
 
+/// A mailbox that can let go of letters. The one for the notes never does: every
+/// device counts on all of them being there. Recordings have one of their own.
+abstract interface class Store implements Mailbox {
+  /// Whether they're gone. One that doesn't know how says no.
+  Future<bool> clear(List<int> numbers);
+}
+
 class Round {
   int received = 0, sent = 0;
 

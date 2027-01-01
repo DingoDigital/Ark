@@ -14,7 +14,7 @@ class Sound {
   AudioRecorder get mic => _mic ??= AudioRecorder();
 
   Future<bool> allowed() => mic.hasPermission();
-  Future<void> start(String path) => mic.start(const RecordConfig(numChannels: 1, bitRate: 96000), path: path);
+  Future<void> start(String path) => mic.start(const RecordConfig(numChannels: 1, bitRate: 64000), path: path);
   Future<void> pause() => mic.pause();
   Future<void> resume() => mic.resume();
   Future<void> stop() => mic.stop();
