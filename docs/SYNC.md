@@ -169,7 +169,8 @@ never with the computer's own words.
   there's room; tidying can come later.
 - A device put back from an old copy that writes before syncing is detected
   and shown, not repaired.
-- Of each JW Library the last backup is kept as it came, and the one before.
+- Of each JW Library the last backup is kept as it came, and the one before. The same goes for what it held
+  (`lib/vault/intake.dart`, `_keep`). Gone after Ark was put back from an older copy of itself: the next one counts as a first backup.
 - JW Library's backups themselves aren't synced, only what's in them. A file to restore is
   made on the Ark device that took in that JW Library's backup.
 - One JW Library should go through one Ark device. Through a second one that hasn't heard of the first

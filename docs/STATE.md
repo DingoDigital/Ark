@@ -35,10 +35,12 @@ Ask for anything, in any number: nothing is refused, and it's done bit by bit (`
   put there of his own goes again at the next backup (not of files he had removed from Ark by then: nobody knows those any more).
 - 100 own PDFs of 200 pages: 2.8 MB for good and 746 ms at each start, now 0.1 MB and 33 ms (each kept on its own, `own file <key>`).
 - "Are highlights in place?" fetches in its turn, so it rests with the phone in a pocket.
-Six readers with fresh eyes found 12, 11, 8, 7, 4 and 2 things for this goal; what he'd notice is fixed, with tests (`test/modest_test.dart`,
+- Comparing with JW Library (on Windows at every return to Ark after highlighting there): the screen stood still for 535 ms, now 41;
+  taking in a backup 695, now 63. What's remembered of each JW Library no longer piles up: the last two stay.
+Seven readers with fresh eyes found 12, 11, 8, 7, 4, 2 and 2 things for this goal; what he'd notice is fixed, with tests (`test/modest_test.dart`,
 `test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`, `test/clouds_test.dart`, `test/app_test.dart`).
-Left: comparing a backup from JW Library is on the screen's thread, about a third of a second once a week here, more on a tablet; the
-battery itself can only be seen on his devices. What a JW Library held at each taking in (2 MB with 7,000 notes) is never cleared away.
+Left: the first taking in on a new device holds the screen for about a quarter of a second here, once; the battery itself can only be
+seen on his devices. What older Arks remembered of each JW Library (2 MB a time) stays where it is: only new ones are cleared up.
 ## The two deep dives of 2027-01-01, in short (0.15.2)
 **Years of use, and nothing lost or moved.** Goal: every note, highlight, tag, bookmark and answer ends up once, newest, in place.
 A simulator with an outside record (`test/years.dart`) found faults in most early runs; now 218 of 220 runs of 60 days are
