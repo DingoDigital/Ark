@@ -969,18 +969,32 @@ class Ark extends ChangeNotifier {
     return out.takeBytes();
   }
 
-  Future<Intake> take(Opened b, {required bool ours, bool sure = false}) async {
-    await _answers;
-    final done = await takeIn(vault, source: b.source, made: b.made, holding: b.holding, sure: sure, ours: ours);
-    if (done.result != IntakeResult.done) return done;
-    await _keepMedia(b.bytes);
-    final all = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>;
-    await vault.write([
-      (kind: 'setting', id: 'from:${vault.device}.${b.source}', fields: {'name': b.name}),
-    ], local: {
-      'sources': {...all, b.source: {'name': b.name, 'made': b.made.millisecondsSinceEpoch, 'taken': DateTime.now().millisecondsSinceEpoch, 'raw': await vault.keepFile(b.bytes), 'ours': ours, 'was': ?_rawOf(all[b.source])}},
-    });
-    await _oneBack(all, b.source);
+  // One backup at a time: two at once would both be compared with the one before.
+  Future<void> _taking = Future.value();
+  Future<Intake> _inTurn(Future<Intake> Function() work) {
+    final mine = _taking.then((_) => work());
+    _taking = mine.then((_) {}, onError: (_) {});
+    return mine;
+  }
+
+  Map<String, Object?> get _sources => (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>;
+
+  Future<Intake> take(Opened b, {required bool ours, bool sure = false}) => _inTurn(() async {
+        await _answers;
+        final all = _sources;
+        final done = await takeIn(vault, source: b.source, made: b.made, holding: b.holding, sure: sure, ours: ours, also: () async {
+          await _keepMedia(b.bytes);
+          return {
+            'sources': {..._sources, b.source: {'name': b.name, 'made': b.made.millisecondsSinceEpoch, 'taken': DateTime.now().millisecondsSinceEpoch, 'raw': await vault.keepFile(b.bytes), 'ours': ours, 'was': ?_rawOf(all[b.source])}},
+          };
+        });
+        if (done.result != IntakeResult.done) return done;
+        return _taken(b.source, b.name, all, done);
+      });
+
+  Future<Intake> _taken(String id, String name, Map<String, Object?> then, Intake done) async {
+    await vault.write([(kind: 'setting', id: 'from:${vault.device}.$id', fields: {'name': name})]);
+    await _oneBack(then, id);
     await keepBoth();
     _changed();
     _syncSoon();
@@ -994,7 +1008,7 @@ class Ark extends ChangeNotifier {
   Future<void> _oneBack(Map<String, Object?> then, String id) async {
     final old = then[id] is Map ? (then[id]! as Map)['was'] : null;
     if (old is! String) return;
-    final now = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>;
+    final now = _sources;
     if (now.values.any((s) => s is Map && (s['raw'] == old || s['was'] == old))) return;
     try {
       await vault.dropFile(old);
@@ -1006,28 +1020,21 @@ class Ark extends ChangeNotifier {
   /// Takes in what JW Library has on this PC right now. If its last backup is
   /// here, that one is brought up to date as well, where that can be done
   /// whole.
-  Future<Intake> takeFolder(Taken t, {required String id, required String name, bool sure = false}) async {
-    await _answers;
-    final now = DateTime.now(), done = await takeIn(vault, source: id, made: now, holding: t.holding, sure: sure);
-    if (done.result != IntakeResult.done) return done;
-    final all = (vault.local('sources') ?? const <String, Object?>{}) as Map<String, Object?>, s = sources.where((s) => s.id == id).firstOrNull;
-    Uint8List? whole;
-    if (s != null) {
-      final raw = await vault.file(s.raw), db = t.database;
-      whole = await Isolate.run(() => Backup.open(raw).fresher(db, now)).onError((_, _) => null);
-      if (whole != null) await _keepMedia(whole);
-    }
-    await vault.write([
-      (kind: 'setting', id: 'from:${vault.device}.$id', fields: {'name': name}),
-    ], local: {
-      if (s != null && whole != null) 'sources': {...all, id: {'name': s.name, 'made': now.millisecondsSinceEpoch, 'taken': now.millisecondsSinceEpoch, 'raw': await vault.keepFile(whole), 'ours': true, 'was': s.raw}},
-    });
-    if (s != null && whole != null) await _oneBack(all, id);
-    await keepBoth();
-    _changed();
-    _syncSoon();
-    return done;
-  }
+  Future<Intake> takeFolder(Taken t, {required String id, required String name, bool sure = false}) => _inTurn(() async {
+        await _answers;
+        final now = DateTime.now(), all = _sources, s = sources.where((s) => s.id == id).firstOrNull;
+        final done = await takeIn(vault, source: id, made: now, holding: t.holding, sure: sure, also: () async {
+          if (s == null) return const {};
+          final whole = await _fresher(await vault.file(s.raw), t.database, now).onError((_, _) => null);
+          if (whole == null) return const {};
+          await _keepMedia(whole);
+          return {
+            'sources': {..._sources, id: {'name': s.name, 'made': now.millisecondsSinceEpoch, 'taken': now.millisecondsSinceEpoch, 'raw': await vault.keepFile(whole), 'ours': true, 'was': s.raw}},
+          };
+        });
+        if (done.result != IntakeResult.done) return done;
+        return _taken(id, name, all, done);
+      });
 
   /// A file for [s] with everything merged in. Checked before it's returned.
   Future<({String name, Uint8List bytes, Future<void> Function() given})> make(Source s) async {
@@ -1040,6 +1047,7 @@ class Ark extends ChangeNotifier {
   }
 
   static Future<Set<String>> _lacks(Uint8List raw, Records records) => Isolate.run(() => Backup.open(raw).lacks(records));
+  static Future<Uint8List?> _fresher(Uint8List raw, Uint8List db, DateTime now) => Isolate.run(() => Backup.open(raw).fresher(db, now));
   static Future<(Uint8List, Holding)> _merge(Uint8List raw, Records records, DateTime now, Map<String, Uint8List> media) => Isolate.run(() {
         try {
           return Backup.open(raw).merged(records, now, media);

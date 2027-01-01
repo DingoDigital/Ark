@@ -421,6 +421,121 @@ void main() {
       }
     });
 
+    test('one backup in two Arks: old words don\'t come back over newer ones, and nobody is asked', () async {
+      final box = TestBox();
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': 'old'}));
+      await level([phone, surface], box);
+      await phone.write([note('a', {'text': 'new'})]);
+      // The same file, in the other Ark, which has heard of nothing yet.
+      await takeIn(surface, source: 'jw', made: day(1), holding: notes({'a': 'old'}), ours: false);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect((v.records['note/a']!['text'], v.records.conflicts.length), ('new', 0));
+      }
+    });
+
+    test('written in while it\'s asked about: it stays, with what was written', () async {
+      final box = TestBox();
+      await phone.write([note('a', {'text': '1', 'title': 't'})]);
+      await level([phone, surface], box);
+      await phone.write([note('a', {'gone': true})]);
+      await surface.write([note('a', {'text': '2'})]);
+      await level([phone, surface], box);
+      expect(phone.records.conflicts.single.field, 'gone');
+      await surface.write([note('a', {'text': '3'})]);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect((v.records['note/a']!.gone, v.records['note/a']!['text'], v.records.conflicts.length), (false, '3', 0));
+      }
+      // The same for words that are still being written.
+      await phone.write([note('a', {'gone': true})]);
+      await surface.write([note('a', {'text': '4'})]);
+      await level([phone, surface], box);
+      await surface.writeOn(note('a', {'text': '5'}));
+      await surface.settled();
+      await level([phone, surface], box);
+      expect((phone.records['note/a']!.gone, phone.records['note/a']!['text']), (false, '5'));
+    });
+
+    test('kept after all: it has its tags, and the deleted words aren\'t a choice', () async {
+      final box = TestBox(), tagged = {...notes({'a': '1', 'b': '1'}), 'tag/T': {'on': true}, 'tagged/a|T': {'on': true}};
+      await takeIn(phone, source: 'jw', made: day(1), holding: tagged);
+      await level([phone, surface], box);
+      await takeIn(phone, source: 'jw', made: day(2), holding: {...notes({'b': '1'}), 'tag/T': {'on': true}});
+      await surface.write([note('a', {'text': '2'})]);
+      await level([phone, surface], box);
+      final c = phone.records.conflicts.single;
+      expect(c.field, 'gone');
+      await phone.settle(c, false);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect((v.records['tagged/a|T']!.gone, v.records['note/a']!['text'], v.records.conflicts.length), (false, '2', 0));
+      }
+    });
+
+    test('said again after it was deleted isn\'t an edit: deleted stays deleted', () async {
+      final box = TestBox();
+      await phone.write([note('a', {'text': '1'})]);
+      await level([phone, surface], box);
+      await phone.write([note('a', {'gone': true})]);
+      await surface.write([note('a', {'text': '1'})]);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        expect((v.records['note/a']!.gone, v.records.conflicts.length), (true, 0));
+      }
+    });
+
+    test('moved on two devices: its verse goes with its chapter', () async {
+      final box = TestBox();
+      await phone.write([note('a', {'text': '1', 'place': 'x', 'block': [2, 1]})]);
+      await level([phone, surface], box);
+      phone.now = () => day(1);
+      surface.now = () => day(2);
+      await phone.write([note('a', {'place': 'y', 'block': [2, 7]})]);
+      await surface.write([note('a', {'place': 'z', 'block': null})]);
+      phone.now = () => day(3);
+      await level([phone, surface], box);
+      for (final v in [phone, surface]) {
+        final r = v.records['note/a']!;
+        expect((r['place'], r['block']), ('z', null));
+      }
+    });
+
+    test('a tag taken off in JW Library and put on again there is on', () async {
+      final on = {...notes({'a': '1'}), 'tag/T': {'on': true}, 'tagged/a|T': {'on': true}}, off = {...on}..remove('tagged/a|T');
+      await takeIn(phone, source: 'jw', made: day(1), holding: on);
+      await takeIn(phone, source: 'jw', made: day(2), holding: off);
+      expect(phone.records['tagged/a|T']!.gone, isTrue);
+      await takeIn(phone, source: 'jw', made: day(3), holding: on);
+      expect(phone.records['tagged/a|T']!.gone, isFalse);
+    });
+
+    test('restored, and then all but the recoloured highlight of it deleted: deleted it is', () async {
+      Map<String, Object?> mark(int c) => {'colour': c, 'place': 'w|0|0|||101||0', 'words': [[1, 7, 2, 4]]};
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}));
+      await phone.write([note('b', {'text': 'ark'}), (kind: 'mark', id: 'm', fields: mark(1))]);
+      await handed(phone, source: 'jw', holding: {...notes({'a': '1', 'b': 'ark'}), 'mark/m': mark(1)}, knowing: phone.records.seen);
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: {...notes({'a': '1'}), 'mark/m': mark(5)});
+      expect(i.missing, ['note/b']);
+      expect((phone.records['note/b']!.gone, phone.records['mark/m']!['colour'], phone.records.conflicts.length), (true, 5, 0));
+    });
+
+    test('a backup from a clock that was months ahead doesn\'t shut out the next ones', () async {
+      phone.now = () => day(3);
+      await takeIn(phone, source: 'jw', made: DateTime.utc(2027, 9), holding: notes({'a': '1'}));
+      expect((await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '2'}))).result, IntakeResult.done);
+      expect(phone.records['note/a']!['text'], '2');
+      expect((await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}))).result, IntakeResult.older);
+    });
+
+    test('stopped while a backup comes in: nothing of it is there, and it can come again', () async {
+      await takeIn(phone, source: 'jw', made: day(1), holding: notes({'a': '1'}));
+      await expectLater(takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '2'}), also: () => throw Dropped()), throwsA(isA<Dropped>()));
+      expect(phone.records['note/a']!['text'], '1');
+      final i = await takeIn(phone, source: 'jw', made: day(2), holding: notes({'a': '2'}), also: () async => {'sources': {'jw': 1}});
+      expect((i.result, phone.records['note/a']!['text'], '${phone.local('sources')}'), (IntakeResult.done, '2', '{jw: 1}'));
+    });
+
     test('an older backup changes nothing', () async {
       await takeIn(phone, source: 'jw', made: day(5), holding: notes({'a': '1'}));
       final i = await takeIn(phone, source: 'jw', made: day(4), holding: notes({'b': '1'}));

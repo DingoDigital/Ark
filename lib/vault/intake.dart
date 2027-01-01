@@ -42,9 +42,17 @@ class Intake {
 /// Luca's rule: it is compared with the *same* device's last one, by date.
 /// There then and gone now was deleted. Never there says nothing, so a note
 /// that only another device has is safe.
-Future<Intake> takeIn(Vault vault, {required String source, required DateTime made, required Holding holding, bool sure = false, bool ours = true}) async {
+/// What [also] gives is remembered in the same breath, so a stop in between
+/// can't leave half of it.
+Future<Intake> takeIn(Vault vault, {required String source, required DateTime made, required Holding holding, bool sure = false, bool ours = true, Future<Map<String, Object?>> Function()? also}) async {
   final last = vault.local('source $source') as Map<String, Object?>?;
-  if (last != null && !made.isAfter(DateTime.fromMillisecondsSinceEpoch(last['made']! as int))) return const Intake(IntakeResult.older);
+  if (last != null) {
+    // One made while that device's clock was far ahead doesn't shut out all
+    // the later ones. Only then: taking in one that's really older would
+    // delete what came since.
+    final then = DateTime.fromMillisecondsSinceEpoch(last['made']! as int), month = vault.now().add(const Duration(days: 30));
+    if (!made.isAfter(then) && !(then.isAfter(month) && made.isBefore(month))) return const Intake(IntakeResult.older);
+  }
   var before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
   var knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
 
@@ -112,8 +120,9 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   }
   edits.addAll([for (final k in missing) if (!went(k)) _edit(k, {'gone': true})]);
 
-  final who = '${vault.device}.$source';
+  final who = '${vault.device}.$source', more = await also?.call() ?? const <String, Object?>{};
   await vault.write(edits, by: source, knowing: knowing, ours: ours, local: {
+    ...more,
     // It's known to have that now. Looked at again next time, a tag taken off
     // and put back on by hand would pass for that file restored once more.
     if (used) 'handed $source': null,

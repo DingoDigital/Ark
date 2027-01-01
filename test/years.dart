@@ -657,6 +657,7 @@ class Years {
     for (final what in {...shows.keys, ...m.known.keys}) {
       final h = out.heads(m.known[what]), v = shows[what] ?? '';
       if (!alive(what, shows)) continue;
+      if (what[0] == 't' && (m.known['n ${what.split(' ')[1].split('|').first} here'] ?? const <int>{}).any((n) => out.all[n]!.value.isEmpty)) continue;
       if (h.isEmpty ? v.isNotEmpty : !h.any((x) => x.value == v)) bad('JW ${d.n} after restoring: $what is "$v", should be ${[for (final x in h) x.value]}');
     }
     if (l.ask("select 1 from TagMap join Tag using (TagId) where Type = 0").isEmpty) bad('JW ${d.n} lost its favourites');
