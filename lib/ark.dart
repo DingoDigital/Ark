@@ -531,7 +531,14 @@ class Ark extends ChangeNotifier {
       if (vault.local('icon') != 'boat 2' && native.freshIcon()) unawaited(_keep({'icon': 'boat 2'}));
     } catch (_) {} // the icon only
     unawaited(updates.begin());
-    if (vault.local('look into') case final List l when l.isNotEmpty) _later = Timer(const Duration(seconds: 8), () => delve.resume(l.cast<String>()).ignore());
+    // What was asked for last time and didn't get here goes on by itself.
+    final asked = [...?(vault.local('look into') as List?)?.cast<String>()];
+    if (asked.isNotEmpty || _biblesWanted.isNotEmpty) {
+      _later = Timer(const Duration(seconds: 8), () {
+        if (asked.isNotEmpty) delve.resume(asked).ignore();
+        _bringBibles();
+      });
+    }
     unawaited(copies.begin().onError((_, _) {}));
     if (syncing) syncNow();
   }
@@ -1469,6 +1476,8 @@ class Ark extends ChangeNotifier {
     _away = native.phone;
     // In a pocket nothing is fetched that can wait.
     _shelf?.hands.resting = _away;
+    if (_vault != null) clouds.resting = _away;
+    if (_vault != null) tape.unseen = true;
     final waits = (_soon?.isActive ?? false) || _vault?.tail != null;
     if (waits) return _syncSoon(const Duration(milliseconds: 500));
     if (_away && !_busy) unawaited(_hangUp());
@@ -1480,6 +1489,9 @@ class Ark extends ChangeNotifier {
     _away = false;
     _misses = _drops = 0;
     _shelf?.hands.resting = false;
+    if (_vault != null) clouds.resting = false;
+    if (_vault != null) tape.unseen = false;
+    _bringBibles();
     if (_delve case final d? when d.busy) d.back();
     unawaited(syncNow());
     if (_vault != null) unawaited(clouds.go());
@@ -1506,7 +1518,7 @@ class Ark extends ChangeNotifier {
     steps.tell();
     try {
       final relay = _relay ??= await Relay.open(_secret!, host: host ?? Relay.home);
-      final r = await Sync(vault, relay, _secret!).round();
+      final r = await (Sync(vault, relay, _secret!)..rests = (() => _away)).round();
       came = r.files > 0;
       filesIn += r.files;
       _misses = 0;
@@ -1711,7 +1723,7 @@ class Ark extends ChangeNotifier {
   Future<void> setRoom(int mb) async {
     await choose('room', mb);
     shelf.room = mb;
-    await shelf.tidy();
+    await shelf.tidy(sure: true);
   }
 
   /// What was read last: chapters and articles, newest first.
@@ -1802,9 +1814,23 @@ class Ark extends ChangeNotifier {
   Future<String?> fetchBible([String? code]) async {
     final which = code ?? bibleCode;
     // As many as are asked for, one after the other.
-    return _fetches[which] ??= (_lastFetch = _lastFetch.then((_) => _closed ? null : _fetchBible(which))).whenComplete(() {
+    if (!_fetches.containsKey(which)) _wantBible(which, true);
+    return _fetches[which] ??= (_lastFetch = _lastFetch.then((_) => shelf.hands.take(() async => _closed ? null : await _fetchBible(which), first: true))).whenComplete(() {
       _fetches.remove(which);
     });
+  }
+
+  /// Asked for and not here yet, also after Ark was closed.
+  late final _biblesWanted = {...?(vault.local('bibles wanted') as List?)?.cast<String>()};
+  void _wantBible(String code, bool on) {
+    if (_vault == null || !(on ? _biblesWanted.add(code) : _biblesWanted.remove(code))) return;
+    _keep({'bibles wanted': [..._biblesWanted]}).ignore();
+  }
+
+  void _bringBibles() {
+    for (final code in _vault == null ? const <String>[] : [..._biblesWanted]) {
+      keptBibles.contains(code) ? _wantBible(code, false) : fetchBible(code).ignore();
+    }
   }
 
   final _fetches = <String, Future<String?>>{};
@@ -1828,9 +1854,14 @@ class Ark extends ChangeNotifier {
       _refs.clear();
       unawaited(_learnBibles().onError((_, _) {}));
       keptBibles = await Bible.kept(folder!);
+      _wantBible(which, false);
       return null;
     } on FormatException {
+      _wantBible(which, false);
       return 'jw.org doesn\'t have the Bible in that language as text yet.';
+    } on IOException catch (e) {
+      if (e is FileSystemException) return 'There\'s no room for it on this device.';
+      return 'No connection. The Bible comes once there is one.';
     } catch (_) {
       return 'The Bible couldn\'t be downloaded. Check the connection and try again.';
     } finally {
@@ -1841,6 +1872,7 @@ class Ark extends ChangeNotifier {
 
   Future<void> dropBible([String? code]) async {
     final which = code ?? bibleCode;
+    _wantBible(which, false);
     await Bible.drop(folder!, which);
     _bibles.remove(which);
     keptBibles = await Bible.kept(folder!);

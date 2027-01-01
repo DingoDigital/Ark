@@ -21,6 +21,9 @@ class TestStore implements Store {
   /// An older Worker can't let go, and a line that drops after so many.
   bool clears = true, full = false;
   int? drops;
+
+  /// Room for so many letters more.
+  int? left;
   void _line() {
     asked++;
     if (drops case final n?) {
@@ -38,7 +41,8 @@ class TestStore implements Store {
   @override
   Future<({String epoch, int newest})> post(List<Uint8List> sealed) async {
     _line();
-    if (full) throw const Refused(507);
+    if (full || left == 0) throw const Refused(507);
+    if (left case final n?) left = n - 1;
     for (final l in sealed) {
       letters[++newest] = l;
     }
@@ -56,9 +60,10 @@ class TestStore implements Store {
 void main() {
   late Directory dir;
   late TestStore box;
+  final keys = <String, TestKeys>{};
   late Ark a, b;
   final r = Random(1), talk = Uint8List.fromList([for (var i = 0; i < 2100000; i++) r.nextInt(256)]);
-  Future<Ark> other(String name) async => Ark(folder: '${dir.path}/$name', keys: TestKeys(), native: TestNative(), sound: TestSound(), host: 'http://127.0.0.1:9')..clouds.open = (_) async => box;
+  Future<Ark> other(String name) async => Ark(folder: '${dir.path}/$name', keys: keys[name] ??= TestKeys(), native: TestNative(), sound: TestSound(), host: 'http://127.0.0.1:9')..clouds.open = (_) async => box;
   // What the mailbox would do, without one.
   Future<void> level() async {
     await b.vault.receive(a.vault.records.since(b.vault.records.seen));
@@ -74,6 +79,7 @@ void main() {
 
   setUp(() async {
     dir = Directory.systemTemp.createTempSync('ark');
+    keys.clear();
     box = TestStore();
     a = await other('a');
     b = await other('b');
@@ -178,6 +184,61 @@ void main() {
     box.clears = true;
     await a.clouds.tidy();
     expect((box.letters.length, a.clouds.used), (0, 0));
+  });
+
+  test('a full cloud: a smaller one still goes up, and nothing is tried over and over', () async {
+    final big = a.clips.single, small = Uint8List.fromList([for (var i = 0; i < 400000; i++) i * 7 & 255]);
+    await a.addAudio(small, 'Short', 'm4a');
+    final short = a.clips.firstWhere((c) => c.id != big.id);
+    box.left = 1;
+    await a.clouds.put(big);
+    await a.clouds.put(short);
+    await until(() => a.clouds.trouble[big.id] == 'The cloud is full');
+    final asked = box.asked;
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(box.asked, asked);
+    expect((a.clouds.waits(big.id), a.clouds.has(big.id)), (true, false));
+    // Once there's room it goes by itself.
+    box.left = null;
+    await a.clouds.go();
+    expect(a.clouds.has(big.id), isTrue);
+    await until(() => a.clouds.has(short.id));
+  });
+
+  test('asked for without a connection: all of them come by themselves later, also after Ark was closed', () async {
+    final more = [for (var n = 0; n < 4; n++) Uint8List.fromList([for (var i = 0; i < 1200000; i++) i * (n + 3) & 255])];
+    for (final m in more) {
+      await a.addAudio(m, 'Talk', 'm4a');
+    }
+    for (final c in a.clips) {
+      await a.clouds.put(c);
+    }
+    await until(() => a.clips.every((c) => a.clouds.has(c.id) && !a.clouds.waits(c.id)));
+    await level();
+    box
+      ..asked = 0
+      ..drops = 0;
+    final said = await Future.wait([for (final c in b.clips) b.clouds.fetch(c)]);
+    expect(said, everyElement(contains('It comes once there is one')));
+    expect(box.asked, lessThanOrEqualTo(3), reason: 'not every one of them finds out for itself');
+    await b.close();
+    box.drops = null;
+    b = await other('b');
+    await b.start();
+    await until(() => b.clips.every((c) => b.vault.holds(c.file)));
+    expect(Directory('${dir.path}/b/coming').listSync(), isEmpty);
+  });
+
+  test('in a pocket no other one is begun', () async {
+    await a.clouds.put(a.clips.single);
+    await until(() => a.clouds.has(a.clips.single.id) && !a.clouds.waits(a.clips.single.id));
+    await level();
+    b.clouds.resting = true;
+    final coming = b.clouds.fetch(b.clips.single);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(b.vault.holds(b.clips.single.file), isFalse);
+    b.clouds.resting = false;
+    expect(await coming, isNull);
   });
 
   testWidgets('a study with a recording that isn\'t here stays calm', (t) async {

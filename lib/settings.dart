@@ -616,6 +616,7 @@ class _KeptState extends State<_Kept> {
           under: 'What you open is kept, so it opens again without a connection.',
           end: TextButton(
             onPressed: () async {
+              ark.delve.stop(); // or it would all come again
               await ark.shelf.clear();
               _look();
             },

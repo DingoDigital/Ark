@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -34,12 +35,14 @@ class Clouds extends ChangeNotifier {
 
   /// Why one that goes up isn't there yet.
   final trouble = <String, String>{};
-  final _fetched = <String, List<Uint8List?>>{};
   final _stop = <String>{};
   Store? _store;
   Timer? _again;
-  bool _busy = false, _closed = false;
+  bool _busy = false, _closed = false, _away = false;
   int _misses = 0;
+
+  /// How often the line was found to be down.
+  int _down = 0;
 
   Future<Store> _box() async => _store ??= await (open ?? (s) => Relay.open(s, host: ark.host ?? Relay.home, box: 'recordings'))(ark.secret);
 
@@ -79,7 +82,8 @@ class Clouds extends ChangeNotifier {
         return 'No connection. Try again once there is one.';
       }
     }
-    if (used + c.size > room) return 'There\'s no room for it in the cloud. Take another one out first.';
+    final coming = [for (final id in _waiting.keys) ark.records['audio/$id']?['size'] as int? ?? 0].fold(0, (a, b) => a + b);
+    if (used + coming + c.size > room) return 'There\'s no room for it in the cloud. Take another one out first.';
     await _keep(c.id, const {'epoch': '', 'at': <int>[]});
     notifyListeners();
     unawaited(go());
@@ -88,31 +92,71 @@ class Clouds extends ChangeNotifier {
 
   Future<void> _mark(String id, Map<String, Object?>? cloud) => ark.save([(kind: 'audio', id: id, fields: {'cloud': cloud})]);
 
-  /// Sends what's waiting, one after the other.
+  /// A phone in a pocket: what's on its way is finished, nothing more is begun,
+  /// and nothing is tried again.
+  set resting(bool on) {
+    _away = on;
+    _hands.resting = on;
+    if (on) _again?.cancel();
+  }
+
+  void _later() {
+    if (_closed || _away || (_again?.isActive ?? false)) return;
+    _misses = min(_misses + 1, 8);
+    _again = Timer(Duration(seconds: min(1800, 15 << _misses)), go);
+  }
+
+  /// Sends what's waiting, one after the other, and brings what was asked for.
   Future<void> go() async {
-    if (_busy || _closed || _waiting.isEmpty) return;
-    _busy = true;
+    if (_closed) return;
     _again?.cancel();
+    _bring();
+    if (_busy || _waiting.isEmpty) return;
+    _busy = true;
+    // What the cloud has no room for doesn't hold up a smaller one.
+    int? tooMuch;
+    int size(String id) => ark.records['audio/$id']?['size'] as int? ?? 0;
     try {
-      while (_waiting.isNotEmpty && !_closed) {
-        final id = _waiting.keys.first, r = ark.records['audio/$id'], file = '${r?['file'] ?? ''}';
+      // Whether there's a connection at all, before a whole recording is opened.
+      if (_misses > 0) await (await _box()).after(0x7fffffff);
+      while (!_closed && !_away) {
+        final id = _waiting.keys.where((id) => tooMuch == null || size(id) < tooMuch).firstOrNull;
+        if (id == null) break;
+        final r = ark.records['audio/$id'], file = '${r?['file'] ?? ''}';
         if (r == null || r.gone || !await ark.vault.hasFile(file)) {
           await _keep(id, null);
           continue;
         }
-        await _up(id, file);
+        try {
+          await _up(id, file);
+          _misses = 0;
+        } on Refused catch (e) {
+          if (!e.full) rethrow;
+          tooMuch = size(id);
+        }
       }
-      _misses = 0;
+      if (tooMuch != null && !_closed && !_away) {
+        for (final id in _waiting.keys) {
+          trouble[id] = 'The cloud is full';
+        }
+        // Until something is taken out; another device may do that as well.
+        _again = Timer(const Duration(hours: 6), go);
+      }
     } catch (e) {
       if (_closed) return;
-      _misses = min(_misses + 1, 8);
       for (final id in _waiting.keys) {
-        trouble[id] = e is Refused && e.full ? 'The cloud is full' : 'Goes up once there\'s a connection';
+        trouble[id] = 'Goes up once there\'s a connection';
       }
       _hang();
-      _again = Timer(Duration(seconds: min(1800, 15 << _misses)), go);
+      _later();
     } finally {
       _busy = false;
+      // Not after all, said while it couldn't go on.
+      for (final id in _closed ? const <String>[] : [..._stop]) {
+        _stop.remove(id);
+        going.remove(id);
+        await cancel(id);
+      }
       if (!_closed) {
         going.removeWhere((_, g) => g.up);
         notifyListeners();
@@ -177,57 +221,125 @@ class Clouds extends ChangeNotifier {
     unawaited(_clear(at).then((_) {}, onError: (_) {}));
   }
 
-  /// Brings the sound here. Says what's wrong, or null. Each is whole in memory
-  /// till it's here, so as many as are asked for come two at a time; the one
-  /// he wants to hear [now] goes first.
+  /// Brings the sound here. Says what's wrong, or null. As many as are asked
+  /// for come two at a time; the one he wants to hear [now] doesn't wait for
+  /// those. Without a connection they come once there is one.
   Future<String?> fetch(Recorded c, {bool now = false}) {
     if (now) _hands.hurry(c.id);
-    if (_coming[c.id] == null && !ark.vault.holds(c.file) && has(c.id)) _step(c.id, false, 0);
-    return _coming[c.id] ??= _hands.take<String?>(() async => _closed ? null : await _fetch(c), key: c.id, first: now).whenComplete(() {
+    final down = _down;
+    if (_coming[c.id] == null && !ark.vault.holds(c.file) && has(c.id)) {
+      _step(c.id, false, 0);
+      _want(c.id, true);
+    }
+    return _coming[c.id] ??= _hands.take<String?>(() async => _closed ? null : await _fetch(c, down), key: c.id, first: now).whenComplete(() {
       _coming.remove(c.id); // not given back: it would wait for itself
     });
   }
 
-  final _hands = Hands(), _coming = <String, Future<String?>>{};
-  Future<String?> _fetch(Recorded c) async {
-    if (ark.vault.holds(c.file)) return null;
+  late final _hands = Hands()..saves = ark.native.sparing;
+  final _coming = <String, Future<String?>>{};
+
+  /// What was asked for and isn't here yet, also after Ark was closed.
+  late final _wanted = {...?(ark.vault.local('cloud down') as List?)?.cast<String>()};
+  void _want(String id, bool on) {
+    if (!(on ? _wanted.add(id) : _wanted.remove(id))) return;
+    ark.vault.write(const [], local: {'cloud down': [..._wanted]}).ignore();
+  }
+
+  void _bring() {
+    final all = [..._wanted];
+    if (all.isEmpty) return;
+    final clips = {for (final c in ark.clips) c.id: c};
+    for (final id in all) {
+      final c = clips[id];
+      if (c == null || !has(id) || ark.vault.holds(c.file)) {
+        _want(id, false);
+      } else if (_coming[id] == null) {
+        fetch(c).ignore();
+      }
+    }
+  }
+
+  // Each piece waits on the disk as it came, sealed: a long one isn't held in
+  // memory, and goes on where it stopped.
+  Directory get _pieces => Directory('${ark.folder}/coming');
+  File _pieceOf(Recorded c, int number) => File('${_pieces.path}/${c.file}-$number');
+  Future<void> _clean(bool Function(String name) which) async {
+    if (!await _pieces.exists()) return;
+    await for (final f in _pieces.list()) {
+      if (f is File && which(f.path.split(RegExp(r'[/\\]')).last)) await f.delete().onError((_, _) => f);
+    }
+  }
+
+  static const _offline = 'No connection. It comes once there is one.';
+  Future<String?> _fetch(Recorded c, int down) async {
+    if (ark.vault.holds(c.file)) {
+      _want(c.id, false);
+      return null;
+    }
     final cloud = _of(ark.records['audio/${c.id}']);
     if (cloud == null || cloud['on'] != true) return 'The sound of this recording is on ${ark.nameOf(c.on)}, and not in the cloud.';
-    final at = (cloud['at']! as List).cast<int>(), parts = _fetched[c.id] ??= List.filled(at.length, null);
-    _step(c.id, false, parts.nonNulls.length / at.length);
+    final at = (cloud['at']! as List).cast<int>(), here = <int>{};
     try {
+      // The one before it found no line since this was asked for: the rest
+      // needn't each find that out.
+      if (_down != down) return _offline;
+      await _pieces.create(recursive: true);
+      for (final (i, n) in at.indexed) {
+        if (await _pieceOf(c, n).exists()) here.add(i);
+      }
+      _step(c.id, false, here.length / at.length);
       final store = await _box(), key = await ark.secret.key('recordings');
       for (var i = 0; i < at.length; i++) {
-        if (parts[i] != null) continue;
+        if (here.contains(i)) continue;
         final got = await store.after(at[i] - 1);
         if (_closed) return null;
-        if (got.epoch != cloud['epoch']) return _lost(c, 'It isn\'t in the cloud any more. Put it there again from ${ark.nameOf(c.on)}.');
+        if (got.epoch != cloud['epoch']) return await _lost(c, 'It isn\'t in the cloud any more. Put it there again from ${ark.nameOf(c.on)}.');
         for (final l in got.letters) {
           final n = at.indexOf(l.number);
-          if (n >= 0) parts[n] ??= await unseal(l.sealed, key, _about(c.file, n, at.length));
+          if (n < 0 || here.contains(n)) continue;
+          final f = _pieceOf(c, l.number), part = File('${f.path}.part');
+          await part.writeAsBytes(l.sealed);
+          await part.rename(f.path);
+          here.add(n);
         }
-        if (parts[i] == null) return _lost(c, 'It isn\'t whole in the cloud any more. Put it there again from ${ark.nameOf(c.on)}.');
-        _step(c.id, false, parts.nonNulls.length / at.length);
+        if (!here.contains(i)) return await _lost(c, 'It isn\'t whole in the cloud any more. Put it there again from ${ark.nameOf(c.on)}.');
+        _step(c.id, false, here.length / at.length);
       }
       final all = BytesBuilder(copy: false);
-      parts.nonNulls.forEach(all.add);
+      for (final (i, n) in at.indexed) {
+        final clear = await unseal(await _pieceOf(c, n).readAsBytes(), key, _about(c.file, i, at.length));
+        if (clear == null) return await _lost(c, 'What came from the cloud is damaged. Try it again.');
+        all.add(clear);
+      }
+      if (_closed) return null;
       // Its name is made from what's in it.
-      if (await ark.vault.keepFile(all.takeBytes()) != c.file) return _lost(c, 'What came from the cloud is damaged.');
-      _fetched.remove(c.id);
+      if (await ark.vault.keepFile(all.takeBytes()) != c.file) return await _lost(c, 'What came from the cloud is damaged. Try it again.');
+      await _clean((n) => n.startsWith('${c.file}-'));
+      _want(c.id, false);
+      _misses = 0;
       return null;
     } on VaultError catch (e) {
+      _want(c.id, false);
       return e.message;
+    } on FileSystemException {
+      _want(c.id, false);
+      return 'There\'s no room for it on this device.';
     } catch (_) {
+      if (_closed) return null;
+      _down++;
       _hang();
-      return 'No connection. Tap it again once there is one; it goes on where it stopped.';
+      _later();
+      return _offline;
     } finally {
       going.remove(c.id);
       if (!_closed) notifyListeners();
     }
   }
 
-  String _lost(Recorded c, String why) {
-    _fetched.remove(c.id);
+  Future<String> _lost(Recorded c, String why) async {
+    _want(c.id, false);
+    await _clean((n) => n.startsWith('${c.file}-'));
     return why;
   }
 
@@ -248,7 +360,9 @@ class Clouds extends ChangeNotifier {
       gone = await _clear((cloud['at']! as List).cast<int>());
     } catch (_) {}
     await _mark(id, gone ? null : {...cloud, 'on': false});
-    if (!_closed) notifyListeners();
+    if (_closed) return;
+    notifyListeners();
+    if (gone) unawaited(go()); // there may be room now for what waits
   }
 
   /// Whether the box let go of them. One that can't yet keeps them, sealed.
@@ -262,6 +376,8 @@ class Clouds extends ChangeNotifier {
 
   /// Once each time Ark opens: what couldn't be cleared away before.
   Future<void> tidy() async {
+    final files = {for (final c in ark.clips) if (_wanted.contains(c.id)) c.file};
+    await _clean((n) => !files.any((f) => n.startsWith('$f-')));
     for (final r in [...ark.records.all]) {
       if (r.kind != 'audio' || _of(r)?['on'] != false) continue;
       await _off(r.id);

@@ -31,6 +31,12 @@ class _AudioPageState extends State<AudioPage> {
   Future<void> _while(Future<String?> Function() work) async {
     if (_busy) return;
     setState(() => _busy = true);
+    await _say(work);
+    if (mounted) setState(() => _busy = false);
+  }
+
+  /// What goes on for a while, and as often as he likes: nothing waits for it.
+  Future<void> _say(Future<String?> Function() work) async {
     String? wrong;
     try {
       wrong = await work();
@@ -41,9 +47,7 @@ class _AudioPageState extends State<AudioPage> {
     } catch (_) {
       wrong = 'That didn\'t work.';
     }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (wrong != null) say(context, wrong);
+    if (mounted && wrong != null) say(context, wrong);
   }
 
   Future<void> _record() => _while(() async {
@@ -60,7 +64,7 @@ class _AudioPageState extends State<AudioPage> {
         return null;
       });
 
-  Future<void> _tap(Recorded c, [Duration? from]) => _while(() => ark.playClip(c, from: from));
+  Future<void> _tap(Recorded c, [Duration? from]) => (ark.vault.holds(c.file) ? _while : _say)(() => ark.playClip(c, from: from));
 
   @override
   Widget build(BuildContext context) => Follow(
@@ -75,7 +79,7 @@ class _AudioPageState extends State<AudioPage> {
                 Padding(padding: const EdgeInsets.fromLTRB(30, 14, 30, 20), child: Text('For talks and practice. Recordings are encrypted like the rest of Ark, and stay on this device unless you put one in the cloud.', textAlign: TextAlign.center, style: TextStyle(fontSize: 15, height: 1.45, color: look.quiet)))
               else
                 ListenableBuilder(
-                  listenable: Listenable.merge([ark.player, ark.clouds]),
+                  listenable: Listenable.merge([ark.player.what, ark.clouds]),
                   builder: (context, _) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     for (final c in all) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 12, 8), child: _row(look, c)),
                     Padding(
@@ -163,9 +167,9 @@ class _AudioPageState extends State<AudioPage> {
             Opt(Icons.cloud_off_rounded, 'Don\'t put it in the cloud', () => ark.clouds.cancel(c.id))
           else if (!cloud && here)
             Opt(Icons.cloud_upload_outlined, 'Put it in the cloud', () => _up(c)),
-          if (cloud && !here) Opt(Icons.cloud_download_outlined, 'Bring it to this device', () => _while(() => ark.clouds.fetch(c))),
+          if (cloud && !here) Opt(Icons.cloud_download_outlined, 'Bring it to this device', () => _say(() => ark.clouds.fetch(c))),
           if (cloud && here) Opt(Icons.phonelink_erase_rounded, 'Take it off this device', () => _leave(c)),
-          if (cloud) Opt(Icons.cloud_off_rounded, 'Take it out of the cloud', () => _while(() => ark.clouds.out(c))),
+          if (cloud) Opt(Icons.cloud_off_rounded, 'Take it out of the cloud', () => _say(() => ark.clouds.out(c))),
           null,
           Opt(Icons.delete_outline_rounded, 'Delete', () => _delete(c), grave: true),
         ];
@@ -198,7 +202,7 @@ class _AudioPageState extends State<AudioPage> {
             child: Column(children: [
               SeekWave(clip: c, player: p, onSeek: (d) => _tap(c, d)),
               Wrap(alignment: WrapAlignment.center, crossAxisAlignment: WrapCrossAlignment.center, children: [
-                Text('${clock(p.at)} of ${clock(top)}', style: TextStyle(fontSize: 13, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()])),
+                ListenableBuilder(listenable: p, builder: (context, _) => Text('${clock(p.at)} of ${clock(top)}', style: TextStyle(fontSize: 13, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
                 const SizedBox(width: 8),
                 IconButton(tooltip: 'Back 10 seconds', icon: const Icon(Icons.replay_10_rounded), onPressed: p.ended ? null : () => p.seek(p.at - const Duration(seconds: 10))),
                 IconButton(tooltip: 'On 10 seconds', icon: const Icon(Icons.forward_10_rounded), onPressed: p.ended ? null : () => p.seek(p.at + const Duration(seconds: 10))),
@@ -216,7 +220,7 @@ class _AudioPageState extends State<AudioPage> {
     if (name != null) await ark.save([(kind: 'audio', id: c.id, fields: {'title': name})]);
   }
 
-  Future<void> _up(Recorded c) => _while(() async {
+  Future<void> _up(Recorded c) => _say(() async {
         if (ark.syncing) return ark.clouds.put(c);
         return 'First turn on "Keep them in step" in Settings, Devices.';
       });

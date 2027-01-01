@@ -125,18 +125,31 @@ class Bible {
   static Future<Bible> fetch(String folder, void Function(double part) progress, [String code = english]) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 20);
     try {
-      Future<HttpClientResponse> get(Uri u) async {
+      Future<HttpClientResponse> get(Uri u, [int from = 0]) async {
         if (u.scheme != 'https' || !u.host.endsWith('.jw-cdn.org')) throw const HttpException('Not a jw.org address');
-        final a = await (await client.getUrl(u)).close();
-        return a.statusCode == 200 ? a : throw HttpException('jw.org answered ${a.statusCode}');
+        final q = await client.getUrl(u);
+        if (from > 0) q.headers.set('range', 'bytes=$from-');
+        final a = await q.close();
+        return a.statusCode == (from > 0 ? 206 : 200) ? a : throw HttpException('jw.org answered ${a.statusCode}');
       }
 
       final about = jsonDecode(await utf8.decodeStream(await get(Uri.parse(_link(code))))) as Map;
       final file = ((((about['files'] as Map)[code == old ? 'E' : code] as Map)['EPUB'] as List).first as Map);
       final size = file['filesize'] as int, all = BytesBuilder(copy: false);
-      await for (final part in (await get(Uri.parse((file['file'] as Map)['url'] as String))).timeout(const Duration(seconds: 30))) {
-        all.add(part);
-        progress((all.length / size).clamp(0, 1));
+      // A line that drops goes on where it stopped, a few times.
+      for (var tries = 0;; tries++) {
+        try {
+          final u = Uri.parse((file['file'] as Map)['url'] as String), from = all.length;
+          await for (final part in (await get(u, from)).timeout(const Duration(seconds: 30))) {
+            all.add(part);
+            progress((all.length / size).clamp(0, 1));
+          }
+          if (all.length >= size) break;
+          throw const HttpException('The download was cut short');
+        } catch (_) {
+          if (tries == 4 || all.length > size) rethrow;
+          await Future<void>.delayed(Duration(seconds: 2 << tries));
+        }
       }
       final book = all.takeBytes();
       if (book.length != size) throw const HttpException('The download was cut short');

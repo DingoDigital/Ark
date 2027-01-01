@@ -383,6 +383,7 @@ class _LinkFinderState extends State<LinkFinder> {
       _done = 0;
       _wrong = '';
     });
+    final since = Stopwatch()..start();
     Future<void> worker() async {
       while (i < all && !_closed && _all) {
         final (s, y) = left[i++];
@@ -405,7 +406,8 @@ class _LinkFinderState extends State<LinkFinder> {
         if (_closed) return;
         _done++;
         // Not after each: it's a lot to sort by the end.
-        if (_done % 8 == 0 || i >= all) {
+        if (i >= all || since.elapsedMilliseconds > 3000) {
+          since.reset();
           _titles = await shelf.titles();
           await _sort();
           _look();

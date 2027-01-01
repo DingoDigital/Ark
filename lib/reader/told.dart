@@ -121,7 +121,7 @@ extension Telling on Shelf {
       return;
     }
     if (key.startsWith('own-')) return;
-    final packed = File('${_pack(key).parent.path}/pub.db'), had = await packed.exists(), open = _open.containsKey('${Shelf._home(key)} packed'), v = await full(key);
+    final packed = File('${_pack(key).parent.path}/pub.db'), had = await packed.exists(), v = await _full(key);
     final Uint8List bytes, pairs;
     if (v._inside != null) {
       (bytes, pairs) = await _pressedPack(packed.path, [for (final c in v.contents) if (v._paths.containsKey(c.document)) c], JwPub.mix);
@@ -144,7 +144,7 @@ extension Telling on Shelf {
     await _keep(_pairs(_words(key).path), pairs);
     await _keep(_words(key), bytes);
     // Only its words were wanted: the file itself goes again, if nobody reads it.
-    if (v._inside != null && !had && !open) {
+    if (v._inside != null && !had && !_opened.contains(Shelf._home(key))) {
       _let('${Shelf._home(key)} packed');
       await packed.delete().onError((_, _) => packed);
     }
@@ -192,6 +192,7 @@ extension Telling on Shelf {
 
   /// Older ones that were opened before Ark kept their words, and his own files.
   Future<void> catchUp() async {
+    _caught = true;
     final old = <String>[];
     if (await Directory(folder).exists()) {
       await for (final d in Directory(folder).list()) {
@@ -248,10 +249,6 @@ extension Telling on Shelf {
       yield const [];
       return;
     }
-    final recent = [
-      for (final e in _ownWords.entries) if (own.containsKey(e.key) && (where == null || where(e.key))) ...e.value,
-      for (final p in (await passages()).items) if (where == null || where(p.publication)) p,
-    ];
     final no = where == null ? ++_telling : 0;
     // For what was asked last, and not for every letter of it.
     if (where == null) {
@@ -263,6 +260,10 @@ extension Telling on Shelf {
     final turn = Completer<void>();
     if (where == null) _turn = turn.future;
     try {
+      final recent = [
+        for (final e in _ownWords.entries) if (own.containsKey(e.key) && (where == null || where(e.key))) ...e.value,
+        for (final p in (await passages()).items) if (where == null || where(p.publication)) p,
+      ];
       // The most promising first, each with the best it can be.
       final files = await _promising([for (final (key, path) in await _kept()) if (where == null || where(key)) path]..sort(), asked), seen = <String>{};
       var all = <Told>[];

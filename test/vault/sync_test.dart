@@ -92,6 +92,28 @@ void main() {
       expect(box.box.length, posted);
     });
 
+    test('hundreds of pictures: what is kept about them stays small, and none goes twice', () async {
+      final names = [for (var i = 0; i < 160; i++) await phone.keepFile([i, i ~/ 2, 7, 9])];
+      await phone.write([for (final n in names) (kind: 'picture', id: n, fields: {'w': 1})]);
+      final before = File('${dir.path}/phone').lengthSync();
+      await level([phone, surface], box);
+      final posted = box.box.length;
+      expect(File('${dir.path}/phone').lengthSync() - before, lessThan(160 * 2500));
+      expect(names.every(surface.holds), isTrue);
+      await level([phone, surface], box);
+      expect(box.box.length, posted);
+    });
+
+    test('in a pocket only the first few pictures still go, the rest once it is looked at', () async {
+      final names = [for (var i = 0; i < 30; i++) await phone.keepFile([i, 1, 7, 9])];
+      await phone.write([for (final n in names) (kind: 'picture', id: n, fields: {'w': 1})]);
+      await (Sync(phone, box, secret)..rests = (() => true)).round();
+      await sync(surface, box);
+      expect(names.where(surface.holds).length, 10);
+      await level([phone, surface], box);
+      expect(names.where(surface.holds).length, 30);
+    });
+
     test('different parts of one note changed apart: both stay, no question', () async {
       await phone.write([note('a', {'title': 't', 'text': 'x'})]);
       await level([phone, surface], box);

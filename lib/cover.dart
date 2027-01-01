@@ -23,7 +23,10 @@ class Covers {
   int _busy = 0;
   int _early = 0;
 
-  Uint8List? of(String publication) => _kept[publication];
+  Uint8List? of(String publication) {
+    final had = _kept.remove(publication);
+    return had == null ? null : _kept[publication] = had; // looked at last, kept longest
+  }
 
   /// jw.org has no picture of it.
   bool bare(String publication) => _bare.contains(publication);
@@ -46,11 +49,12 @@ class Covers {
     return job.done.future;
   }
 
-  /// Scrolled past before its turn: then others go first.
+  /// Scrolled past before its turn: then it isn't fetched at all. Somebody who
+  /// flies through fifty years of issues looks at very few of them.
   void leave(String publication, Object by) {
     final job = _asked[publication];
     if (job == null || !job.by.remove(by) || job.by.isNotEmpty || !_seen.remove(publication)) return;
-    _ahead.add(publication);
+    _asked.remove(publication)!.done.complete();
   }
 
   /// To have them before they're looked at.
@@ -91,7 +95,7 @@ class Covers {
     try {
       final b = await shelf.front(p);
       _kept[p] = b;
-      while (_kept.length > 150) {
+      while (_kept.length > 240) {
         _kept.remove(_kept.keys.first);
       }
     } on NotOffered {

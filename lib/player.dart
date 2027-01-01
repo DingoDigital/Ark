@@ -187,7 +187,7 @@ class ClipCard extends StatelessWidget {
     final look = Look.of(context), ark = Go.maybeOf(context)?.ark;
     if (ark == null) return const SizedBox.shrink();
     return ListenableBuilder(
-      listenable: Listenable.merge([ark, ark.player, ark.clouds]),
+      listenable: Listenable.merge([ark, ark.player.what, ark.clouds]),
       builder: (context, _) {
         final c = ark.clips.where((c) => c.id == id).firstOrNull, p = ark.player, open = p.id == id, going = open && p.playing;
         final out = onDrop == null ? null : IconButton(tooltip: 'Take it out of here', icon: Icon(Icons.close_rounded, size: 19, color: look.quiet), onPressed: onDrop);
@@ -228,7 +228,7 @@ class ClipCard extends StatelessWidget {
                           Row(children: [
                             Expanded(child: Text(c.title.isEmpty ? 'No name' : c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 15, fontWeight: FontWeight.w800, color: look.ink))),
                             const SizedBox(width: 8),
-                            Text([if (open && !p.ended) clock(p.at), if (top > Duration.zero) clock(top)].join(' / '), style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()])),
+                            ListenableBuilder(listenable: open ? p : p.what, builder: (context, _) => Text([if (open && !p.ended) clock(p.at), if (top > Duration.zero) clock(top)].join(' / '), style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
                             if (out == null) const SizedBox(width: 6) else out,
                           ]),
                           if (there == Whereabouts.here)

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show setEquals;
 
 import '../version.dart';
 import 'change.dart';
@@ -76,6 +75,16 @@ class Sync {
   static const _perLetter = 200;
   late final _key = secret.key('letters');
 
+  Map<String, Object?> _names(Set<String> boxed) {
+    final most = (vault.local('sync files') as List?)?.cast<String>().toSet(), last = (vault.local('sync files new') as List?) ?? const [];
+    final more = most == null || !boxed.containsAll(most) ? null : boxed.difference(most);
+    if (more == null || more.length >= 50) return {'sync files': [...boxed], if (last.isNotEmpty) 'sync files new': const <String>[]};
+    return {if (more.length != last.length) 'sync files new': [...more]};
+  }
+
+  /// Whether nobody looks at the device.
+  bool Function()? rests;
+
   Future<Round> round() async {
     await vault.settled();
     final round = Round(), key = await _key;
@@ -92,7 +101,9 @@ class Sync {
     int? gap; // the first number the box skipped
     // Pictures the box has. An Ark from before there were any passed them by:
     // it reads the box from the top, once.
-    var boxed = (vault.local('sync files') as List?)?.cast<String>().toSet();
+    // Most of their names in one list and the last few in another: what's kept
+    // is only ever added to, and the whole list after every picture is a lot.
+    var boxed = (vault.local('sync files') as List?)?.cast<String>().toSet()?..addAll([...?(vault.local('sync files new') as List?)?.cast<String>()]);
     if (boxed == null) upTo = 0;
     boxed ??= {};
     // When each device last said it was in step.
@@ -105,8 +116,7 @@ class Sync {
       return {
         'sync': {'epoch': epoch, 'upTo': held.isEmpty ? upTo : min(upTo, held.reduce(min) - 1), 'has': has, if (format > firstFormat) 'by': format, if (level > firstFormat) 'level': level},
         if (heard.isNotEmpty) 'heard': heard,
-        // Often hundreds of names, and seldom one more.
-        if (!setEquals((vault.local('sync files') as List?)?.toSet(), boxed)) 'sync files': [...boxed!],
+        ..._names(boxed!),
       };
     }
 
@@ -212,8 +222,11 @@ class Sync {
     // what's written meanwhile goes in between.
     // What playlists show and play goes in pieces, each a file by itself.
     if (!await words()) return held();
+    var pocket = 0;
     for (final name in [for (final p in vault.records.of('picture')) p.id, for (final m in vault.records.of('media')) ...((m['parts'] as List?) ?? const []).cast<String>()]) {
       if (boxed!.contains(name) || !await vault.hasFile(name)) continue;
+      // In a pocket the last few still go along; hundreds wait.
+      if ((rests?.call() ?? false) && ++pocket > 10) break;
       final bytes = await vault.file(name);
       if (bytes.length > 1000000) continue; // more than a letter holds; none is made so big
       if (!await post({'f': {'name': name, 'data': base64Encode(bytes)}})) return held();

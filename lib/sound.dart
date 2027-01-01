@@ -35,6 +35,9 @@ class Sound {
   void Function()? _done;
   AudioPlayer _player() {
     final p = AudioPlayer();
+    // By itself it asks at every frame, and so has the screen drawn 120 times a
+    // second for as long as something plays.
+    p.positionUpdater = TimerPositionUpdater(getPosition: p.getCurrentPosition, interval: const Duration(milliseconds: 200));
     p.onPositionChanged.listen((d) => _at?.call(d));
     p.onDurationChanged.listen((d) => _length?.call(d));
     p.onPlayerComplete.listen((_) => _done?.call());
@@ -105,20 +108,38 @@ class Tape extends ChangeNotifier {
     _clock
       ..reset()
       ..start();
-    _tick = Timer.periodic(const Duration(milliseconds: 120), (_) async {
-      if (now != Taping.on) return;
-      final l = await sound.level().onError((_, _) => 0);
-      levels.add(l);
-      _all.add(l);
-      if (levels.length > 200) levels.removeAt(0);
-      notifyListeners();
-    });
+    _ticking();
     _to(Taping.on);
     return null;
   }
 
+  /// Nobody sees how loud it is: it's looked at once a second, and counts for
+  /// that whole second.
+  bool _unseen = false;
+  set unseen(bool on) {
+    _unseen = on;
+    if (now == Taping.on) _ticking();
+  }
+
+  static const _beat = 120;
+  void _ticking() {
+    _tick?.cancel();
+    final each = _unseen ? 8 : 1;
+    _tick = Timer.periodic(Duration(milliseconds: _beat * each), (_) async {
+      if (now != Taping.on) return;
+      final l = await sound.level().onError((_, _) => 0);
+      for (var i = 0; i < each; i++) {
+        levels.add(l);
+        _all.add(l);
+      }
+      if (levels.length > 200) levels.removeRange(0, levels.length - 200);
+      if (!_unseen) notifyListeners();
+    });
+  }
+
   Future<void> hold() async {
     await sound.pause();
+    _tick?.cancel();
     _clock.stop();
     _to(Taping.paused);
   }
@@ -126,6 +147,7 @@ class Tape extends ChangeNotifier {
   Future<void> on() async {
     await sound.resume();
     _clock.start();
+    _ticking();
     _to(Taping.on);
   }
 
@@ -167,6 +189,15 @@ class Player extends ChangeNotifier {
   bool playing = false, ended = false;
   Duration at = Duration.zero, length = Duration.zero;
   double speed = 1;
+
+  /// What plays, apart from how far it is: that changes all the time, and
+  /// concerns only what shows it.
+  final what = ValueNotifier<(String?, bool, bool, Duration, double)>((null, false, false, Duration.zero, 1));
+  @override
+  void notifyListeners() {
+    what.value = (id, playing, ended, length, speed);
+    super.notifyListeners();
+  }
 
   /// Told once, how long it turned out to be.
   void Function(String id, Duration length)? onLength;

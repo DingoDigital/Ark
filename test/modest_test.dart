@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -180,6 +181,24 @@ void main() {
     s.shelf.hands.resting = false;
     await until(() => !d.busy);
     expect(d.done, 3);
+  });
+
+  test('hundreds opened: only the last few stay in memory, and one that is looked for now does not wait', () async {
+    final s = Seen(dir.path);
+    for (final k in issues(80)) {
+      await s.shelf.open(k);
+    }
+    expect(s.shelf.inMemory, lessThanOrEqualTo(30));
+    final h = Hands(), going = [for (var i = 0; i < 2; i++) Completer<void>()], did = <String>[];
+    for (final g in going) {
+      h.take(() => g.future).ignore();
+    }
+    h.take(() async => did.add('later')).ignore();
+    await h.take(() async => did.add('now'), first: true);
+    expect(did, ['now']);
+    for (final g in going) {
+      g.complete();
+    }
   });
 
   test('sparing the battery: one at a time', () async {

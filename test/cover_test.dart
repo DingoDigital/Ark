@@ -67,10 +67,10 @@ void main() {
     expect(s.asked.last, 'c');
     await come('y', const NotOffered());
     expect((c.bare('y'), c.of('a')?.length), (true, 1));
-    for (final p in ['c', 'd', 'x']) {
+    for (final p in ['c', 'd']) {
       await come(p);
     }
-    expect(s.asked, ['a', 'b', 'y', 'c', 'd', 'x']);
+    expect(s.asked, ['a', 'b', 'y', 'c', 'd'], reason: 'x was scrolled past, and nobody waits for it');
     expect(s.most, 2);
     // Asked for again after it went wrong.
     final w = c.want('z', here);

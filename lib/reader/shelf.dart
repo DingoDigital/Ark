@@ -39,8 +39,8 @@ class Shelf {
   /// For everything nobody is waiting for.
   final hands = Hands();
 
-  /// Goes up whenever something here came, went or was read: what's worked out
-  /// from all of it holds until then.
+  /// Goes up whenever something with titles or words in it came, went or was
+  /// read: what's worked out from all of it holds until then.
   int _turns = 0;
 
   /// Files added on this device, and how to read one. They're never fetched,
@@ -54,12 +54,14 @@ class Shelf {
     _let('${_home(publication)} packed');
     _pages.removeWhere((k, _) => k.startsWith('$publication '));
     _ownWords.remove(publication);
+    if (_caught && own.containsKey(publication)) lookInto(publication).ignore(); // so its words are found at once
   }
 
   /// The words of one's own files, by file: see told.dart.
   final _ownWords = <String, List<Para>>{};
   final _looking = <String, Future<void>>{};
   int _telling = 0;
+  bool _caught = false;
   Future<void> _turn = Future.value();
 
   /// The files of one's own that are open: whole in memory, so only a few.
@@ -77,6 +79,9 @@ class Shelf {
     _held.remove(publication);
     _open.remove(publication)?.then((v) => v._inside?.close()).ignore();
   }
+
+  /// How many publications are open in memory.
+  int get inMemory => _open.length;
 
   /// How much may be kept, in MB.
   int room = 300;
@@ -310,7 +315,10 @@ class Shelf {
 
   Future<T> _once<T>(Map<String, Future<T>> open, String key, Future<T> Function() make) {
     final had = open[key];
-    if (had != null) return had;
+    if (had != null) {
+      if (identical(open, _open) && !key.contains(' ')) _open[key] = _open.remove(key)!; // used last, kept longest
+      return had;
+    }
     final now = open[key] = make();
     now.then((_) {}, onError: (_) {
       open.remove(key);
@@ -318,6 +326,12 @@ class Shelf {
     // Going over thousands of pages mustn't keep them all in memory.
     while (identical(open, _pages) && open.length > 40) {
       open.remove(open.keys.first);
+    }
+    // Nor the list of what's in each of them. Those with a file open close it
+    // in their own way.
+    if (identical(open, _open) && open.length > 30) {
+      final light = [for (final k in open.keys) if (k != key && !k.contains(' ') && !own.containsKey(k) && !own.containsKey(_home(k))) k];
+      light.take(max(0, light.length - 24)).forEach(open.remove);
     }
     return now;
   }
@@ -507,7 +521,7 @@ class Shelf {
     final f = File('${_dir(v.key)}/$name');
     if (await f.exists()) {
       f.setLastModified(DateTime.now()).ignore(); // so the oldest go first
-      _turns++;
+      if (name.endsWith('.xhtml') && !_passagesOf.contains('${v.key.replaceAll('|', '-')}/$name')) _turns++;
       return f.readAsBytes();
     }
     Future<Uint8List> part(Volume v) async => _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()), v._base);
@@ -540,9 +554,10 @@ class Shelf {
   /// The same file may be wanted from two places at once: each writes its own
   /// part, and the last one stays.
   static var _nth = 0;
+  static final _tells = RegExp(r'((index|pack)\.json|pub\.db|\d\.xhtml)$');
   Future<void> _keep(File f, List<int> bytes) async {
     if (_shut) return;
-    _turns++;
+    if (_tells.hasMatch(f.path)) _turns++;
     _grown += bytes.length;
     final now = _write(f, bytes);
     _writing.add(now);
@@ -662,15 +677,14 @@ class Shelf {
     _grown = 0;
     if (!await Directory(folder).exists()) return;
     await _tidy((f) => !f.contains(_inWords), room);
-    await _tidy((f) => f.contains(_inWords), roomForWords);
   }
 
   int _grown = 20000000;
 
   static final _inWords = RegExp(r'[/\\]words[/\\]');
 
-  /// The words alone are small, and have a room of their own.
-  int roomForWords = 200;
+  // The words to search in aren't tidied away: they're small, he asked for them
+  // by name, and they'd be fetched again just to be dropped again.
   Future<void> _tidy(bool Function(String path) which, int room) async {
     final all = [for (final f in await Directory(folder).list(recursive: true).toList()) if (f is File && which(f.path) && !f.path.endsWith('index.json') && !f.path.endsWith('pack.json') && !f.path.endsWith('years.json') && !f.path.endsWith('cover.jpg') && !f.path.endsWith('nocover')) (f, await f.stat())]
       ..sort((a, b) => a.$2.modified.compareTo(b.$2.modified));
@@ -696,7 +710,14 @@ class Shelf {
   static const _noTitle = {'Table of Contents', 'Title Page/Publishers’ Page', 'Study Edition', 'Page Two', 'Page Thirty-Two'};
 
   /// [open], and where the EPUB doesn't say what's in it, the other file.
-  Future<Volume> full(String any) async {
+  Future<Volume> full(String any) {
+    _opened.add(_home(catalogued(any)));
+    return _full(any);
+  }
+
+  /// What somebody opened, and not only Ark for its words.
+  final _opened = <String>{};
+  Future<Volume> _full(String any) async {
     final publication = catalogued(any), v = await open(publication);
     if (v.contents.isNotEmpty || v._inside != null) return v;
     try {
@@ -712,52 +733,78 @@ class Shelf {
   /// What [f] found before, if nothing changed here since.
   Future<T> _lately<T>(Symbol what, Future<T> Function() f) async {
     if (_found[what] case (final int at, final T had) when at == _turns) return had;
-    final at = _turns, now = await f();
-    _found[what] = (at, now as Object);
-    return now;
+    // While a lot is coming in there's something new every second.
+    if (_looking.length > 1 && _foundAt[what] != null && DateTime.now().difference(_foundAt[what]!) < const Duration(seconds: 20)) return _found[what]!.$2 as T;
+    // Asked again while it's being worked out: the same answer does for both.
+    if (_finding[what] case (final int at, final Future<T> now) when at == _turns) return now;
+    final at = _turns, now = f();
+    _finding[what] = (at, now);
+    try {
+      _found[what] = (at, await now as Object);
+      _foundAt[what] = DateTime.now();
+      return await now;
+    } finally {
+      if (identical(_finding[what]?.$2, now)) _finding.remove(what);
+    }
   }
+
+  final _finding = <Symbol, (int, Object)>{}, _foundAt = <Symbol, DateTime>{};
 
   final _found = <Symbol, (int, Object)>{};
   Future<List<Titled>> _titled() async {
-    final out = <Titled>[];
-    if (!await Directory(folder).exists()) return out;
-    await for (final d in Directory(folder).list()) {
-      if (d is! Directory) continue;
-      final at = d.path.split(RegExp(r'[/\\]')).last, cut = at.lastIndexOf('-');
-      if (cut < 1) continue;
-      final key = '${at.substring(0, cut)}|${at.substring(cut + 1)}';
+    final (out, packed) = await _titlesIn(folder);
+    for (final key in packed) {
+      if (!JwPub.can) break;
       try {
-        final light = File('${d.path}/index.json');
-        if (await light.exists()) {
-          for (final t in (jsonDecode(await light.readAsString()) as Map)['toc'] as List) {
-            out.add(Titled(key, (t as List)[1] as String, t[0] as int));
-          }
-        } else if (JwPub.can && await File('${d.path}/pack.json').exists() && await File('${d.path}/pub.db').exists()) {
-          out.addAll((await _packed(key, read: false)).contents.map((e) => Titled(key, e.title, e.document)));
-        }
+        out.addAll((await _packed(key, read: false)).contents.map((e) => Titled(key, e.title, e.document)));
       } catch (_) {} // one that's damaged is fetched again when it's opened
     }
     return out..removeWhere((t) => _noTitle.contains(t.title));
   }
+
+  /// Beside the screen: there may be thousands. Also which of them are JW
+  /// Library's own file, and have to be asked themselves.
+  static Future<(List<Titled>, List<String>)> _titlesIn(String folder) => Isolate.run(() {
+        final out = <Titled>[], packed = <String>[], all = Directory(folder);
+        if (!all.existsSync()) return (out, packed);
+        for (final d in all.listSync()) {
+          final at = d.path.split(RegExp(r'[/\\]')).last, cut = at.lastIndexOf('-');
+          if (d is! Directory || cut < 1) continue;
+          final key = '${at.substring(0, cut)}|${at.substring(cut + 1)}', light = File('${d.path}/index.json');
+          try {
+            if (light.existsSync()) {
+              for (final t in (jsonDecode(light.readAsStringSync()) as Map)['toc'] as List) {
+                out.add(Titled(key, (t as List)[1] as String, t[0] as int));
+              }
+            } else if (File('${d.path}/pack.json').existsSync() && File('${d.path}/pub.db').existsSync()) {
+              packed.add(key);
+            }
+          } catch (_) {} // one that's damaged is fetched again when it's opened
+        }
+        return (out, packed);
+      });
 
   Index<Para>? _passages;
 
   /// The words of the articles read here lately, paragraph by paragraph.
   Future<Index<Para>> passages() => _lately(#passages, _passed);
   Future<Index<Para>> _passed({int most = 200}) async {
-    final files = <(DateTime, String)>[], names = {for (final t in await titles()) if (t.document != null) '${t.publication} ${t.document}': t.title};
-    if (await Directory(folder).exists()) {
-      await for (final f in Directory(folder).list(recursive: true)) {
-        if (f is File && RegExp(r'[/\\][A-Za-z0-9-]+-\d+[/\\]\d+\.xhtml$').hasMatch(f.path)) files.add(((await f.stat()).modified, f.path));
-      }
-    }
-    files.sort((a, b) => b.$1.compareTo(a.$1));
-    final paths = [for (final f in files.take(most)) f.$2];
+    final names = {for (final t in await titles()) if (t.document != null) '${t.publication} ${t.document}': t.title}, paths = await _readLately(folder, most);
     if (_passages != null && _passagesOf == paths.join()) return _passages!;
     final (all, pile) = paths.isEmpty ? (const <Para>[], Pile(const [])) : await _readAll(paths, names);
     _passagesOf = paths.join();
     return _passages = Index.of(all, pile);
   }
+
+  static Future<List<String>> _readLately(String folder, int most) => Isolate.run(() {
+        final files = <(DateTime, String)>[], page = RegExp(r'[/\\][A-Za-z0-9-]+-\d+[/\\]\d+\.xhtml$');
+        if (!Directory(folder).existsSync()) return const [];
+        for (final f in Directory(folder).listSync(recursive: true)) {
+          if (f is File && page.hasMatch(f.path)) files.add((f.statSync().modified, f.path));
+        }
+        files.sort((a, b) => b.$1.compareTo(a.$1));
+        return [for (final f in files.take(most)) f.$2];
+      });
 
   String _passagesOf = '';
   static Future<(List<Para>, Pile)> _readAll(List<String> paths, Map<String, String> names) => Isolate.run(() {

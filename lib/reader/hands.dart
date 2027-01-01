@@ -12,7 +12,7 @@ class Hands {
   Future<bool> Function()? saves;
   static const few = 2;
   final int most;
-  final _line = <({Object? key, void Function() go})>[];
+  final _line = <({Object? key, bool first, void Function() go})>[];
   int _busy = 0;
   bool _sparing = false, _resting = false;
   DateTime? _asked;
@@ -39,21 +39,25 @@ class Hands {
       _next();
     }
 
-    final it = (key: key, go: go);
+    final it = (key: key, first: first, go: go);
     first ? _line.insert(0, it) : _line.add(it);
     _next();
     return done.future;
   }
 
-  /// Somebody waits for [key] now.
+  /// Somebody waits for [key] now: it goes before the others, and beside them
+  /// if they're all still busy.
   void hurry(Object key) {
     final i = _line.indexWhere((j) => j.key == key);
-    if (i > 0) _line.insert(0, _line.removeAt(i));
+    if (i < 0) return;
+    final it = _line.removeAt(i);
+    _line.insert(0, (key: it.key, first: true, go: it.go));
+    _next();
   }
 
   void _next() {
     if (_line.isNotEmpty && !_resting) _look();
-    while (!_resting && _line.isNotEmpty && _busy < (_sparing ? 1 : most)) {
+    while (!_resting && _line.isNotEmpty && _busy < (_sparing ? 1 : most) + (_line.first.first ? 1 : 0)) {
       _busy++;
       _line.removeAt(0).go();
     }
