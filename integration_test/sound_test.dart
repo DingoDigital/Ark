@@ -19,9 +19,16 @@ void main() {
   const code = SoundCode(), rate = 44100;
 
   testWidgets('sound goes into a file and comes out the same', (t) async {
-    final dir = await getTemporaryDirectory(), path = '${dir.path}/tone.aac', file = await code.begin(path, rate);
     // ignore: avoid_print
     void at(String s) => print('SOUND $s');
+    at('at the start');
+    // Asked for apart, so it's clear which of the two doesn't answer.
+    final dir = await getTemporaryDirectory().timeout(const Duration(seconds: 30), onTimeout: () {
+      at('the folder never came');
+      return Directory.systemTemp;
+    });
+    at('folder ${dir.path}');
+    final path = '${dir.path}/tone.aac', file = await code.begin(path, rate).timeout(const Duration(seconds: 60));
     at('begun');
     // Ten seconds: a tone, silent from the fourth second to the sixth.
     for (var s = 0; s < 80; s++) {
