@@ -22,7 +22,7 @@ Build the branch before every push to `main`: two tries of 0.15.2 stopped at the
  TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
 (the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
-**0.15.4** (CHANGELOG 114 to 121) is on the working branch and waits for his word. Its recorder (NOTES "Recording, and words from speech") adds
+**0.15.4** (CHANGELOG 114 to 134) went to `main` on his word of 2027-01-01. Open: in the iPhone build the first test in the simulator hung (run 53207006009), cause not known yet. Its recorder (NOTES "Recording, and words from speech") adds
 parts that aren't Dart: run Build by hand with "sound" ticked after changing them.
 
 ## The deep dive on battery and efficiency, in short (0.15.4)

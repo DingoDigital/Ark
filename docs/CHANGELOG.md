@@ -291,26 +291,26 @@
    once (`test/january_test.dart`).
 114. [x] 2027-01-01 (0.15.4). "deep dive: battery life and efficiency": any amount may be asked for, and it's done bit by bit; what was asked for is
    remembered and goes on by itself (`lib/reader/hands.dart`, NOTES "Battery", `test/modest_test.dart`, `test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`).
-115. [~] The link window: publications that wouldn't load (a second try by itself, "Try again", own files that were put away meanwhile,
+115. [x] -> 0.15.4, 2027-01-01. The link window: publications that wouldn't load (a second try by itself, "Try again", own files that were put away meanwhile,
    titles that led to issues there never were); editing a reference in place, from a right click or a long tap, with the steps up
    (article, issue, year, magazine, all; verse, chapter, book, Bible) and its words below without touching the link.
-116. [~] Tab puts in a real tab.
-117. [~] Part a, b or c of a verse, by a rule; not sure means all of it, and the letter stays in the name.
-118. [~] Every usual way of writing a reference to a publication, without false hits; Watchtowers whose pages run through the year.
-119. [~] The grey box in the link window no longer comes over the bar at the foot; a highlight that has a note says it with a pencil.
-120. [~] "look at googles recorder app … imitate": words while recording and for recordings that are there, voices, search, editing, cutting,
+116. [x] -> 0.15.4, 2027-01-01. Tab puts in a real tab.
+117. [x] -> 0.15.4, 2027-01-01. Part a, b or c of a verse, by a rule; not sure means all of it, and the letter stays in the name.
+118. [x] -> 0.15.4, 2027-01-01. Every usual way of writing a reference to a publication, without false hits; Watchtowers whose pages run through the year.
+119. [x] -> 0.15.4, 2027-01-01. The grey box in the link window no longer comes over the bar at the foot; a highlight that has a note says it with a pencil.
+120. [x] -> 0.15.4, 2027-01-01. "look at googles recorder app … imitate": words while recording and for recordings that are there, voices, search, editing, cutting,
    favourites, sharing (`lib/recording.dart`, `lib/ears.dart`, `lib/said.dart`, `packages/sound_code`).
-121. [~] "allow an audio recording to be started from within a study … a popup window … that you can maximize": Record in a study's +, and the small window.
-122. "work down the planner": [~] read beside write (`lib/twin.dart`). "why is there two ways to access library": Ark's own bar leads each half, no second switch.
-123. [~] Catch a thought: share words, links and pictures to Ark, hold its icon, Ctrl+Alt+A on Windows; all in the Inbox (`lib/catching.dart`).
-124. [~] "a seamless way to be editing a note while being able to navigate elsewhere": Take it along, the editor in a small window over every page (`lib/along.dart`).
-125. [~] "add more animations… like the highlight being drawn": another colour flows over a highlight and one that's taken off is wiped away (`Strokes`), a tick is written (`Tick`), a bookmark drops in (`Drop`), a verse flies into the study beside or over the page (`lib/flight.dart`).
-126. [~] No Scripture bubble under + in the format bar: the link button does both (words or a bubble).
-127. [~] Sticky notes open to read: a reference opens, a tick ticks. A tap anywhere else starts the writing until it's closed. No switch (Luca: too busy).
-128. [~] A note or sticky note in a study has two looks: with everything in it (`NotePart`), or only a link (`Pin`); both in `lib/slips.dart`.
-129. [~] Planner `templates`: a new study starts from a pattern, and any study can be one (`lib/patterns.dart`).
-130. [~] Planner `recovery-sheet`: the recovery key as a page to print or save, with a code; a phone that joins, or lost its key, scans it (`lib/out/sheet.dart`).
-131. [~] Planner `look-up`: a line can be a question; all of them on Home and in one list, with their answers (`lib/asked.dart`).
-132. [~] Planner `meeting-prep`: a week's parts with their text, his notes and boxes, ticked when prepared; large letters at the meeting; first on Home on the day (`lib/prepare.dart`).
-133. [~] Planner `locked-folder`: one folder that asks for a finger each time, kept out of every list, search and Home, closed when it's left (`lib/shut.dart`).
-134. [~] Planner `restore-guard`: when a device's last backup is over an hour old, a new one is asked for before a file to restore is made. `own-files-names`: a shared note says "From a file of mine", never the file's name (my pick; Luca can still say otherwise).
+121. [x] -> 0.15.4, 2027-01-01. "allow an audio recording to be started from within a study … a popup window … that you can maximize": Record in a study's +, and the small window.
+122. "work down the planner": [x] -> 0.15.4, 2027-01-01. read beside write (`lib/twin.dart`). "why is there two ways to access library": Ark's own bar leads each half, no second switch.
+123. [x] -> 0.15.4, 2027-01-01. Catch a thought: share words, links and pictures to Ark, hold its icon, Ctrl+Alt+A on Windows; all in the Inbox (`lib/catching.dart`).
+124. [x] -> 0.15.4, 2027-01-01. "a seamless way to be editing a note while being able to navigate elsewhere": Take it along, the editor in a small window over every page (`lib/along.dart`).
+125. [x] -> 0.15.4, 2027-01-01. "add more animations… like the highlight being drawn": another colour flows over a highlight and one that's taken off is wiped away (`Strokes`), a tick is written (`Tick`), a bookmark drops in (`Drop`), a verse flies into the study beside or over the page (`lib/flight.dart`).
+126. [x] -> 0.15.4, 2027-01-01. No Scripture bubble under + in the format bar: the link button does both (words or a bubble).
+127. [x] -> 0.15.4, 2027-01-01. Sticky notes open to read: a reference opens, a tick ticks. A tap anywhere else starts the writing until it's closed. No switch (Luca: too busy).
+128. [x] -> 0.15.4, 2027-01-01. A note or sticky note in a study has two looks: with everything in it (`NotePart`), or only a link (`Pin`); both in `lib/slips.dart`.
+129. [x] -> 0.15.4, 2027-01-01. Planner `templates`: a new study starts from a pattern, and any study can be one (`lib/patterns.dart`).
+130. [x] -> 0.15.4, 2027-01-01. Planner `recovery-sheet`: the recovery key as a page to print or save, with a code; a phone that joins, or lost its key, scans it (`lib/out/sheet.dart`).
+131. [x] -> 0.15.4, 2027-01-01. Planner `look-up`: a line can be a question; all of them on Home and in one list, with their answers (`lib/asked.dart`).
+132. [x] -> 0.15.4, 2027-01-01. Planner `meeting-prep`: a week's parts with their text, his notes and boxes, ticked when prepared; large letters at the meeting; first on Home on the day (`lib/prepare.dart`).
+133. [x] -> 0.15.4, 2027-01-01. Planner `locked-folder`: one folder that asks for a finger each time, kept out of every list, search and Home, closed when it's left (`lib/shut.dart`).
+134. [x] -> 0.15.4, 2027-01-01. Planner `restore-guard`: when a device's last backup is over an hour old, a new one is asked for before a file to restore is made. `own-files-names`: a shared note says "From a file of mine", never the file's name (my pick; Luca can still say otherwise).
