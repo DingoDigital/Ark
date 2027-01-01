@@ -17,7 +17,9 @@ Left, and why: the first opening of Library and Bible takes one long picture (on
 nothing for one press; the caret on a line with a card is drawn at its right edge; a first picture of a large note (~200 ms
 in debug) is the layout itself.
 
-**0.15.1** (CHANGELOG 98 to 110). TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
+**0.15.1** (build 55, CHANGELOG 98 to 110) and **0.15.2** (build 61, 111 and 112) are out.
+Build the branch before every push to `main`: two tries of 0.15.2 stopped at the check, on things only a slow machine shows.
+ TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
 (the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
 ## The two deep dives of 2027-01-01, in short (0.15.2)
