@@ -227,10 +227,7 @@ jobs:
           target: google_apis
           arch: x86_64
           disable-animations: true
-          script: |
-            (while true; do adb shell pm grant com.dingo.ark android.permission.RECORD_AUDIO 2>/dev/null; sleep 1; done) & echo $! > grant.pid
-            flutter test integration_test/sound_test.dart -d emulator-5554 --reporter expanded; echo $? > sound.code
-            kill $(cat grant.pid); exit $(cat sound.code)
+          script: sh tool/sound_android.sh
 
   sound-windows:
     if: inputs.sound

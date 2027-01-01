@@ -20,18 +20,24 @@ void main() {
 
   testWidgets('sound goes into a file and comes out the same', (t) async {
     final dir = await getTemporaryDirectory(), path = '${dir.path}/tone.aac', file = await code.begin(path, rate);
+    // ignore: avoid_print
+    void at(String s) => print('SOUND $s');
+    at('begun');
     // Ten seconds: a tone, silent from the fourth second to the sixth.
     for (var s = 0; s < 80; s++) {
       await code.add(file, Uint8List.sublistView(Int16List.fromList([for (var i = 0; i < 5512; i++) s >= 32 && s < 48 ? 0 : (sin((s * 5512 + i) * 2 * pi * 440 / rate) * 12000).round()])));
     }
+    at('added');
     // Before it's finished it can be read already: nothing is lost if Ark is closed then.
     expect(intoM4a(File(path).readAsBytesSync())?.length ?? Duration.zero, greaterThan(const Duration(seconds: 3)), reason: 'it was ${File(path).lengthSync()} bytes');
     await code.end(file);
+    at('ended');
     final m = intoM4a(File(path).readAsBytesSync())!;
     expect(m.length.inMilliseconds, closeTo(10000, 250));
     // ignore: avoid_print
     print('SOUND file: ${m.bytes.length} bytes for ${m.length}');
     final f = await code.open(m.bytes);
+    at('opened');
     expect(f.length.inMilliseconds, closeTo(10000, 250));
     double loud(Uint8List b) => loudest(Int16List.sublistView(b));
     Future<Uint8List> part(int a, int z) => code.read(f.id, Duration(milliseconds: a), Duration(milliseconds: z));

@@ -81,9 +81,13 @@ private class ToFile(path: String, private val rate: Int, bits: Int) {
 
     fun add(pcm: ByteArray) {
         var at = 0
+        var idle = 0
         while (at < pcm.size) {
             val i = codec.dequeueInputBuffer(WAIT)
+            // Said, and not waited for without end, if the system takes nothing any more.
+            if (i < 0 && ++idle > 500) throw IllegalStateException("the system stopped taking sound")
             if (i >= 0) {
+                idle = 0
                 val b = codec.getInputBuffer(i)!!
                 b.clear()
                 val n = minOf(b.remaining(), pcm.size - at)
