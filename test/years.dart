@@ -521,7 +521,7 @@ class Years {
         final choice = good.isEmpty ? pick(c.choices).value : pick(good);
         await a.settle(c, choice);
         // Chosen one way here and the other way there: then this choice counts.
-        if (good.isEmpty) out.make(d.known, k, '$choice');
+        if (good.isEmpty && choice is String) out.make(d.known, k, choice);
       }
     }
     check(d, when);
@@ -564,7 +564,10 @@ class Years {
           if (!(gone && apart)) bad('${d.n} $when: $what is "${v.isEmpty ? 'gone' : 'there'}", should be ${[for (final h in heads) h.value.isEmpty ? 'gone' : 'there']}');
         }
       } else if (!heads.any((h) => h.value == v) && !(heads.any((h) => h.value.isEmpty) && d.known[what]!.any((n) => out.all[n]!.value == v))) {
-        bad('${d.n} $when: $what is "$v", should be ${[for (final h in heads) h.value]}');
+        // With a clock that's days off the older one can stay in front, as long
+        // as the newer ones are kept beside it.
+        final beside = (what.endsWith(' text') || what.endsWith(' title')) && heads.every((h) => texts.contains(h.value)) && d.known[what]!.any((n) => out.all[n]!.value == v);
+        if (!beside) bad('${d.n} $when: $what is "$v", should be ${[for (final h in heads) h.value]}');
       } else if (heads.length > 1 && (what.endsWith(' text') || what.endsWith(' title')) && !open.contains('n $id here')) {
         for (final h in heads) {
           // One that was known and written over elsewhere is no second version.
@@ -600,7 +603,7 @@ class Years {
     // nothing in the backup tells that it ever was restored.
     final blind = to == d && d.fresh && d.ark.vault.local('handed ${got.source}') != null && _fewLeft(d);
     if (blind && d.brought.isNotEmpty) unsure++;
-    if (to == d) d.fresh = false;
+    if (to == d && !blind) d.fresh = false;
     if (to != d || blind) {
       final shows = d.library.shows(), there = arkShows(to.ark);
       for (final e in know.entries) {

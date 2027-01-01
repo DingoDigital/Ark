@@ -146,10 +146,12 @@ Future<void> handed(Vault vault, {required String source, required Holding holdi
     });
 
 /// Whether [now] was built on what Ark [handed] over: of what that file
-/// brought or changed, more is there than is still the old way. A note or a
-/// highlight that only that file could have given it settles a tie; a tag or a
-/// bookmark doesn't, those are made again by hand. If it brought nothing, but lacks what was written since it was made, and all of that is
-/// away, it was restored late.
+/// brought or changed, more is there than is still the old way.
+/// A note or a highlight that only that file could have given it settles a
+/// tie, and then what was written since the file was made and is away counts
+/// too. A tag or a bookmark doesn't settle one: those are made again by hand.
+/// If the file brought nothing, but all that was written since is away, it was
+/// restored late.
 /// Unsure means no: the worst that does is ask Luca something.
 bool _restored(Holding now, Holding handed, Holding before) {
   var yes = 0, no = 0, away = 0, there = 0, only = false;
@@ -177,7 +179,7 @@ bool _restored(Holding now, Holding handed, Holding before) {
   for (final key in before.keys) {
     if (!handed.containsKey(key) && !key.startsWith('place/')) now.containsKey(key) ? there++ : away++;
   }
-  return yes > no || only && yes == no || yes + no + there == 0 && away > 0;
+  return yes > no || only && yes + away >= no + there || yes + no + there == 0 && away > 0;
 }
 
 Edit _edit(String key, Map<String, Object?> fields) {
