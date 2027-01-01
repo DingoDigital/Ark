@@ -9,6 +9,7 @@ import 'package:ark/jw/backup.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/vault/change.dart' show Change, Conflict, canonical;
 import 'package:ark/vault/intake.dart';
+import 'package:ark/vault/keys.dart' show randomBytes;
 import 'package:ark/vault/sync.dart';
 import 'package:sqlite3/sqlite3.dart' as sql;
 
@@ -43,6 +44,9 @@ class Outside {
 
   /// Those of a second note that was kept beside the first.
   final beside = <int>{};
+
+  /// Written in a JW Library and replaced there by a file made before them.
+  final replaced = <int>{};
 
   /// Whose each one is.
   final by = <int, Known>{};
@@ -225,7 +229,7 @@ class Years {
   final wrong = <String>[];
 
   /// Kept as two although only one was wanted.
-  int twice = 0, asked = 0, needless = 0, came = 0, restored = 0, files = 0, days = 0, unsure = 0;
+  int twice = 0, asked = 0, needless = 0, came = 0, restored = 0, files = 0, days = 0, unsure = 0, tags = 0;
   late Directory dir;
   late Box box;
   final devices = <Device>[];
@@ -243,6 +247,8 @@ class Years {
 
   Future<void> begin() async {
     dir = Directory.systemTemp.createTempSync('years');
+    final names = Random(seed * 7919);
+    Ark.ids = (n) => Uint8List.fromList([for (var i = 0; i < n; i++) names.nextInt(256)]);
     box = Box(r);
     for (var i = 0; i < 3; i++) {
       final l = Library('JW $i', dir.path)..begin(), d = Device(i, l, '${dir.path}/ark$i');
@@ -285,6 +291,7 @@ class Years {
       d.library.db.close();
     }
     clear(dir);
+    Ark.ids = randomBytes;
   }
 
   String _said(Device d, String what) {
@@ -533,7 +540,7 @@ class Years {
         final choice = good.isEmpty ? pick(c.choices).value : pick(good);
         await a.settle(c, choice);
         // Chosen one way here and the other way there: then this choice counts.
-        if (good.isEmpty && choice is String) out.make(d.known, k, choice);
+        if (good.isEmpty && choice is! List) out.make(d.known, k, '$choice');
       }
     }
     check(d, when);
@@ -586,11 +593,18 @@ class Years {
           // Nor is what was deleted, when what another wrote keeps the note.
           if (d.known['n $id here']?.any((n) => out.all[n]!.aware!.contains(h.n) && out.all[n]!.value.isEmpty) ?? false) continue;
           if (out.old(h, heads) || out.beside.any((n) => out.all[n]!.value == h.value)) continue;
+          // Then it's at least among the note's earlier versions.
+          if (out.replaced.contains(h.n) || h.past.any(out.replaced.contains)) {
+            if (d.ark.records.since(const {}).any((c) => c.id == id && (c.fields['text'] == h.value || c.fields['title'] == h.value))) continue;
+          }
           if (h.value.trim().isNotEmpty && !texts.contains(h.value)) bad('${d.n} $when: "${h.value}" of $what was lost');
         }
       }
       if (open.contains(what)) continue;
       // Settled: one version from here on.
+      // A place isn't asked about: of two it shows the one chosen last, and which that is can
+      // change until it has heard of everything.
+      if (what.endsWith(' spot') && heads.length > 1) continue;
       if (!open.contains(what) && (heads.length > 1 || heads.single.value != v)) out.make(d.known, what, v);
       if (wrong.length > 4) return;
     }
@@ -620,6 +634,12 @@ class Years {
     if (to == d && !blind) d.fresh = false;
     if (to != d || blind) {
       final shows = d.library.shows(), there = arkShows(to.ark);
+      // Nor whether a tag was taken off there, or came off with an old file.
+      for (final k in to.known.keys.where((k) => k[0] == 't').toList()) {
+        if (!alive(k, shows) || !alive(k, there) || shows[k] != null || there[k] != null || out.heads(to.known[k]).every((h) => h.value.isEmpty)) continue;
+        out.make(to.known, k, '');
+        tags++;
+      }
       for (final e in know.entries) {
         // Unless it had seen it there before, and now it isn't.
         if (to.known.containsKey(e.key) && (shows[e.key] ?? '').isEmpty && (there[e.key] ?? '').isEmpty && alive(e.key, there)) (to.known[e.key] ??= {}).addAll(e.value);
@@ -661,6 +681,9 @@ class Years {
     // He was told to make a backup first. What's newer than that is replaced.
     final own = l.own(), had = l.shows();
     l.restore(m.file);
+    for (final e in l.known.entries) {
+      out.replaced.addAll(e.value.difference(m.known[e.key] ?? const {}));
+    }
     d.brought = {for (final e in l.shows().entries) if (had[e.key] != e.value) e.key: e.value};
     restored++;
     d.fresh = true;

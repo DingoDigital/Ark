@@ -37,7 +37,11 @@ part tells "later" from "at the same time" without trusting clocks.
 - The same field changed apart: a question for Luca (`Rule.ask`). Times,
   place titles, tags on a note and settings: the later one (`Rule.latest`).
 - Deleted here, edited there without knowing: a question. Merely still
-  having the old one is no disagreement: deleted stays deleted.
+  having the old one is no disagreement: deleted stays deleted. Nor is saying once more what
+  was deleted. Writing in something that's in question keeps it.
+- Words that another version knew and replaced are no version of their own, even if a second
+  Ark takes in the same old backup later (`Record._unreplaced`). So nothing old comes back.
+- Where a note is, is one thing: its verse and highlight follow its place (`Record._along`).
 - Bookmarks and what else can't be merged: only the main device's count
   (`Rule.primary`), unless he picks another on the Questions page.
 
@@ -47,7 +51,17 @@ own last one, by date: there then and gone now = deleted; never there = says
 nothing. 10 or more gone, and over a fifth of everything: asks first.
 What Ark last made for it is remembered. If the next backup holds things only
 that file could have brought, it was restored, and that JW Library is known
-to have seen all of it. When unsure: no. The worst that does is ask.
+to have seen all of it. When unsure: no. The worst that does is ask, or keep what was deleted.
+A backup, its file and the memory of it are saved in one go, and one backup at a time.
+One dated over a month ahead (a wrong clock) doesn't make the later ones "older".
+A note that Ark knows elsewhere only through another JW Library stays put in the file until the
+Ark it was moved in has been heard of.
+
+**Years of use** (`test/years.dart`): three Arks, three JW Libraries, a bad line, wrong clocks,
+backups through the wrong device, files restored late or never, all at random but repeatable, next to
+an outside record of every version that knows nothing of how Ark works. After every step Ark must
+show the newest and have lost nothing. `SEEDS=100-120 DAYS=60 flutter test test/years_test.dart`.
+Run it after any change to `lib/vault` or `lib/jw`.
 
 ## The mailbox (`relay/`, Cloudflare Worker `ark-relay`)
 - Address and password are derived from the key; the Worker keeps only a

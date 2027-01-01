@@ -404,7 +404,7 @@ class Ark extends ChangeNotifier {
   }
 
   Future<void> _open(Secret secret, String? device) async {
-    final id = device ?? [for (final b in randomBytes(5)) b.toRadixString(16).padLeft(2, '0')].join();
+    final id = device ?? [for (final b in ids(5)) b.toRadixString(16).padLeft(2, '0')].join();
     final v = await Vault.open(_file.path, secret, device: id);
     if (device == null) await keys.write(jsonEncode({'secret': base64Encode(secret.bytes), 'device': id}));
     _vault = v;
@@ -475,7 +475,11 @@ class Ark extends ChangeNotifier {
     notifyListeners();
   }
 
-  static String newId() => _guid(randomBytes(16));
+  static String newId() => _guid(ids(16));
+
+  /// Where new names come from; a test that must be the same each time has its own.
+  @visibleForTesting
+  static Uint8List Function(int) ids = randomBytes;
   static String _guid(Uint8List b) {
     b[6] = b[6] & 15 | 64;
     b[8] = b[8] & 63 | 128;
