@@ -735,6 +735,8 @@ void main() {
         await settle(t);
         await t.tap(find.text('Bible').hitTestable().last);
         await settle(t);
+        if (find.byTooltip('Write beside it').hitTestable().evaluate().isEmpty) await t.tap(find.text('Ge').hitTestable().first);
+        await settle(t);
         await t.tap(find.byTooltip('Write beside it').hitTestable());
         await shot(t, '$name-95d-twin-write');
         await t.tap(find.text('New study').hitTestable().first);

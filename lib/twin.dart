@@ -6,7 +6,6 @@ import 'ark.dart';
 
 import 'look.dart';
 import 'motion.dart';
-import 'parts.dart';
 import 'rich.dart' show Part;
 
 /// What the second half of the window is for.
@@ -154,15 +153,13 @@ class _HalvesState extends State<Halves> with SingleTickerProviderStateMixin {
   }
 }
 
-/// The second half: a small bar with where to start, and its own pages.
+/// The second half: its own pages, and a way to close it.
 class SecondHalf extends StatelessWidget {
-  const SecondHalf({super.key, required this.nav, required this.half, required this.at, required this.onAt, required this.onClose, required this.start});
+  const SecondHalf({super.key, required this.nav, required this.at, required this.onClose, required this.start});
   final GlobalKey<NavigatorState> nav;
-  final Half half;
 
-  /// Which of the first pages: the Bible or the library.
+  /// Which of the first pages: the Bible or the library. Ark's own bar chooses it.
   final ValueNotifier<int> at;
-  final ValueChanged<int> onAt;
   final VoidCallback onClose;
   final Widget Function(int at) start;
 
@@ -175,21 +172,8 @@ class SecondHalf extends StatelessWidget {
         SafeArea(
           bottom: false,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 6, 0),
-            child: Row(children: [
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: half == Half.reads
-                      ? ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 280),
-                          child: ValueListenableBuilder(valueListenable: at, builder: (context, now, _) => Segments(all: const [(0, 'Bible', Icons.menu_book_outlined), (1, 'Library', Icons.auto_stories_outlined)], chosen: now, onPick: onAt)),
-                        )
-                      : Pill('All notes', icon: Icons.sticky_note_2_outlined, onTap: () => onAt(0)),
-                ),
-              ),
-              IconButton(tooltip: 'Close this half', icon: const Icon(Icons.close_rounded), onPressed: onClose),
-            ]),
+            padding: const EdgeInsets.fromLTRB(12, 4, 6, 0),
+            child: Align(alignment: Alignment.centerRight, child: SizedBox.square(dimension: 36, child: IconButton(tooltip: 'Close this half', padding: EdgeInsets.zero, iconSize: 20, icon: const Icon(Icons.close_rounded), onPressed: onClose))),
           ),
         ),
         Expanded(

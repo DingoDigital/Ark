@@ -295,6 +295,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   bool _halved = false, _inSecond = false;
   GlobalKey<NavigatorState> _secondNav = GlobalKey();
   final _secondAt = ValueNotifier(0);
+  final _besideNotes = GlobalKey<NotesPageState>();
+  NotesPageState? get _notesNow => (_toSecond(Half.writes) ? _besideNotes : _notes).currentState;
   Widget? _pane;
 
   /// While there are two, reading goes to the left and writing to the right,
@@ -304,11 +306,6 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void _read(Widget page) => _toSecond(Half.reads) ? _besides(page) : _push(page);
 
   void _halve(Half h) {
-    void first(int i) {
-      _secondNav.currentState?.popUntil((r) => r.isFirst);
-      _secondAt.value = i;
-    }
-
     if (_tab == Tab.bible && h == Half.writes) _bible.currentState?.stay();
     setState(() {
       _second = h;
@@ -317,11 +314,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       _inSecond = true;
       _pane = SecondHalf(
         nav: _secondNav,
-        half: h,
         at: _secondAt,
-        onAt: first,
         onClose: _unhalve,
-        start: (i) => h == Half.writes ? NotesPage(ark: ark) : i == 0 ? BibleTab(ark: ark) : LibraryPage(ark: ark),
+        start: (i) => h == Half.writes ? NotesPage(key: _besideNotes, ark: ark) : i == 0 ? BibleTab(ark: ark) : LibraryPage(ark: ark),
       );
     });
   }
@@ -335,7 +330,20 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   /// Something to write: on a phone it has all of the screen.
   void _edit(Widget page) => _toSecond(Half.writes) ? _besides(page) : MediaQuery.sizeOf(context).shortestSide < 600 ? _wide(page) : _push(page);
 
+  /// The tab of what's in the second half, if there is one.
+  Tab? get _secondTab => !_halved ? null : _second == Half.writes ? Tab.notes : _secondAt.value == 0 ? Tab.bible : Tab.library;
+
   void _go(Tab t, {bool search = false}) {
+    // With two halves, the one that's for this has it: the other stays as it is.
+    if (_toSecond(Half.writes) && t == Tab.notes || _toSecond(Half.reads) && (t == Tab.bible || t == Tab.library)) {
+      _secondNav.currentState?.popUntil((r) => r.isFirst);
+      setState(() {
+        _secondAt.value = t == Tab.library ? 1 : 0;
+        _inSecond = true;
+      });
+      if (search) WidgetsBinding.instance.addPostFrameCallback((_) => _notesNow?.search());
+      return;
+    }
     // The tab that's open again: back to its start.
     if (t == _tab && !search) _navs[t]!.currentState?.popUntil((r) => r.isFirst);
     // Settings always opens on its own first page, not where it was left.
@@ -348,7 +356,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       _tab = t;
       _seen.add(t);
     });
-    if (search) WidgetsBinding.instance.addPostFrameCallback((_) => _notes.currentState?.search());
+    if (search) WidgetsBinding.instance.addPostFrameCallback((_) => _notesNow?.search());
   }
 
   /// What doesn't fit in the bar of a phone.
@@ -511,7 +519,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
             _go(Tab.notes);
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _navs[Tab.notes]!.currentState?.popUntil((r) => r.isFirst);
-              _notes.currentState?.only(t);
+              _notesNow?.only(t);
             });
           })),
           child: Halves(ark: ark, second: _second, pane: _pane == null ? null : Listener(key: ObjectKey(_secondNav), behavior: HitTestBehavior.translucent, onPointerDown: (_) => _inSecond = true, child: _pane), main: Listener(behavior: HitTestBehavior.translucent, onPointerDown: (_) => _inSecond = false, child: FadeTransition(opacity: _come.drive(CurveTween(curve: Curves.easeOut)), child: IndexedStack(index: _tab.index, children: [
@@ -611,6 +619,14 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                               ),
                             ),
                           ),
+                          // And what the other half has, a little quieter.
+                          if (_secondTab case final s? when s != _tab)
+                            Positioned.fill(
+                              child: Align(
+                                alignment: Alignment(0, s.index / (tabs.length - 1) * 2 - 1),
+                                child: FractionallySizedBox(heightFactor: 1 / tabs.length, child: Align(alignment: Alignment.topCenter, child: Padding(padding: EdgeInsets.only(top: low ? 3 : 10), child: Container(key: const ValueKey('second pill'), width: tight ? 68 : 84, height: low ? 38 : 50, decoration: BoxDecoration(border: Border.all(color: look.railOn, width: 2), borderRadius: BorderRadius.circular(low ? 19 : 25)))))),
+                              ),
+                            ),
                           Column(children: [
                           for (final (i, (off, on, name)) in tabs.indexed)
                             Semantics(

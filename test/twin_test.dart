@@ -1,6 +1,9 @@
 import 'package:ark/bubble.dart';
 import 'package:ark/chapter.dart';
+import 'package:ark/home.dart' show BibleTab;
+import 'package:ark/library.dart';
 import 'package:ark/mark_bar.dart';
+import 'package:ark/notes.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/twin.dart';
 import 'package:ark/writing.dart';
@@ -87,6 +90,17 @@ void main() {
     await settle(t);
     expect(find.descendant(of: half, matching: find.byType(ChapterPage)), findsWidgets);
 
+    // Ark's own bar leads the reading half; the study stays.
+    await t.tap(find.byKey(const ValueKey('tab Library')));
+    await settle(t);
+    expect(find.descendant(of: half, matching: find.byType(LibraryPage)), findsOneWidget);
+    expect(find.byKey(const ValueKey('second pill')), findsOneWidget);
+    expect(editor.hitTestable(), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('tab Bible')));
+    await settle(t);
+    expect(find.descendant(of: half, matching: find.byType(BibleTab)), findsOneWidget);
+    expect(editor.hitTestable(), findsOneWidget);
+
     // The line between them is dragged, and remembered.
     final was = t.getRect(half).width;
     await t.timedDragFrom(Offset(t.getRect(half).right + 7, 400), const Offset(-80, 0), const Duration(milliseconds: 200), pointer: 9);
@@ -119,6 +133,12 @@ void main() {
     t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await settle(t, until: () => ark.study.pages.isNotEmpty);
     expect(ark.study.pages.single.title, 'Beside it');
+    await t.tap(find.byKey(const ValueKey('tab Notes')));
+    await settle(t);
+    expect(find.descendant(of: half, matching: find.byType(NotesPage)), findsOneWidget);
+    expect(find.byType(ChapterPage).hitTestable(), findsOneWidget);
+    await t.tap(find.descendant(of: half, matching: find.text('Beside it')));
+    await settle(t);
     // Back: the study first, then its half, then the page itself.
     await t.binding.handlePopRoute();
     await settle(t);
