@@ -1244,8 +1244,9 @@ class Ark extends ChangeNotifier {
   // its headings stay on this device: only what's marked and written on it
   // goes to the others.
 
-  List<OwnFile> get own => _own ??= _vault == null ? const [] : [for (final j in (vault.local('own files') as List?) ?? const []) OwnFile.fromJson(j as Map<String, Object?>)];
+  List<OwnFile> get own => _own ??= _vault == null ? const [] : [for (final j in [...?(vault.local('own files') as List?), ...vault.locals(_ownFile).values]) OwnFile.fromJson(j as Map<String, Object?>)];
   List<OwnFile>? _own;
+  static const _ownFile = 'own file ';
   /// Whether JW Library can open it: jw.org's own, also as a file of one's own.
   bool inJw(String publication) => !isOwn(publication) || !isOwnPlace(publication) && own.any((o) => o.key == publication && o.jw);
   bool isOwn(String publication) => isOwnPlace(publication) || ownNames.containsKey(publication);
@@ -1266,8 +1267,8 @@ class Ark extends ChangeNotifier {
   // The words of one's own files, sealed like the files are and as local: else
   // each start would read all of them through again. By file, and by how
   // they're read: another number here, and it's done anew.
-  static const _ownList = 'own words 1';
-  late final _ownWords = <String, String>{...?(vault.local(_ownList) as Map?)?.cast<String, String>()};
+  static const _ownSays = 'own words 1 ';
+  late final _ownWords = vault.locals(_ownSays).cast<String, String>();
   Future<Uint8List?> _ownSaid(String file) async {
     final name = _ownWords[file];
     if (name == null || !await vault.hasFile(name)) return null;
@@ -1278,18 +1279,24 @@ class Ark extends ChangeNotifier {
     final name = await vault.keepFile(words);
     if (!own.any((o) => o.file == file)) return vault.dropFile(name); // gone meanwhile
     _ownWords[file] = name;
-    await vault.write(const [], local: {_ownList: {..._ownWords}});
+    await vault.write(const [], local: {'$_ownSays$file': name});
   }
 
   Future<void> _dropOwnSaid(String file) async {
     final name = _ownWords.remove(file);
     if (name == null) return;
-    await vault.write(const [], local: {_ownList: {..._ownWords}});
+    await vault.write(const [], local: {'$_ownSays$file': null});
     if (!_ownWords.containsValue(name)) await vault.dropFile(name);
   }
 
   Future<void> _keepOwn(List<OwnFile> all, String changed) async {
-    await vault.write(const [], local: {'own files': [for (final f in all) f.toJson()]});
+    // Only the one that changed. An Ark before 0.15.4 had them in one list.
+    final old = (vault.local('own files') as List?)?.isNotEmpty ?? false, now = all.where((f) => f.key == changed).firstOrNull;
+    await vault.write(const [], local: {
+      if (old) 'own files': const <Object>[],
+      if (old) for (final f in all) '$_ownFile${f.key}': f.toJson(),
+      '$_ownFile$changed': now?.toJson(),
+    });
     _ownChanged();
     shelf.forget(changed);
     notifyListeners();

@@ -236,7 +236,7 @@ void main() {
     final away = Directory('${dir.path}/away')..createSync();
     await a.addOwn('A letter.txt', Uint8List.fromList(utf8.encode('The lighthouse keeper counted seven ships before the morning fog came in.')));
     await a.sayings;
-    final mine = a.own.single.file, words = (a.vault.local('own words 1')! as Map)[mine] as String;
+    final mine = a.own.single.file, words = a.vault.local('own words 1 $mine')! as String;
     final loose = await a.vault.keepFile([1, 2, 3]); // stored, and not known to be anything yet
     // As an older Ark left it there.
     Directory('${away.path}/files').createSync();
@@ -247,6 +247,39 @@ void main() {
     final there = {for (final f in Directory('${away.path}/files').listSync()) f.uri.pathSegments.last};
     expect(there, {a.clips.single.file});
     expect(there, isNot(anyOf(contains(mine), contains(words), contains(loose))));
+  });
+
+  test('his files as an older Ark kept them are all still there, and adding many writes each once', () async {
+    Uint8List words(int i) => Uint8List.fromList(utf8.encode('Made-up words number $i'));
+    for (var i = 0; i < 3; i++) {
+      await a.addOwn('Old $i.txt', words(i));
+    }
+    // One list, before 0.15.4.
+    await a.vault.write(const [], local: {for (final f in a.own) 'own file ${f.key}': null, 'own files': [for (final f in a.own) f.toJson()]});
+    await a.close();
+    a = await other('a');
+    await a.start();
+    expect(a.own, hasLength(3));
+    await a.addOwn('New.txt', words(7));
+    await a.dropOwn(a.own.firstWhere((f) => f.name == 'Old 1'));
+    await a.close();
+    a = await other('a');
+    await a.start();
+    expect(a.own.map((o) => o.name), unorderedEquals(['Old 0', 'Old 2', 'New']));
+    expect(a.vault.local('own files'), isEmpty);
+    // The fortieth costs about what the first did.
+    final file = File('${dir.path}/a/ark.vault');
+    Future<int> cost(int i) async {
+      final had = file.lengthSync();
+      await a.addOwn('More $i.txt', words(100 + i));
+      return file.lengthSync() - had;
+    }
+
+    final first = await cost(0);
+    for (var i = 1; i < 39; i++) {
+      await cost(i);
+    }
+    expect(await cost(39), lessThan(first * 2));
   });
 
   test('two piles of files at once: none is lost from the library', () async {
@@ -271,7 +304,7 @@ void main() {
     Future<int> found() async => (await a.shelf.told('lighthouse keeper counted seven ships').last).length;
     await a.sayings;
     expect(await found(), 1);
-    final f = a.own.single, held = (a.vault.local('own words 1')! as Map)[f.file] as String;
+    final f = a.own.single, held = a.vault.local('own words 1 ${f.file}')! as String;
     expect(await a.vault.hasFile(held), isTrue);
     await a.close();
     a = await other('a');
@@ -286,7 +319,7 @@ void main() {
     // The file goes, and its words with it.
     await a.dropOwn(a.own.single);
     expect(await a.vault.hasFile(held), isFalse);
-    expect(a.vault.local('own words 1'), isEmpty);
+    expect(a.vault.locals('own words'), isEmpty);
     expect(await found(), 0);
   });
 

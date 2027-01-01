@@ -110,7 +110,7 @@ How each area works and why. Read the section before changing it.
 ## Spelling and grammar (`lib/spell.dart`, `lib/under.dart`)
 - `words/english.gz` is made by `tool/words.py` from SCOWL (licence beside it).
 - Learned words are in `words.json` on the device, only from the English Bible and
-  English publications. Those of his own files are only kept while Ark is open.
+  English publications. Those of his own files are kept sealed on this device (`own words 1`).
 - His dictionary is `setting/word:<word>` records, so it syncs.
 - An unknown word with a capital is a name: only marked if it's nearly a known one.
 - The lines are painted over the editor and are never part of the words.
@@ -312,6 +312,8 @@ He may ask for as much as he likes; nothing is refused, and he needn't know what
 - `Study.from` after one change looks only at what changed; a highlight touches just the note on it. Measured with 7,000 notes and
   20,000 highlights. Something new in it gets a stamp, not a walk over everything.
 - The search in Notes keeps its last index until three seconds after the writing stopped; what it found shows what it says now.
+- A long list of this device's own is kept one each (`vault.locals`): nothing written ever goes, so a whole list for each that's added grows
+  with the square.
 - New work in bulk goes through `hands`; a new timer gets a line in `test/idle_test.dart`. What's measured: `MEASURE=1 flutter test
   --plain-name measure test/modest_test.dart`.
 

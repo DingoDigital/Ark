@@ -122,6 +122,9 @@ The rest is in `METHOD.md`, "Talking with Luca".
   drew the screen at every frame, the same as in Duel; a page left open kept the screen on; a full cloud was asked again and again.)
 - Measure a search with ordinary words too. Ark's looked 40 times faster with rare words, and hardly at all with common ones.
 - A list kept on disk that's read, changed and written back: two at the same moment lose one. Keep it in memory, write from there.
+- Where nothing written ever goes (a log), a list kept whole grows with the square of what's added. One entry each.
+- "It goes everywhere but X" is a hole for the next kind. Say what does go, not what doesn't.
+- Nothing is asked for while a page draws itself, and what's kept for later isn't thrown out by being used.
 - `whenComplete(() => map.remove(key))` on a map of futures gives back that very future, and waits for itself for ever: use braces.
 - Shown at once, saved a moment later: ask what happens if the saving fails and the page is closed.
   (Ark showed it, and lost it on closing.)

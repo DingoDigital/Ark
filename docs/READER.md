@@ -59,7 +59,7 @@ Reading says how many fit.
 
 ## Own files (`lib/reader/own.dart`)
 - His private files, added by hand: PDF, `.jwpub`, EPUB, .docx, .txt, .html. The file stays on
-  this device (`own files`, never sent, not counted in the space and never
+  this device (`own file <key>`, never sent, not counted in the space and never
   cleared). Not in the repo, a test or the mailbox, and neither is the file's
   name.
 - Highlights and notes on it sync like any. The key is made from the contents,

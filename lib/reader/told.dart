@@ -79,7 +79,7 @@ class Quick {
 
 /// Finding a place by what it says. The words of each publication that was
 /// looked into are kept beside the rest, small, so next time it takes no
-/// connection. Those of one's own files only ever stay in memory.
+/// connection. Those of one's own files are kept sealed, on this device only.
 extension Telling on Shelf {
   /// Fewer words than this are looked for by their titles only.
   static const fewest = 3;
@@ -110,6 +110,7 @@ extension Telling on Shelf {
       } catch (_) {} // damaged: read anew
       // Opened apart, so nothing that's being read is closed by it.
       final v = await _own(f), all = <Para>[], p = v._inside!;
+      var whole = true;
       try {
         if (f.type != 'pdf') {
           all.addAll(await _ownSaid(key, p, v.contents, v._paths, JwPub.mix));
@@ -117,7 +118,9 @@ extension Telling on Shelf {
           for (final c in v.contents) {
             try {
               all.addAll(_saying(key, c.document, c.title, await p.article(c.document, v._paths[c.document]!)));
-            } catch (_) {} // one part that can't be read isn't all of it
+            } catch (_) {
+              whole = false; // one part that can't be read isn't all of it
+            }
           }
         }
       } finally {
@@ -125,7 +128,7 @@ extension Telling on Shelf {
       }
       _ownWords[key] = all;
       try {
-        await keepOwnSaid?.call(f.file, await _packed(all));
+        if (whole) await keepOwnSaid?.call(f.file, await _packed(all));
       } catch (_) {} // no room: read again next time
       return;
     }

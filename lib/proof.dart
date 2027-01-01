@@ -64,7 +64,9 @@ Future<Proof> prove(Ark ark, bool Function(double, Proof) step) async {
       if (b != null && at.chapter != null && b.same(at.symbol, at.language)) text = {for (final e in b.chapter(at.book!, at.chapter!).entries) e.key: (text: e.value, skip: null)};
     } else if (at.document != null) {
       try {
-        final a = await ark.shelf.article(await ark.shelf.open(at.publication), at.document!);
+        // In its turn like everything in bulk: it rests with the phone in a pocket.
+        final a = await ark.shelf.hands.take(() async => ark.shelf.article(await ark.shelf.open(at.publication), at.document!));
+        if (!step(i / places.length, out)) return out;
         text = {for (final b in a.blocks) if (b.pid case final n? when b.runs.isNotEmpty) n: (text: b.text, skip: b.skip)};
       } catch (_) {
         // No connection, or jw.org doesn't have it this way.
@@ -165,7 +167,7 @@ class _ProofPageState extends State<ProofPage> {
                 ClipRRect(borderRadius: BorderRadius.circular(4), child: LinearProgressIndicator(value: far, minHeight: 7)),
                 const SizedBox(height: 6),
                 Row(children: [
-                  Expanded(child: Text('${(far * 100).floor()}%', style: quiet)),
+                  Expanded(child: Text('${(far * 100).floor()}%. Articles that aren\'t here yet are fetched, bit by bit. Ark has to stay open.', style: quiet)),
                   TextButton(onPressed: () => setState(() => _stop = true), child: const Text('Stop')),
                 ]),
               ] else

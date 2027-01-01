@@ -254,10 +254,16 @@ class Clouds extends ChangeNotifier {
   final _coming = <String, Future<String?>>{};
 
   /// What was asked for and isn't here yet, also after Ark was closed.
-  late final _wanted = {...?(ark.vault.local('cloud down') as List?)?.cast<String>()};
+  /// Each on its own: all at once in one list would write that list for every one.
+  late final _wanted = {...?(ark.vault.local('cloud down') as List?)?.cast<String>(), ...ark.vault.locals('cloud down ').keys};
   void _want(String id, bool on) {
     if (!(on ? _wanted.add(id) : _wanted.remove(id))) return;
-    ark.vault.write(const [], local: {'cloud down': [..._wanted]}).ignore();
+    final old = ark.vault.local('cloud down') != null; // as it was before 0.15.4
+    ark.vault.write(const [], local: {
+      if (old) 'cloud down': null,
+      if (old) for (final w in _wanted) 'cloud down $w': true,
+      'cloud down $id': on ? true : null,
+    }).ignore();
   }
 
   void _bring() {

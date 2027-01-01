@@ -222,9 +222,12 @@ class Vault {
   }
 
   /// On the disk for certain before anyone is told it's saved.
+  // About how long it gets.
+  static int _long(Object? v) => switch (v) { final String s => s.length, final List l => l.fold(0, (n, x) => n + _long(x)), final Map m => m.values.fold(0, (n, x) => n + 10 + _long(x)), _ => 4 };
+
   /// A whole backup at once is thousands of changes: that's done beside the screen.
   static Future<Uint8List> _sealed(Map<String, Object?> piece, SecretKey key, List<int> about) =>
-      beside(((piece['c'] as List?)?.length ?? 0) * 300, key, (k) => seal(gzip.encode(utf8.encode(jsonEncode(piece))), k, about));
+      beside(((piece['c'] as List?)?.length ?? 0) * 300 + _long(piece['l']), key, (k) => seal(gzip.encode(utf8.encode(jsonEncode(piece))), k, about));
 
   Future<void> _append(Map<String, Object?> piece) async {
     await _whole();
@@ -366,6 +369,14 @@ class Vault {
 
   /// Notes to self that no other device gets, such as how far sync is.
   Object? local(String name) => _local[name];
+
+  /// All whose name begins so, by what follows. A long list is kept as one
+  /// each: nothing that was written goes, so the whole of it anew for every
+  /// one that's added would stay for good, and be read at each start.
+  Map<String, Object> locals(String begins) => {
+        for (final MapEntry(:key, :value) in _local.entries)
+          if (value != null && key.startsWith(begins)) key.substring(begins.length): value,
+      };
 
   /// Settles a conflict everywhere: [value] is what [Conflict.field] becomes.
   /// For `gone`: true deletes for good, false keeps it.
