@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:ark/reader/article.dart';
 import 'package:ark/reader/jwpub.dart';
 import 'package:ark/reader/shelf.dart';
 import 'package:cryptography/cryptography.dart';
@@ -38,6 +39,29 @@ Shelf madeUpShelf(String folder) {
   return Shelf('$folder/publications', get: (u, {from, to}) async => u.host == 'b.jw-cdn.org'
       ? utf8.encode(jsonEncode({'pubName': 'A made-up publication', 'files': {'E': {'EPUB': [{'filesize': file.length, 'file': {'url': 'https://cfp2.jw-cdn.org/w.epub'}}]}}}))
       : Uint8List.sublistView(file, from!, to! + 1));
+}
+
+/// Two made-up meetings, laid out as jw.org has them, in every week.
+const workbookPage = '''<html><body><h1 data-pid="1">A MADE-UP WEEK</h1><h2 data-pid="2">JAMES 5</h2><h3 data-pid="3">Song 1 and Prayer | Opening (1 min.)</h3>
+<h2 data-pid="4">FIRST HEADING</h2><h3 data-pid="5">1. “The Farmer Waits”</h3><p data-pid="6">(10 min.)</p><p data-pid="7">A farmer waits for the rain. (James 5:7)</p>
+<h3 data-pid="10">2. Made-up Gems</h3><p data-pid="11">(10 min.)</p><ul><li><p data-pid="12">What rain is meant?</p><div class="gen-field"><textarea id="tt20"></textarea></div></li></ul>
+<h2 data-pid="18">SECOND HEADING</h2><h3 data-pid="19">3. A Short Talk</h3><p data-pid="20">(5 min.) Theme: Waiting well.</p><h3 data-pid="48">Concluding (3 min.) | Song 2 and Prayer</h3></body></html>''';
+const studyPage = '''<html><body><p class="contextTtl" data-pid="1">ANY WEEK</p><h1 data-pid="3">How to Wait Well</h1><p class="pubRefs" data-pid="5">FOCUS</p>
+<p class="qu">1. What does a farmer do?</p><div class="gen-field"><textarea id="tt46"></textarea></div><p data-pid="7"><span class="parNum" data-pnum="1"></span>A FARMER waits. (Rom. 12:2)</p>
+<h2 data-pid="10">WHILE WE WAIT</h2><p class="qu">2-3. What do we do?</p><div class="gen-field"><textarea id="tt50"></textarea></div><p data-pid="11"><span class="parNum" data-pnum="2"></span>We keep busy.</p><p data-pid="12"><span class="parNum" data-pnum="3"></span>And we trust.</p>
+<aside><h2 data-pid="30">WHAT WOULD YOU ANSWER?</h2><ul><li><p data-pid="31">Who waits?</p><div class="gen-field"><textarea id="tt27"></textarea></div></li></ul></aside><p class="pubRefs" data-pid="37">SONG 3</p></body></html>''';
+
+class MeetingShelf extends Shelf {
+  MeetingShelf(String folder) : super('$folder/publications', get: (_, {from, to}) => throw const NoLine());
+  final Shelf _usual = madeUpShelf('');
+  @override
+  Future<Meeting?> meeting(String symbol, DateTime monday) async => Meeting('$symbol|20270100', symbol == 'w' ? 501 : 500, 'How to Wait Well', monday);
+  @override
+  Future<List<Meeting>> week(DateTime day) async => [for (final s in const ['mwb', 'w']) (await meeting(s, Shelf.mondayOf(day)))!];
+  @override
+  Future<Volume> open(String publication) => _usual.open(publication);
+  @override
+  Future<Article> article(Volume v, int id) async => Article.read(id, id == 501 ? studyPage : workbookPage);
 }
 
 /// A made-up PDF, written by hand: a heading and two paragraphs, one with a

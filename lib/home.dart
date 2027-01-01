@@ -35,6 +35,7 @@ import 'olive.dart';
 import 'bubble.dart' show noteName;
 import 'options.dart';
 import 'parts.dart';
+import 'prepare.dart';
 import 'questions.dart';
 import 'reader/quote.dart';
 import 'rich.dart' show glance;
@@ -929,6 +930,7 @@ class Dashboard extends StatelessWidget {
                     Row(children: [Expanded(child: tiles[2]), gap, Expanded(child: tiles[3])]),
                   ],
                   gap,
+                  TodaysMeeting(ark: ark),
                   ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
                   FolderCard(ark: ark),
                   SafeCard(ark: ark),

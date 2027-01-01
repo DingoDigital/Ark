@@ -20,6 +20,7 @@ import 'jw/place.dart';
 import 'look.dart';
 import 'options.dart';
 import 'parts.dart';
+import 'prepare.dart';
 import 'passages.dart';
 import 'reader/article.dart';
 import 'reader/own.dart';
@@ -127,10 +128,11 @@ class _ThisWeekState extends State<ThisWeek> {
           Widget quiet(String t) => ConstrainedBox(constraints: BoxConstraints(minHeight: cover * 1.32 + 20), child: Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(t, style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)))));
           if (all == null) return quiet('Looking on jw.org…');
           if (all.isEmpty) return quiet(_by == 0 ? 'Shows the workbook and Watchtower study when there\'s a connection.' : 'Nothing for this week here yet.');
-          final cards = [for (final m in all) _meeting(context, look, m, cover)];
-          return beside
-              ? Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final c in cards) Expanded(child: c)])
-              : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: cards);
+          final cards = [for (final m in all) _meeting(context, look, m, cover)], go = Align(alignment: Alignment.centerLeft, child: Padding(padding: const EdgeInsets.fromLTRB(8, 2, 8, 0), child: TextButton.icon(onPressed: () => openPrepare(context, widget.ark, monday), icon: const Icon(Icons.checklist_rounded, size: 19), label: const Text('Prepare'))));
+          return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (beside) Row(crossAxisAlignment: CrossAxisAlignment.start, children: [for (final c in cards) Expanded(child: c)]) else ...cards,
+            go,
+          ]);
         }),
       ]),
     );
@@ -150,7 +152,7 @@ class _ThisWeekState extends State<ThisWeek> {
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(m.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.accent)),
               Text(m.workbook ? 'Our Christian Life and Ministry' : m.title, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: serif, fontSize: 18, height: 1.25, fontWeight: FontWeight.w700, color: look.ink)),
-              if (notes + marks > 0) Padding(padding: const EdgeInsets.only(top: 3), child: Text(holds(notes, marks), style: TextStyle(fontSize: 13, color: look.quiet))),
+              if (Prep(widget.ark).said(m.document) case final said when said.isNotEmpty || notes + marks > 0) Padding(padding: const EdgeInsets.only(top: 3), child: Text([if (said.isNotEmpty) said, if (notes + marks > 0) holds(notes, marks)].join(', '), style: TextStyle(fontSize: 13, color: look.quiet))),
             ]),
           ),
         ]),

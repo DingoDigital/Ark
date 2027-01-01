@@ -477,3 +477,7 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 ## Questions to look up
 - `list: ask` and `list: asked` on a line; its answer is what stands under it, up to an empty line, a heading or the next question. Enter after a question gives a plain line. An older Ark shows a tick there and keeps it.
 - No sign goes into the plain words, so JW Library and older versions see the line as it is, and changing its words there keeps the question (`Rich._line`).
+
+## Preparing a meeting
+- `Part.of` takes the article apart: in the workbook every heading with a number, in a study article every question with its paragraphs, and the box at the end. Songs and the words at the start and the end aren't parts.
+- What he types are JW Library's own boxes (`AnswerBox`) and ordinary notes at the paragraph, so it all goes back to JW Library. Ticks are `setting/prep:<document>` (a field for each part, and `all`), the days `setting/meeting days` (`mid`, `end`); without a day set, the one of the reading plan counts.

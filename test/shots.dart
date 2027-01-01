@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
+import 'package:ark/prepare.dart';
 import 'package:ark/along.dart';
 import 'package:ark/catching.dart';
 import 'package:ark/title_bar.dart';
@@ -67,6 +68,7 @@ import 'package:ark/audio.dart' show AudioPage;
 import 'package:ark/ears.dart' show Heard;
 import 'package:ark/recording.dart';
 import 'catching_test.dart' show dot;
+import 'made_up_pubs.dart' show MeetingShelf;
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -106,7 +108,7 @@ void main() {
       // small: an old phone, with big letters.
       debugDisableShadows = false;
       TitleBar.on = size.width > 900;
-      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1, sound: Mic());
+      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1, sound: Mic(), shelf: (Platform.environment['ONLY'] ?? '').contains('meeting') ? MeetingShelf.new : null);
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
         {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 1}}, {'insert': 'And what comes of it'}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 2}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
@@ -818,6 +820,23 @@ void main() {
         await shot(t, '$name-99g-asks');
         await t.tap(find.textContaining('Waiting').hitTestable().last);
         await shot(t, '$name-99h-asked');
+      });
+      await part('meeting', () async {
+        await t.runAsync(() async {
+          const at = Place(symbol: 'mwb', issue: 20270100, document: 500);
+          await ark.saveNote('pa', title: 'On waiting', text: 'He trusts the rain, though he has never seen where it comes from.', put: const Put(at, block: [1, 7]), colour: 2);
+          await ark.saveAnswer(at, 'tt20', 'The early rain softens the ground.');
+          await Prep(ark).setDay(true, DateTime.now().weekday);
+        });
+        await go('Home');
+        await shot(t, '$name-99i-home');
+        await t.tap(find.text('Prepare').hitTestable().first);
+        await settle(t, until: () => find.byType(Tick).evaluate().isNotEmpty);
+        await shot(t, '$name-99j-prepare');
+        await t.tap(find.byType(Tick).first);
+        await shot(t, '$name-99k-next');
+        await t.tap(find.byTooltip('Large, for at the meeting'));
+        await shot(t, '$name-99l-large');
       });
       await part('patterns', () async {
         await go('Notes');
