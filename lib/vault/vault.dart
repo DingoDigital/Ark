@@ -36,6 +36,8 @@ class Vault {
   /// What this Ark writes ([arkFormat]), and what the file was written as.
   final int format;
   int _was = firstFormat;
+  /// The clock; a test lives through years with its own.
+  DateTime Function() now = DateTime.now;
   final RandomAccessFile _file;
   final Secret _secret;
   final SecretKey _key;
@@ -274,7 +276,7 @@ class Vault {
         final seen = {...(knowing ?? records.seen)}..remove(device), was = _tail;
         final on = was != null && was.key == '${e.kind}/${e.id}' && canonical(was.seen) == canonical(seen);
         if (!on) await _commit();
-        final c = Change.fromJson(jsonDecode(jsonEncode(Change(device: device, seq: on ? was.seq : records.count(device) + 1, at: DateTime.now().millisecondsSinceEpoch, kind: e.kind, id: e.id, fields: {if (on) ...was.fields, ...e.fields}, seen: seen, primary: isPrimary))) as Map<String, Object?>);
+        final c = Change.fromJson(jsonDecode(jsonEncode(Change(device: device, seq: on ? was.seq : records.count(device) + 1, at: now().millisecondsSinceEpoch, kind: e.kind, id: e.id, fields: {if (on) ...was.fields, ..._staying(e)}, seen: seen, primary: isPrimary))) as Map<String, Object?>);
         await _keepTail(c);
         on ? records.retake(c) : records.add([c]);
         _tail = c;
@@ -304,11 +306,11 @@ class Vault {
         if (edits.isNotEmpty) await _commit();
         final who = by == null ? device : '$device.$by';
         final seen = {...(knowing ?? records.seen)}..remove(who);
-        final from = records.count(who), at = DateTime.now().millisecondsSinceEpoch, primary = decided || ours && isPrimary;
+        final from = records.count(who), at = now().millisecondsSinceEpoch, primary = decided || ours && isPrimary;
         final changes = [
           for (final (i, e) in edits.indexed)
             // Through JSON, so what's in memory is just what a reopened file gives.
-            Change.fromJson(jsonDecode(jsonEncode(Change(device: who, seq: from + i + 1, at: at, kind: e.kind, id: e.id, fields: e.fields, seen: seen, primary: primary))) as Map<String, Object?>),
+            Change.fromJson(jsonDecode(jsonEncode(Change(device: who, seq: from + i + 1, at: at, kind: e.kind, id: e.id, fields: by == null ? _staying(e) : e.fields, seen: seen, primary: primary))) as Map<String, Object?>),
         ];
         if (changes.isEmpty && local.isEmpty) return changes;
         await _append({if (changes.isNotEmpty || _owed.isNotEmpty) 'c': [..._owed, ...changes], if (local.isNotEmpty) 'l': local});
@@ -317,6 +319,10 @@ class Vault {
         records.add(changes);
         return changes;
       });
+
+  /// Who writes in something that's in question keeps it: knowing of the
+  /// deletion, the change would else go under with it.
+  Map<String, Object?> _staying(Edit e) => !e.fields.containsKey('gone') && (records['${e.kind}/${e.id}']?.inQuestion ?? false) ? {...records['${e.kind}/${e.id}']!.kept, ...e.fields, 'gone': false} : e.fields;
 
   /// Takes in other devices' changes, with [local] saved in the same breath.
   Future<List<Change>> receive(List<Change> changes, {Map<String, Object?> Function()? local}) => _turn(() async {
@@ -338,7 +344,7 @@ class Vault {
 
   /// Settles a conflict everywhere: [value] is what [Conflict.field] becomes.
   /// For `gone`: true deletes for good, false keeps it.
-  Future<void> settle(Conflict c, Object? value) => write([(kind: c.record.kind, id: c.record.id, fields: {c.field: value})]);
+  Future<void> settle(Conflict c, Object? value) => write([(kind: c.record.kind, id: c.record.id, fields: {c.field: value, if (c.field == 'gone' && value == false) ...c.record.kept})]);
 
   // Copies: everything written anew into one sealed file of the same kind.
 

@@ -573,7 +573,7 @@ class Ark extends ChangeNotifier {
   /// The colour used last.
   int get ink => choice('ink', 1);
   Future<void> recolour(String mark, int colour) async {
-    await save([(kind: 'mark', id: mark, fields: {'colour': colour})]);
+    if (records['mark/$mark']?['colour'] != colour) await save([(kind: 'mark', id: mark, fields: {'colour': colour})]);
     if (ink != colour) await choose('ink', colour);
   }
 
@@ -725,6 +725,8 @@ class Ark extends ChangeNotifier {
 
   Future<void> settle(Conflict c, Object? value) async {
     await vault.settle(c, value);
+    // Kept, and then it has two texts after all.
+    if (c.field == 'gone') await keepBoth();
     _changed();
     _syncSoon();
   }

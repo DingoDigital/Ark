@@ -328,10 +328,12 @@ class Backup {
         // Only a note that was given another place in Ark goes there.
         // Its highlight stays where it was, and it hangs on the one it was given there, if any.
         final on = records['mark/${r['mark']}']?.gone ?? true ? null : r['mark'];
-        if (r['moved'] == true && (was['place'] != r['place'] || canonical(was['block']) != canonical(_block(r)) || on != was['mark'] && _tint(r, records) == null)) {
+        if (r.placedInArk && (was['place'] != r['place'] || canonical(was['block']) != canonical(_block(r)) || on != was['mark'] && _tint(r, records) == null)) {
           final block = _block(r), at = r['place'] as String?;
           db.execute('update Note set LocationId = ?, UserMarkId = ?, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), marks[on], block?[0] ?? 0, block?[1], modified, id]);
         }
+        // Here it lost its highlight, or has another: Ark's is the one.
+        if (!r.placedInArk && r.names.contains('mark') && on != was['mark'] && _tint(r, records) == null) db.execute('update Note set UserMarkId = ? where NoteId = ?', [marks[on], id]);
         // One that an earlier file left without a verse gets it now.
         if (_onFirst(r) && was['block'] == null && was['place'] == r['place']) db.execute('update Note set BlockType = 2, BlockIdentifier = 1 where NoteId = ?', [id]);
         if (_tint(r, records) != null) db.execute('update Note set UserMarkId = ?, LastModified = ? where NoteId = ?', [tinted(r), modified, id]);
@@ -465,7 +467,10 @@ class Backup {
   static void _prove(Holding had, Holding holds, Records records) {
     Never doubt(String what) => throw BackupError('The new file isn\'t right ($what), so it was not handed over. Nothing was changed.');
     const checked = {'title', 'text', 'mark', 'place', 'block', 'colour', 'words'};
+    // Those that only hold a note's colour are checked with their note.
+    final tints = {for (final r in records.of('note')) if (!_apart(records, r)) ?_tint(r, records)?.$1};
     for (final r in records.all) {
+      if (r.kind == 'mark' && tints.contains(r.id)) continue;
       if (r.rule == Rule.primary || !const {'note', 'mark', 'tag', 'tagged', 'answer'}.contains(r.kind) || _apart(records, r)) continue;
       final now = holds[r.key];
       if (r.kind == 'tagged') {
@@ -478,13 +483,13 @@ class Backup {
       if (now == null) continue;
       final tint = r.kind == 'note' ? _tint(r, records) : null;
       if (tint != null && (now['mark'] != tint.$1 || holds['mark/${tint.$1}']?['colour'] != tint.$2 || canonical(holds['mark/${tint.$1}']!['words']) != '[]')) doubt('a note\'s colour');
-      if (tint == null && r['moved'] == true && now['mark'] != null && now['mark'] != r['mark']) doubt('a note on a highlight it left');
+      if (tint == null && r.placedInArk && now['mark'] != null && now['mark'] != r['mark']) doubt('a note on a highlight it left');
       if (_onFirst(r) && canonical(now['block']) != '[2,1]') doubt('a note on a chapter');
       for (final f in r.names.where(checked.contains)) {
         if (f == 'block' && _onFirst(r)) continue; // proven above
         if (f == 'mark' && tint != null) continue; // proven above
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
-        if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
+        if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('${r.key} $f ${r[f]} | $now | had ${had[r.key]} | ${r.values} |' 'a changed ${r.kind}');
       }
     }
     for (final r in _chosen(records)) {
@@ -505,7 +510,7 @@ class Backup {
       if (e.key.startsWith('mark/') || e.key.startsWith('note/')) {
         for (final f in const ['place', 'block', 'words', 'created']) {
           if (f == 'words' && r?['resized'] == true) continue; // proven above, on purpose
-          if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && r?['moved'] == true) continue; // proven above, on purpose
+          if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && (r?.placedInArk ?? false)) continue; // proven above, on purpose
           if (f == 'block' && e.value[f] == null && r != null && _onFirst(r)) continue; // proven above, on purpose
           if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
         }

@@ -122,8 +122,13 @@ class Record {
   /// Goes up with every change to this.
   int turn = 0;
 
+  /// Every change to this, also those replaced since.
+  final _past = <Change>[];
+
   void take(Change c) {
     _conflicts = _gone = null;
+    _real0.clear();
+    _past.add(c);
     turn++;
     writers.putIfAbsent(c.device, () => c.at);
     if (rule == Rule.primary) {
@@ -138,13 +143,57 @@ class Record {
   }
 
   /// The value to show. While a conflict is open that's the later one.
-  Object? operator [](String field) => _latest(_real(field))?.value;
+  Object? operator [](String field) => kind == 'note' && (field == 'block' || field == 'mark') ? _along(field) : _shown(field)?.value;
 
-  /// What really competes for [field]. Nothing gives way to something, and
-  /// words give way to a version that has all of them and more.
+  /// Of those that compete, the one that was said last. Saying again what
+  /// another device had said isn't news: it counts from the first time.
+  Held? _shown(String field) {
+    final all = _real(field);
+    if (all == null || all.length < 2 || rule != Rule.ask) return _latest(all);
+    int first(Held h) => _past.fold(h.from.at, (t, c) => c.at < t && c.fields.containsKey(field) && _word(c, field) == _word(h.from, field) ? c.at : t);
+    final at = {for (final h in all) h: first(h)};
+    return all.reduce((a, b) => (at[a]!, a.from.device).compareTo((at[b]!, b.from.device)) >= 0 ? a : b);
+  }
+
+  /// Where a note is, is one thing: its verse and its highlight go with the
+  /// place, or two devices that moved it would leave it on the verse of the
+  /// one in the chapter of the other.
+  Object? _along(String field) {
+    final all = _fields[field], at = _shown('place')?.from;
+    if (at != null && all != null && all.length + _fields['place']!.length > 2) {
+      for (final h in all) {
+        if (identical(h.from, at)) return h.value;
+      }
+      if (!at.fields.containsKey(field) && at.fields.containsKey('created')) {
+        final here = [for (final h in all) if (!h.from.fields.containsKey('place') || canonical(h.from.fields['place']) == canonical(at.fields['place'])) h];
+        return _latest(here)?.value;
+      }
+    }
+    return _shown(field)?.value;
+  }
+
+  /// Whether it was put where it is now in Ark, and not by a JW Library.
+  bool get placedInArk => this['moved'] == true || !(_shown('place')?.from.device.contains('.') ?? true);
+
+  /// What a change says of [field], to tell if it was known before.
+  String _word(Change c, String field) => canonical(kind == 'note' && field == 'place' ? [c.fields['place'], c.fields['block']] : c.fields[field]);
+
+  /// Whether [value] is one that still stands for [field].
+  bool stands(String field, Object? value) => _fields[field]?.any((h) => canonical(h.value) == canonical(value)) ?? false;
+
+  /// What really competes for [field]. What was known and replaced gives way
+  /// to what replaced it, nothing gives way to something, and words give way to
+  /// a version that has all of them and more.
   List<Held>? _real(String field) {
-    final all = _fields[field];
-    if (all == null || all.length < 2 || rule != Rule.ask || field == 'gone') return all;
+    final held = _fields[field];
+    if (held == null || held.length < 2 || rule != Rule.ask || field == 'gone') return held;
+    return _real0[field] ??= _competing(field, held);
+  }
+
+  final _real0 = <String, List<Held>>{};
+
+  List<Held> _competing(String field, List<Held> held) {
+    final all = _unreplaced(field, held);
     final some = all.where((h) => h.value != null && h.value != 0 && !(h.value is String && (h.value! as String).trim().isEmpty)).toList();
     if (some.isEmpty) return all;
     if (field != 'text' && field != 'title') return some;
@@ -153,12 +202,43 @@ class Record {
     return some.every((h) => words.contains(plain(h))) ? some.where((h) => plain(h) == words).toList() : some;
   }
 
+  /// Without those that say what another one knew and replaced. The same JW
+  /// Library may hand a backup to two Arks, and two may start from one
+  /// backup: then old words are said once more, but nobody wrote them anew.
+  List<Held> _unreplaced(String field, List<Held> held) {
+    final said = [for (final h in held) _word(h.from, field)];
+    if (said.toSet().length < 2) return held;
+    final over = [
+      for (final h in held) {for (final c in _past) if (c.fields.containsKey(field) && !identical(c, h.from) && h.from.covers(c)) _word(c, field)},
+    ];
+    final left = [
+      for (final (i, h) in held.indexed)
+        if (![for (var j = 0; j < held.length; j++) said[j] != said[i] && over[j].contains(said[i]) && !over[i].contains(said[j])].contains(true)) h,
+    ];
+    // Taken away there, and written otherwise here: what was taken away isn't
+    // one of the choices any more.
+    final away = [for (final d in _fields['gone'] ?? const <Held>[]) if (d.value == true) d.from];
+    final rest = [for (final h in left) if (!away.any((d) => d.covers(h.from))) h];
+    return rest.isNotEmpty ? rest : left.isNotEmpty ? left : held;
+  }
+
+  /// What goes along when Luca keeps something that was deleted elsewhere:
+  /// the words that stand now, so older ones don't come up again.
+  Map<String, Object?> get kept => {
+        for (final f in names)
+          if (!_calm(kind, f) && _fields[f]!.length > 1)
+            if (_real(f)! case final left when left.length < _fields[f]!.length && {for (final h in left) canonical(h.value)}.length == 1) f: left.first.value,
+      };
+
   static Held? _latest(List<Held>? all) => all == null || all.isEmpty
       ? null
       : all.reduce((a, b) => (a.from.at, a.from.device).compareTo((b.from.at, b.from.device)) >= 0 ? a : b);
 
   /// Deleted, and nobody disagrees. Something still in question stays in sight.
   bool get gone => _gone ??= this['gone'] == true && (rule != Rule.ask || _overDeletion.isEmpty);
+
+  /// Deleted somewhere and written in elsewhere: Luca hasn't said yet.
+  bool get inQuestion => this['gone'] == true && !gone;
 
   /// When it was deleted.
   int? get goneAt => _latest(_fields['gone'])?.from.at;
@@ -174,7 +254,7 @@ class Record {
       for (final f in names)
         if (!_calm(kind, f)) for (final h in _fields[f]!)
           if (deletions.every((d) => !d.from.covers(h.from) && !h.from.covers(d.from)) &&
-              !_fields[f]!.any((old) => canonical(old.value) == canonical(h.value) && deletions.any((d) => d.from.covers(old.from))))
+              !_past.any((old) => old.fields.containsKey(f) && canonical(old.fields[f]) == canonical(h.value) && deletions.any((d) => d.from.covers(old))))
             h,
     ];
   }
@@ -258,6 +338,7 @@ class Records {
         if (was != null) {
           r
             .._fields.addAll({for (final f in was._fields.entries) f.key: [...f.value]})
+            .._past.addAll(was._past)
             ..writers.addAll(was.writers)
             ..turn = was.turn;
         }
@@ -336,7 +417,9 @@ class Records {
     if (was.seq != c.seq || was.key != c.key) throw StateError('Not the last one');
     mine.last = c;
     _stamps[c.kind] = Object();
-    _records[c.key]!.take(c);
+    _records[c.key]!
+      .._past.remove(was)
+      ..take(c);
   }
 
   /// The same on two devices that hold the same.

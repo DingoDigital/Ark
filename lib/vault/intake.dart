@@ -48,6 +48,8 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   var before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
   var knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
 
+  var used = false;
+
   // Did it restore what Ark last made for it? Nobody can tell us, but it
   // shows: it then holds things only that file could have given it.
   if (vault.local('handed $source') case final Map<String, Object?> h) {
@@ -55,11 +57,16 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
     if (_restored(holding, handed, before)) {
       before = handed;
       knowing = (h['knowing']! as Map).cast<String, int>();
+      used = true;
     }
   }
 
   // JW Library tidies unused places away; that is no deletion.
   final missing = [for (final k in before.keys) if (!holding.containsKey(k) && !k.startsWith('place/')) k];
+  // With a note its tags go too. They aren't said to be taken off: if the note
+  // stays after all, because it was written in elsewhere, it keeps them.
+  final left = {...missing};
+  bool went(String k) => k.startsWith('tagged/') && left.contains('note/${k.substring(7, k.indexOf('|'))}');
   if (!sure && missing.length >= 10 && missing.length * 5 > before.length) return Intake(IntakeResult.askFirst, missing: missing);
 
   // Before Ark took in answers, its memory of a device had none: then "it
@@ -79,7 +86,9 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
               if (!now.containsKey(f)) f: null,
           };
     if (was == null && (vault.records[key]?.gone ?? false)) {
-      if (last != null && last[_since(key)] == true) {
+      // A tag taken off there and put on again, or a bookmark set anew in the
+      // same place: it's done by hand every day, and it counts.
+      if (last != null && (last[_since(key)] == true || const {'tag', 'tagged', 'bookmark'}.contains(key.substring(0, key.indexOf('/'))))) {
         edits.add(_edit(key, {...now, 'gone': false}));
         added++;
         continue;
@@ -87,6 +96,8 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
       cameBack.add(key);
     }
     if (fields.isEmpty) continue;
+    // Where a note is, is said whole (Record._along).
+    if (was != null && key.startsWith('note/') && (fields.containsKey('place') || fields.containsKey('block'))) fields.addAll({'place': now['place'], 'block': now['block']});
     // All of a first backup is written down as this device's, but most of it
     // may well be here, from another one.
     if (key.startsWith('place/') || here != null && here.gone) {
@@ -99,10 +110,13 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
     }
     edits.add(_edit(key, fields));
   }
-  edits.addAll(missing.map((k) => _edit(k, {'gone': true})));
+  edits.addAll([for (final k in missing) if (!went(k)) _edit(k, {'gone': true})]);
 
   final who = '${vault.device}.$source';
   await vault.write(edits, by: source, knowing: knowing, ours: ours, local: {
+    // It's known to have that now. Looked at again next time, a tag taken off
+    // and put back on by hand would pass for that file restored once more.
+    if (used) 'handed $source': null,
     'source $source': {'answers': true, 'lists': true, 'made': made.millisecondsSinceEpoch, 'holding': await vault.keepFile(_write(holding)), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   });
   return Intake(IntakeResult.done, notes: notes, marks: marks, same: same, added: added, changed: changed, missing: missing, cameBack: cameBack);
@@ -132,17 +146,24 @@ Future<void> handed(Vault vault, {required String source, required Holding holdi
     });
 
 /// Whether [now] was built on what Ark [handed] over: of what that file
-/// brought or changed, at least as much is there as is still the old way.
+/// brought or changed, more is there than is still the old way. A note or a
+/// highlight that only that file could have given it settles a tie; a tag or a
+/// bookmark doesn't, those are made again by hand. If it brought nothing, but lacks what was written since it was made, and all of that is
+/// away, it was restored late.
 /// Unsure means no: the worst that does is ask Luca something.
 bool _restored(Holding now, Holding handed, Holding before) {
-  var yes = 0, no = 0;
+  var yes = 0, no = 0, away = 0, there = 0, only = false;
   for (final MapEntry(:key, :value) in handed.entries) {
     final was = canonical(before[key]), given = canonical(value), has = canonical(now[key]);
     if (given == was || key.startsWith('place/')) continue;
     if (has == given) yes++;
     if (has == was) no++;
+    if (has == given && !before.containsKey(key) && (key.startsWith('note/') || key.startsWith('mark/'))) only = true;
   }
-  return yes > 0 && yes >= no;
+  for (final key in before.keys) {
+    if (!handed.containsKey(key) && !key.startsWith('place/')) now.containsKey(key) ? there++ : away++;
+  }
+  return yes > no || only && yes == no || yes + no + there == 0 && away > 0;
 }
 
 Edit _edit(String key, Map<String, Object?> fields) {
