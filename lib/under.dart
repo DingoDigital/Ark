@@ -11,6 +11,7 @@ import 'package:flutter_quill/src/editor/widgets/box.dart' show RenderContentPro
 import 'package:flutter_quill/src/editor/widgets/text/text_line.dart' show RenderEditableTextLine;
 
 import 'ark.dart';
+import 'finder.dart' show editRef;
 import 'go.dart';
 import 'look.dart';
 import 'motion.dart';
@@ -168,6 +169,11 @@ class _UnderlinedState extends State<Underlined> {
                           Pill('Open ${switch (what) { final Cite c => c.name, final PubCite p => p.name, _ => '' }}', icon: Icons.menu_book_rounded, onTap: () {
                             _close();
                             go!.open(what);
+                          }),
+                        if (flaw == null)
+                          Pill('Edit', icon: Icons.edit_location_alt_outlined, onTap: () {
+                            _close();
+                            editRef(this.context, sheet, from, word.length, what).ignore();
                           }),
                         for (final b in better) Pill(b, onTap: () => _put(from, word, b)),
                         if (flaw != null && !flaw.grammar) ...[

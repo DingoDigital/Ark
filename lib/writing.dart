@@ -498,11 +498,23 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
             WidgetsBinding.instance.addPostFrameCallback((_) => s.mounted ? s.hideToolbar(false) : null);
             return const SizedBox.shrink();
           }
+          // On a reference the menu is about that one.
+          final chosen = sheet.control.selection, on = chosen.isValid ? refOn(widget.ark, sheet.control.document.toPlainText(), (chosen.start + chosen.end) ~/ 2) : null;
+          final ref = on != null && chosen.start >= on.at.start && chosen.end <= on.at.end ? on : null;
           return WordMenu(s.contextMenuAnchors, [
           // Without anything chosen there's nothing to cut or copy.
           for (final i in s.contextMenuButtonItems) if (!sheet.control.selection.isCollapsed || (i.type != ContextMenuButtonType.cut && i.type != ContextMenuButtonType.copy)) i,
         ], gone: () => s.mounted ? s.hideToolbar(false) : null, more: [
-          if (!sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a reference', () {
+          if (ref != null) ...[
+            Opt(Icons.edit_location_alt_outlined, 'Edit the reference', () {
+              s.hideToolbar();
+              editRef(context, sheet, ref.at.start, ref.at.end - ref.at.start, ref.to);
+            }),
+            Opt(Icons.picture_in_picture_alt_rounded, 'Look it up', () {
+              s.hideToolbar();
+              Go.of(context).open(ref.to);
+            }),
+          ] else if (!sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a reference', () {
             s.hideToolbar();
             putLink(context, sheet);
           }),
@@ -1563,7 +1575,9 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Refers(sheet: _sheet, child: Builder(builder: _built));
+
+  Widget _built(BuildContext context) {
     final look = Look.of(context), note = widget.note, big = widget.big, reading = _sheet.reading.value;
     final size = big ? ark.noteLetters : ark.noteLetters * .9, face = ark.noteFace;
     final words = big ? TextStyle(fontFamily: face, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0) : noteWords(face, size, look);
@@ -1595,7 +1609,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
           ),
         ),
       if (big) const SizedBox(height: 6),
-      if (reading) RichView(_sheet.rich, style: words) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Your note', autofocus: note == null && widget.tapped == null, minHeight: note == null ? 84 : 0),
+      if (reading) ListenableBuilder(listenable: _sheet.quiet, builder: (context, _) => RichView(_sheet.rich, style: words)) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Your note', autofocus: note == null && widget.tapped == null, minHeight: note == null ? 84 : 0),
       ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.text}')),
       if (_before != null) _changedElsewhere(look),
     ];
@@ -2200,7 +2214,9 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => Refers(sheet: _sheet, child: Builder(builder: _built));
+
+  Widget _built(BuildContext context) {
     if (widget.sticky) return _sticky(context);
     final look = Look.of(context), size = ark.noteLetters, reading = _sheet.reading.value, below = toolsUnder(context, ark);
     _sheet.under = below ? Tools.height : 40;
@@ -2254,7 +2270,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
-                                  if (reading) RichView(_sheet.rich, style: words, home: _id) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
+                                  if (reading) ListenableBuilder(listenable: _sheet.quiet, builder: (context, _) => RichView(_sheet.rich, style: words, home: _id)) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
                                   ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}')),
                                   ListenableBuilder(listenable: Listenable.merge([ark, _sheet.quiet]), builder: (context, _) => _others(look)),
                                 ]),

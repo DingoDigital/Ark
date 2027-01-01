@@ -674,6 +674,45 @@ void main() {
         await back();
         await settle(t);
       });
+      await part('edit', () async {
+        await t.runAsync(() => ark.savePage('es', title: 'A study', text: 'One\tafter a tab\nThink of Genesis 1:3b-4 and w26.02 2 with friends.'));
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('es')))).ignore();
+        await settle(t);
+        Future<void> edit(int at) async {
+          final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byType(RichView), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('Think of'))).first);
+          final g = await t.startGesture(p.localToGlobal(p.getBoxesForSelection(TextSelection(baseOffset: at, extentOffset: at + 3)).first.toRect().center));
+          await t.pump(const Duration(milliseconds: 700));
+          await g.up();
+          await settle(t);
+        }
+
+        await edit(12);
+        await shot(t, '$name-87-edit-menu');
+        await t.tap(find.text('Edit the reference'));
+        await shot(t, '$name-87b-edit-verse');
+        await t.tap(find.text('Genesis').hitTestable().last);
+        await shot(t, '$name-87c-chapters');
+        await t.tap(find.text('Bible').hitTestable().first);
+        await shot(t, '$name-87d-books');
+        await t.tap(find.text('Back to it'));
+        await settle(t);
+        Navigator.of(t.element(find.byType(LinkFinder))).pop();
+        await settle(t);
+        await edit(32);
+        await t.tap(find.text('Edit the reference'));
+        await settle(t, until: () => find.textContaining('SOME words').evaluate().isNotEmpty);
+        await shot(t, '$name-88-edit-article');
+        await t.tap(find.textContaining('SOME words'));
+        await shot(t, '$name-88b-paragraph');
+        await t.tap(find.text('February'));
+        await settle(t, until: () => find.text('Choose an article').evaluate().isNotEmpty);
+        await shot(t, '$name-88c-issue');
+        await t.tap(find.text('2026'));
+        await shot(t, '$name-88d-year');
+        Navigator.of(t.element(find.byType(LinkFinder))).pop();
+        await settle(t);
+        await back();
+      });
       await part('finder', () async {
         await t.runAsync(() => ark.savePage('fs', title: 'A study', text: 'Think of this'));
         await t.runAsync(() async {

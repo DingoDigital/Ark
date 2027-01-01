@@ -9,11 +9,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf, Block;
 
 import 'ark.dart';
-import 'bubble.dart' show insertBubbles, plain, refAt;
+import 'bubble.dart' show insertBubbles, partAt, plain, refOn;
+import 'inside.dart' show blockOf;
 import 'cover.dart';
 import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
+import 'loose.dart' show PageControl;
 import 'marking.dart' show Words;
 import 'motion.dart';
 import 'parts.dart';
@@ -23,7 +25,7 @@ import 'reader/jwpub.dart';
 import 'reader/quote.dart';
 import 'reader/seek.dart';
 import 'reader/shelf.dart';
-import 'rich.dart' show Bubble;
+import 'rich.dart' show Bubble, Placed;
 import 'scripture.dart';
 import 'find_page.dart' show marked, spotsOf;
 import 'reader/bible.dart' show Verse;
@@ -56,14 +58,53 @@ Future<({Put put, String quote})?> placeNote(BuildContext context, Ark ark, {int
 /// something to tap.
 Future<void> putLink(BuildContext context, Sheet sheet) async {
   final ark = Go.of(context).ark, c = sheet.control, plain = c.document.toPlainText();
-  var had = c.selection;
+  final had = c.selection;
   // On a reference that's written already: then it's about that one.
-  if (sheet.home.isNotEmpty && had.isValid && had.isCollapsed) had = refAt(ark, plain, had.start) ?? had;
+  if (had.isValid) {
+    final on = refOn(ark, plain, had.isCollapsed ? had.start : (had.start + had.end) ~/ 2);
+    if (on != null && (had.isCollapsed || had.start == on.at.start && had.end == on.at.end)) return editRef(context, sheet, on.at.start, on.at.end - on.at.start, on.to);
+  }
   final chosen = had.isValid && !had.isCollapsed ? plain.substring(had.start, min(had.end, plain.length)).trim() : '';
   final got = await lift<Found>(context: context, width: 600, builder: (context) => LinkFinder(ark: ark, bubbles: sheet.home.isNotEmpty, words: chosen.length < 80 && !chosen.contains('\n') ? chosen : ''));
   if (!context.mounted) return;
   if (got != null) writeLink(c, had, got);
   sheet.focus.requestFocus();
+}
+
+/// Opens the window at the reference that's written at [from], to make it more
+/// exact or lead it somewhere else. Everything around it stays.
+Future<void> editRef(BuildContext context, Sheet sheet, int from, int length, Object to) async {
+  final ark = Go.of(context).ark, c = sheet.control, was = c.document.toPlainText().substring(from, from + length), bubble = switch (partAt(c, from)) { Bubble() || Placed() => true, _ => false }, name = bubble ? Bubble(to).name : was;
+  final got = await lift<Found>(context: context, width: 600, builder: (context) => LinkFinder(ark: ark, bubbles: sheet.home.isNotEmpty || bubble, start: to, name: name, round: bubble));
+  if (!context.mounted) return;
+  if (got != null) {
+    // Something may have come from another device meanwhile.
+    final now = c.document.toPlainText();
+    var at = from;
+    if (at + length > now.length || now.substring(at, at + length) != was) at = now.indexOf(was);
+    if (at < 0) return say(context, 'The text changed meanwhile, so the reference stays as it is.');
+    rewriteRef(c, at, length, got, name: name, bubble: bubble);
+  }
+  sheet.quiet.value++;
+  if (!sheet.reading.value) sheet.focus.requestFocus();
+}
+
+/// Puts [got] in place of the reference at [from]. One that stays what it was
+/// isn't touched, also when its words go under it.
+void rewriteRef(QuillController c, int from, int length, Found got, {required String name, required bool bubble}) {
+  var end = from + length;
+  if (got.name != name || (got.to != null) != bubble) {
+    final put = got.to == null ? got.name : blockOf(Bubble(plain(got.to!)));
+    end = from + (put is String ? put.length : 1);
+    // One that lies free on the page stays where it lies.
+    if (partAt(c, from) case final Placed p when c is PageControl) {
+      put is String ? c.unplace(from) : c.place(Placed(p.id, Bubble(plain(got.to!)), x: p.x, y: p.y, w: p.w), had: from, count: 1, to: from);
+      if (put is String) c.replaceText(from, 0, put, null);
+    } else {
+      c.replaceText(from, length, put, TextSelection.collapsed(offset: end));
+    }
+  }
+  if (got.words.isNotEmpty) _quote(c, end, got.words);
 }
 
 /// Puts [got] behind [at]: the name in the line, its words as a quote under it.
@@ -121,8 +162,21 @@ class _Verses extends _Step {
 }
 
 class _Inside extends _Step {
-  const _Inside(this.volume, String title) : super(title, 'Choose an article');
+  const _Inside(this.volume, String title, {this.now}) : super(title, 'Choose an article');
   final Volume volume;
+
+  /// The article it was opened from.
+  final int? now;
+}
+
+/// The books of the Bible, and the chapters of one.
+class _Books extends _Step {
+  const _Books() : super('The Bible', 'Choose a book');
+}
+
+class _Chapters extends _Step {
+  const _Chapters(this.book, String title) : super(title, 'Choose a chapter');
+  final int book;
 }
 
 /// A magazine, year by year.
@@ -152,7 +206,13 @@ class _Reading extends _Step {
 
 /// The window that finds something to link to.
 class LinkFinder extends StatefulWidget {
-  const LinkFinder({super.key, required this.ark, this.words = '', this.bubbles = false, this.placing = false, this.about = ''});
+  const LinkFinder({super.key, required this.ark, this.words = '', this.bubbles = false, this.placing = false, this.about = '', this.start, this.name = '', this.round = false});
+
+  /// The reference that's being changed: where it leads, how it's written, and
+  /// whether it's a bubble.
+  final Object? start;
+  final String name;
+  final bool round;
 
   /// Whether it's to say where a note goes, and what's said about that.
   final bool placing;
@@ -170,8 +230,8 @@ class _LinkFinderState extends State<LinkFinder> {
   late final _words = TextEditingController(text: widget.words);
   final _focus = FocusNode(), _steps = <_Step>[];
   late _In _in = _In.values[ark.choice('link in', 0).clamp(0, 2)];
-  late bool _with = ark.choice('link words', true);
-  late bool _round = widget.bubbles && ark.choice('link bubble', false);
+  late bool _with = !_edits && ark.choice('link words', true);
+  late bool _round = _edits ? widget.round : widget.bubbles && ark.choice('link bubble', false);
   Timer? _soon;
   String _asked = '', _wrong = '', _busy = '';
   List<Hit<Verse>> _verses = const [];
@@ -209,10 +269,59 @@ class _LinkFinderState extends State<LinkFinder> {
   Ark get ark => widget.ark;
   Shelf get shelf => ark.shelf;
 
+  /// Whether it changes a reference that's there: then it opens right at it,
+  /// and as long as that's what's taken, it keeps the way it's written.
+  bool get _edits => widget.start != null;
+  _Step? _was;
+  (int, int)? _wasTook;
+  bool _opening = false;
+
+  Future<void> _reopen() async {
+    final to = widget.start;
+    if (to is Cite) {
+      final (a, z) = to.verses.isEmpty ? (1, 1) : to.verses.first;
+      final all = ark.bible?.chapter(to.book, to.chapter).keys.lastOrNull;
+      final s = _Verses(to.book, to.chapter, to.verses.isEmpty ? null : a, z >= 999 ? all ?? a : z, '${books[to.book - 1].name} ${to.chapter}');
+      _was = s;
+      _steps.add(s);
+      _begin();
+      _wasTook = _took;
+      _halves(s, to);
+      _call();
+    } else if (to is PubCite) {
+      _opening = true;
+      await WidgetsBinding.instance.endOfFrame;
+      if (_closed) return;
+      await _openCite(to);
+      if (_closed) return;
+      if (_steps.lastOrNull case final _Reading s) {
+        _was = s;
+        _wasTook = _took;
+        _call();
+      } else {
+        // Not found there any more: what it's in helps more than nothing.
+        final why = _wrong;
+        await _openIssue(to.publication);
+        if (!_closed) _wrong = why;
+      }
+      if (!_closed) setState(() => _opening = false);
+    }
+  }
+
+  /// Takes the a or b that a reference says.
+  void _halves(_Verses s, Cite c) {
+    final t = _took;
+    if (t == null || c.letters.isEmpty) return;
+    final all = _numbers(s), a = c.part(all[t.$1], _raw(s, t.$1)), z = c.part(all[t.$2], _raw(s, t.$2));
+    if (a == null && z == null) return;
+    final from = _wordBy(s, t.$1, a?.$1 ?? 0), to = _wordBy(s, t.$2, (z?.$2 ?? _raw(s, t.$2).length) - 1);
+    if (from != null && to != null) _part = (from, to);
+  }
+
   @override
   void initState() {
     super.initState();
-    _focus.requestFocus();
+    _edits ? _reopen().ignore() : _focus.requestFocus();
     _load().then((_) => _look());
     ark.bible?.prepare().then((_) => _look()).ignore();
     shelf.week(DateTime.now()).then((w) => _closed ? null : setState(() => _week = w)).ignore();
@@ -260,6 +369,7 @@ class _LinkFinderState extends State<LinkFinder> {
     final q = _words.text.trim();
     setState(() {
       if (q != _asked) _wrong = '';
+      _retry = null;
       _asked = q;
       _verses = _in == _In.pubs || q.length < 3 || ark.bible == null ? const [] : ark.bible!.search(_words.text, most: 60);
       _found = _in == _In.bible ? const [] : _titled(q);
@@ -353,6 +463,7 @@ class _LinkFinderState extends State<LinkFinder> {
     } on ShelfError catch (e) {
       _failed['$s|$y'] = DateTime.now();
       if (!_closed) _wrong = e.message;
+      _retry = null;
     } catch (_) {
       _failed['$s|$y'] = DateTime.now();
     }
@@ -382,6 +493,7 @@ class _LinkFinderState extends State<LinkFinder> {
       _all = true;
       _done = 0;
       _wrong = '';
+      _retry = null;
     });
     final since = Stopwatch()..start();
     Future<void> worker() async {
@@ -397,7 +509,12 @@ class _LinkFinderState extends State<LinkFinder> {
         } on NotOffered {
           y == 0 ? _bare.add(s) : _years['$s|$y'] = const [];
         } on ShelfError catch (e) {
-          if (!_closed) setState(() => _wrong = e.message);
+          if (!_closed) {
+            setState(() {
+              _wrong = e.message;
+              _retry = null;
+            });
+          }
           _all = false;
           return;
         } catch (_) {
@@ -423,18 +540,25 @@ class _LinkFinderState extends State<LinkFinder> {
   }
 
   /// Does what takes a moment, and says so.
+  /// What didn't work, to try it again.
+  VoidCallback? _retry;
+
   Future<void> _wait(String what, Future<void> Function() f) async {
     if (_busy.isNotEmpty && !_busy.startsWith('Looking')) return;
     setState(() {
       _busy = what;
+      _retry = null;
       _wrong = '';
+      _retry = null;
     });
     try {
       await f();
     } on ShelfError catch (e) {
       _wrong = e is NotOffered ? 'jw.org has no file of that one that Ark can read. If you have one, add it in the Library: then it\'s found here too.' : e.message;
+      if (e is! NotOffered) _retry = () => _wait(what, f);
     } catch (e) {
       _wrong = 'That couldn\'t be opened. ${plainly(e)}';
+      _retry = () => _wait(what, f);
     }
     if (!_closed) setState(() => _busy = '');
   }
@@ -444,22 +568,107 @@ class _LinkFinderState extends State<LinkFinder> {
     _within.clear();
     setState(() {
       _wrong = '';
+      _retry = null;
       _steps.add(to);
       _begin();
     });
+  }
+
+  /// In place of what's open: the chapter or article beside it.
+  void _swap(_Step to) {
+    _steps.removeLast();
+    _go(to);
+  }
+
+  /// Back to where everything starts.
+  void _home() => setState(() {
+        _steps.clear();
+        _within.clear();
+        _wrong = '';
+        _retry = null;
+        _begin();
+      });
+
+  /// What stands above a step, from the top down, wherever it was come from:
+  /// the kind of publication, the year, the issue.
+  List<(String, VoidCallback)> _above(_Step s) {
+    (String, VoidCallback) kind(String publication) {
+      final symbol = publication.split('|').first, sort = sortOf(publication), of = symbol == 'wp' ? 'w' : symbol;
+      if (Asked.inIssues(symbol)) return (publicationName('$of|0'), () => _go(_Years(of, publicationName('$of|0'))));
+      final all = sort == Sort.own ? [for (final f in ark.own) f.key] : _ofKind(sort), name = sort == Sort.other ? 'Others' : sort.label;
+      return (name, () => _go(_Some(all, name)));
+    }
+
+    List<(String, VoidCallback)> year(String publication) {
+      final [symbol, issue] = publication.split('|');
+      final y = (int.tryParse(issue) ?? 0) ~/ 10000;
+      return y == 0 ? const [] : [('$y', () => _openYear(symbol == 'wp' ? 'w' : symbol, y))];
+    }
+
+    return [
+      ('All', _home),
+      ...switch (s) {
+        _Chapters() => [('Bible', () => _go(const _Books()))],
+        _Verses(:final book) => [('Bible', () => _go(const _Books())), (books[book - 1].name, () => _go(_Chapters(book, books[book - 1].name)))],
+        _Inside(:final volume) => [kind(volume.key), ...year(volume.key)],
+        _Reading(:final publication, :final document) => [kind(publication), ...year(publication), (year(publication).isEmpty ? publicationName(publication) : _issueName(publication), () => _openIssue(publication, now: document))],
+        _Some(:final all) when all.isNotEmpty && Asked.inIssues(all.first.split('|').first) => [kind(all.last)],
+        _ => const [],
+      },
+    ];
+  }
+
+  /// "December 15" of 1991: the year stands before it.
+  static String _issueName(String publication) {
+    final i = int.parse(publication.split('|').last), m = i ~/ 100 % 100, d = i % 100;
+    return m < 1 || m > 12 ? publicationName(publication) : '${const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][m - 1]}${d > 0 ? ' $d' : ''}';
+  }
+
+  void _openYear(String symbol, int y) {
+    // The public ones came out beside those for study.
+    final now = DateTime.now(), all = [for (final k in [symbol, if (symbol == 'w') 'wp']) ...issuesIn(k, y, now)]..sort((a, b) => int.parse(b.split('|')[1]).compareTo(int.parse(a.split('|')[1])));
+    _go(_Some(all, '${publicationName('$symbol|0')}, $y'));
+  }
+
+  /// The chapter or article before or after.
+  void _beside(int by) {
+    final s = _steps.last;
+    if (s is _Verses) {
+      var b = s.book, c = s.chapter + by;
+      if (c < 1) {
+        if (--b < 1) return;
+        c = books[b - 1].chapters;
+      } else if (c > books[b - 1].chapters) {
+        if (++b > 66) return;
+        c = 1;
+      }
+      return _swap(_Verses(b, c, null, null, '${books[b - 1].name} $c'));
+    }
+    if (s is! _Reading) return;
+    _wait('Opening', () async {
+      final v = await shelf.full(s.publication), i = v.contents.indexWhere((c) => c.document == s.document) + by;
+      if (i < 0 || i >= v.contents.length) throw ShelfError(by < 0 ? 'That\'s the first one in it.' : 'That\'s the last one in it.');
+      final c = v.contents[i], a = await shelf.article(v, c.document);
+      if (!_closed) _swap(_Reading(s.publication, c.document, a, c.title, const [], s.under));
+    }).ignore();
   }
 
   void _back() => setState(() {
         _steps.removeLast();
         _within.clear();
         _wrong = '';
+        _retry = null;
         _begin();
       });
 
   /// What's taken when a text opens, and how it's called.
+  /// Whether what's taken is still what it opened with.
+  bool _came = false;
+
   void _begin() {
     final s = _steps.lastOrNull;
     _part = null;
+    _came = true;
     _took = switch (s) {
       _Verses(:final from?, :final to) => (_verse(s, from), _verse(s, to ?? from)),
       _Reading(:final at) when at.isNotEmpty => (_lines(s).indexOf(at.first), _lines(s).indexOf(at.last)),
@@ -479,6 +688,8 @@ class _LinkFinderState extends State<LinkFinder> {
   void _call() {
     final s = _steps.lastOrNull;
     _name = switch (s) {
+      // The one that's being changed keeps how it was written.
+      _ when _same => Future.value(widget.name),
       final _Verses v => Future.value(_cited(v)),
       final _Reading r => Written.of(shelf, r.publication, r.document, r.article, r.name, _chosen(r)).onError((_, _) => null).then((n) => n ?? Written.all(r.publication, r.article, r.name, _chosen(r)).firstOrNull ?? publicationName(r.publication)),
       _ => null,
@@ -488,10 +699,32 @@ class _LinkFinderState extends State<LinkFinder> {
     asked.then((n) => mounted && _name == asked ? setState(() => _shown = n) : null, onError: (Object _) {});
   }
 
+  /// Whether what's taken is what the reference said already.
+  bool get _same {
+    final s = _steps.lastOrNull, to = widget.start;
+    if (s == null || !identical(s, _was) || _took != _wasTook) return false;
+    return s is! _Verses || (_letters(s) ?? ('', '')) == ((to! as Cite).letters.firstOrNull ?? ('', '')) || _part != null && _letters(s) == null && (to as Cite).letters.isEmpty;
+  }
+
+  /// The a, b or c that chosen words of a verse belong to, where that's sure.
+  (String, String)? _letters(_Verses s) {
+    final p = _part;
+    if (p == null) return null;
+    (int, int)? at(_Word w) {
+      final parts = verseParts(_raw(s, w.line));
+      return parts == null ? null : (parts.lastIndexWhere((x) => x <= w.to - 1), parts.length);
+    }
+
+    final a = at(p.$1), z = at(p.$2);
+    if (p.$1.line == p.$2.line) return a == null || z == null || a.$1 != z.$1 ? null : (String.fromCharCode(97 + a.$1), '');
+    final from = a == null || a.$1 == 0 ? '' : String.fromCharCode(97 + a.$1), to = z == null || z.$1 == z.$2 - 1 ? '' : String.fromCharCode(97 + z.$1);
+    return from.isEmpty && to.isEmpty ? null : (from, to);
+  }
+
   String _cited(_Verses s) {
     final all = _numbers(s), t = _took;
     if (all.isEmpty) return Cite(s.book, s.chapter, [(s.from ?? 1, s.to ?? s.from ?? 1)], 0, 0).name;
-    return Cite(s.book, s.chapter, [t == null ? (all.first, all.last) : (all[t.$1], all[t.$2])], 0, 0).name;
+    return Cite(s.book, s.chapter, [t == null ? (all.first, all.last) : (all[t.$1], all[t.$2])], 0, 0, [?_letters(s)]).name;
   }
 
   void _take(int i) {
@@ -500,10 +733,13 @@ class _LinkFinderState extends State<LinkFinder> {
       _part = null;
       _took = switch (_took) {
         null => (i, i),
+        // A whole page was meant, or several verses: now it's this one.
+        (final a, final b) when _came && a < b && i >= a && i <= b => (i, i),
         // A note is on one of them.
         _ when widget.placing => (i, i),
         (final a, final b) => (min(a, i), max(b, i)),
       };
+      _came = false;
       _call();
     });
   }
@@ -511,7 +747,7 @@ class _LinkFinderState extends State<LinkFinder> {
   /// A tap: first on a line, then on a word in it, then on where that ends.
   void _tap(int i, Offset? at) {
     final w = at == null || !_byWord ? null : _wordAt(at), t = _took, p = _part;
-    if (w == null || t == null || p == null && (i < t.$1 || i > t.$2)) return _take(i);
+    if (w == null || t == null || p == null && (i < t.$1 || i > t.$2 || _came && t.$1 < t.$2)) return _take(i);
     if (p == null) return _choose(w, w);
     if (_before(w, p.$1)) return _choose(w, p.$2);
     if (_before(p.$2, w)) return _choose(p.$1, w);
@@ -533,7 +769,10 @@ class _LinkFinderState extends State<LinkFinder> {
     });
   }
 
-  void _whole() => setState(() => _part = null);
+  void _whole() => setState(() {
+        _part = null;
+        _call();
+      });
   void _none() => setState(() {
         _took = _part = null;
         _call();
@@ -571,13 +810,17 @@ class _LinkFinderState extends State<LinkFinder> {
       if (l == null || !l.attached || !l.hasSize) continue;
       final p = l.globalToLocal(at);
       if (p.dy < -7 || p.dy > l.size.height + 7) continue;
-      final text = _raw(s, i), found = ark.counting.count, skip = s is _Reading ? _lines(s)[i].skip : null;
-      final o = (l.getPositionForOffset(p).offset - _head(s, i).length).clamp(0, max(0, text.length - 1)).toInt();
-      // On a space it's the word before it.
-      for (var q = o; q >= 0; q--) {
-        final w = found.touched(text, q, q + 1, skip: skip);
-        if (w != null) return (line: i, n: w.first, from: w.from, to: w.to);
-      }
+      if (_wordBy(s, i, l.getPositionForOffset(p).offset - _head(s, i).length) case final w?) return w;
+    }
+    return null;
+  }
+
+  /// The word at a letter of a line; on a space it's the one before it.
+  _Word? _wordBy(_Step s, int i, int at) {
+    final text = _raw(s, i), found = ark.counting.count, skip = s is _Reading ? _lines(s)[i].skip : null;
+    for (var q = at.clamp(0, max(0, text.length - 1)).toInt(); q >= 0; q--) {
+      final w = found.touched(text, q, q + 1, skip: skip);
+      if (w != null) return (line: i, n: w.first, from: w.from, to: w.to);
     }
     return null;
   }
@@ -606,12 +849,18 @@ class _LinkFinderState extends State<LinkFinder> {
 
   static String _tidy(String s) => s.replaceAll(RegExp('[\u200b\u2060\ufeff]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
 
-  List<String> _quoted(_Step s) {
-    if (!_with || _took == null) return const [];
+  List<String> _quoted(_Step s, {bool always = false}) {
+    if (!_with && !always || _took == null) return const [];
     final (a, b) = _took!;
     if (s is _Reading) return [for (var i = a; i <= b; i++) _said(s, i)];
     if (s is! _Verses) return const [];
     return [[for (var i = a; i <= b; i++) a == b ? _said(s, i) : '${_numbers(s)[i]} ${_said(s, i)}'].join(' ')];
+  }
+
+  /// The words go under the reference, and it stays what it is.
+  void _only() {
+    final s = _steps.lastOrNull;
+    if (s != null) Navigator.pop<Found>(context, (name: widget.name, words: _quoted(s, always: true), to: widget.round ? widget.start : null));
   }
 
   Future<void> _put() async {
@@ -622,7 +871,7 @@ class _LinkFinderState extends State<LinkFinder> {
     await _wait('Working out how to write it', () async {
       final n = await name;
       _remember(s, n);
-      if (mounted) Navigator.pop<Found>(context, (name: n, words: words, to: _round ? _aim(_round && s is _Reading && isOwnPlace(s.publication) ? 'From a file of mine' : n, to) : null));
+      if (mounted) Navigator.pop<Found>(context, (name: n, words: words, to: _same && _round ? widget.start : _round ? _aim(_round && s is _Reading && isOwnPlace(s.publication) ? 'From a file of mine' : n, to) : null));
     });
   }
 
@@ -673,8 +922,8 @@ class _LinkFinderState extends State<LinkFinder> {
   Future<void> _nowArticle(Titled t) => _wait('Working out how to write it', () async {
         final v = await shelf.full(t.publication), d = t.document ?? best(v.contents.map((c) => Titled(t.publication, c.title, c.document)), t.title, most: 1).firstOrNull?.document;
         if (d == null) throw const ShelfError('Ark couldn\'t find that place in it.');
-        final a = await shelf.article(v, d), s = _Reading(t.publication, d, a, v.contents.where((c) => c.document == d).first.title, const [], ''), own = isOwnPlace(t.publication);
-        final n = await Written.of(shelf, t.publication, d, a, s.name, const []) ?? Written.all(t.publication, a, s.name, const []).first;
+        final a = await shelf.article(v, d), s = _Reading(t.publication, d, a, v.contents.where((c) => c.document == d).firstOrNull?.title ?? t.title, const [], ''), own = isOwnPlace(t.publication);
+        final n = await Written.of(shelf, t.publication, d, a, s.name, const []) ?? Written.all(t.publication, a, s.name, const []).firstOrNull ?? publicationName(t.publication);
         _remember(s, n);
         if (mounted) Navigator.pop<Found>(context, (name: n, words: const [], to: _round ? PubCite(t.publication, own ? 'From a file of mine' : n, document: d) : null));
       });
@@ -695,10 +944,10 @@ class _LinkFinderState extends State<LinkFinder> {
         if (!_closed) _go(_Reading(publication, document, a, title, _saying(a), publicationName(publication)));
       });
 
-  Future<void> _openIssue(String publication) => _wait('Opening ${publicationName(publication)}', () async {
+  Future<void> _openIssue(String publication, {int? now}) => _wait('Opening ${publicationName(publication)}', () async {
         final v = await shelf.full(publication);
         if (_closed) return;
-        _go(_Inside(v, publicationName(publication)));
+        _go(_Inside(v, publicationName(publication), now: now));
         _inside = const [];
         _tellInside(publication, Asked.read(_asked).words).ignore();
       });
@@ -720,7 +969,7 @@ class _LinkFinderState extends State<LinkFinder> {
 
   Future<void> _openCite(PubCite c) => _wait('Opening ${publicationName(c.publication)}', () async {
         final q = await shelf.find(c);
-        if (!_closed) _go(_Reading(q.publication, q.document, q.article, q.title.isEmpty ? publicationName(q.publication) : q.title, q.blocks, publicationName(q.publication)));
+        if (!_closed) _go(_Reading(catalogued(c.publication), q.document, q.article, q.title.isEmpty ? publicationName(c.publication) : q.title, q.blocks.length == q.article.blocks.length ? const [] : q.blocks, publicationName(c.publication)));
       });
 
   Future<void> _fetch(String publication) => _wait('Fetching ${publicationName(publication)}', () async {
@@ -734,13 +983,23 @@ class _LinkFinderState extends State<LinkFinder> {
   Widget build(BuildContext context) {
     final look = Look.of(context), step = _steps.lastOrNull;
     return PopScope(
-      canPop: step == null,
+      // Where an edited reference opened, going back closes it again.
+      canPop: step == null || _edits && _steps.length == 1 && step == _was,
       onPopInvokedWithResult: (went, _) => went ? null : _back(),
       child: CallbackShortcuts(
         bindings: {if (step is _Verses || step is _Reading) const SingleActivator(LogicalKeyboardKey.enter): _put},
         child: SizedBox(
           height: min(700, MediaQuery.sizeOf(context).height * .84),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (_edits)
+              Padding(
+                padding: EdgeInsets.fromLTRB(20, MediaQuery.sizeOf(context).width < 700 ? 0 : 12, 12, step == null ? 8 : 0),
+                // As high with the button as without.
+                child: SizedBox(height: 42, child: Row(children: [
+                  Expanded(child: Text(_opening ? 'Opening ${widget.name}' : 'Editing ${widget.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink))),
+                  if (_was case final s? when !_opening && step != s) Pill('Back to it', icon: Icons.undo_rounded, onTap: () => _go(s)),
+                ])),
+              ),
             _top(look, step),
             Expanded(
               child: Swap(
@@ -750,9 +1009,12 @@ class _LinkFinderState extends State<LinkFinder> {
                 child: KeyedSubtree(
                   key: ValueKey(step),
                   child: switch (step) {
+                    null when _opening => const SizedBox.expand(),
                     null => _results(look),
                     final _Inside s => _contents(look, s),
                     final _Years s => _yearly(look, s),
+                    _Books() => _shelfOfBooks(look),
+                    final _Chapters s => _chapters(look, s),
                     _Deep() => DelveList(ark: ark),
                     final _Some s => ListView.builder(padding: const EdgeInsets.only(bottom: 12), itemCount: s.all.length, itemBuilder: (_, i) => _book(s.all[i])),
                     final _Verses s => _text(look, _numbers(s).length, (i) => _lineText(s, i, look)),
@@ -768,6 +1030,48 @@ class _LinkFinderState extends State<LinkFinder> {
     );
   }
 
+  /// Where this is, from the top down. Each of them opens, so there's always a
+  /// way up, however it was come to.
+  Widget _path(Look look, _Step step) {
+    final all = _above(step);
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      reverse: true, // the nearest one is always in sight
+      child: Row(children: [
+        for (final (name, open) in all) ...[
+          Semantics(
+            button: true,
+            label: 'Up to $name',
+            excludeSemantics: true,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: open,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 220),
+                child: Padding(padding: const EdgeInsets.fromLTRB(0, 9, 6, 9), child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: look.accent))),
+              ),
+            ),
+          ),
+          Padding(padding: const EdgeInsets.only(right: 6), child: Icon(Icons.chevron_right_rounded, size: 16, color: look.quiet)),
+        ],
+      ]),
+    );
+  }
+
+  Widget _shelfOfBooks(Look look) {
+    Widget some(String title, int from, int to) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Padding(padding: const EdgeInsets.fromLTRB(2, 12, 2, 6), child: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: look.quiet))),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final b in books.sublist(from, to)) Pill(b.name, onTap: () => b.chapters == 1 ? _openVerses(b.number, 1) : _go(_Chapters(b.number, b.name))),
+          ]),
+        ]);
+    return ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), children: [some('Hebrew-Aramaic Scriptures', 0, 39), some('Christian Greek Scriptures', 39, 66)]);
+  }
+
+  Widget _chapters(Look look, _Chapters s) => ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 16), children: [
+        Wrap(spacing: 8, runSpacing: 8, children: [for (var c = 1; c <= books[s.book - 1].chapters; c++) Pill('$c', onTap: () => _openVerses(s.book, c))]),
+      ]);
+
   Widget _top(Look look, _Step? step) {
     if (step != null) {
       return Padding(
@@ -776,10 +1080,15 @@ class _LinkFinderState extends State<LinkFinder> {
           IconButton(tooltip: _steps.length > 1 ? 'Back' : 'Back to the results', icon: const Icon(Icons.arrow_back_rounded), onPressed: _back),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              _path(look, step),
               Text(step.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: look.ink)),
-              Text(widget.placing && step is _Verses ? 'Tap the verse it goes to' : step.under, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: look.quiet)),
+              Text(widget.placing && step is _Verses ? 'Tap the verse it goes to' : step is _Reading ? 'Tap a paragraph, or several' : step.under, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: look.quiet)),
             ]),
           ),
+          if (step is _Verses || step is _Reading && step.document != 0) ...[
+            IconButton(tooltip: step is _Verses ? 'The chapter before' : 'The article before', icon: const Icon(Icons.chevron_left_rounded), onPressed: () => _beside(-1)),
+            IconButton(tooltip: step is _Verses ? 'The next chapter' : 'The next article', icon: const Icon(Icons.chevron_right_rounded), onPressed: () => _beside(1)),
+          ],
         ]),
       );
     }
@@ -1013,6 +1322,7 @@ class _LinkFinderState extends State<LinkFinder> {
         heading('This week'),
         for (final m in _week) _Row(icon: _icon(m.publication), tone: _tone(m.publication), shelf: shelf, cover: m.publication, title: m.title, under: m.name, onTap: () => _openArticle(m.publication, m.document, m.title)),
       ],
+      if (_in != _In.pubs) ...[heading('The whole Bible'), pills([Pill('Choose a book and chapter', icon: Icons.menu_book_rounded, onTap: () => _go(const _Books()))])],
       if (_in != _In.bible) ...[
         heading('All publications'),
         pills([
@@ -1055,11 +1365,7 @@ class _LinkFinderState extends State<LinkFinder> {
         Padding(padding: const EdgeInsets.fromLTRB(2, 12, 2, 6), child: Text('${e.key}0s', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w800, color: look.quiet))),
         Wrap(spacing: 8, runSpacing: 8, children: [
           for (final y in e.value)
-            Pill('$y', onTap: () {
-              // The public ones came out beside those for study.
-              final all = [for (final k in [s.symbol, if (s.symbol == 'w') 'wp']) ...issuesIn(k, y, now)]..sort((a, b) => int.parse(b.split('|')[1]).compareTo(int.parse(a.split('|')[1])));
-              _go(_Some(all, '${s.title}, $y'));
-            }),
+            Pill('$y', onTap: () => _openYear(s.symbol, y)),
         ]),
       ],
     ]);
@@ -1081,12 +1387,16 @@ class _LinkFinderState extends State<LinkFinder> {
             ? _note(look, 'Nothing in it is called that.')
             : ListView.builder(
                 padding: const EdgeInsets.only(bottom: 12),
+                // About where the article stands that it was opened from.
+                controller: s.now == null ? null : _rolls[s] ??= ScrollController(initialScrollOffset: max(0, (every.indexWhere((c) => c.document == s.now) - 2) * 54.0)),
                 itemCount: _inside.length + all.length,
-                itemBuilder: (_, n) => n < _inside.length ? _sayingRow(_inside[n]) : switch (n - _inside.length) { final i => _Row(icon: _icon(s.volume.key), tone: _tone(s.volume.key), title: all[i].title, under: '', onTap: () => _openArticle(s.volume.key, all[i].document, all[i].title), onNow: widget.placing ? null : () => _nowArticle(Titled(s.volume.key, all[i].title, all[i].document))) },
+                itemBuilder: (_, n) => n < _inside.length ? _sayingRow(_inside[n]) : switch (n - _inside.length) { final i => _Row(icon: _icon(s.volume.key), tone: _tone(s.volume.key), title: all[i].title, under: '', on: all[i].document == s.now, onTap: () => _openArticle(s.volume.key, all[i].document, all[i].title), onNow: widget.placing ? null : () => _nowArticle(Titled(s.volume.key, all[i].title, all[i].document))) },
               ),
       ),
     ]);
   }
+
+  final _rolls = Expando<ScrollController>();
 
   Widget _sayingRow(Told t) => _Row(icon: Icons.format_quote_rounded, tone: 2, title: t.para.title.isEmpty ? publicationName(t.para.publication) : t.para.title, under: glimpse(t.para.text, t.words), onTap: () => _openPara(t.para), words: true, mark: t.words);
 
@@ -1174,12 +1484,12 @@ class _LinkFinderState extends State<LinkFinder> {
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         DelveBar(ark: ark),
         if (busy) Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(children: [SizedBox.square(dimension: 14, child: CircularProgressIndicator(strokeWidth: 2.4, color: look.accent)), const SizedBox(width: 10), Expanded(child: Text(_busy, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 14, color: look.quiet)))])),
-        if (_wrong.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_wrong, style: TextStyle(fontSize: 14, color: look.ink))),
+        if (_wrong.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 6), child: Row(children: [Expanded(child: Text(_wrong, style: TextStyle(fontSize: 14, color: look.ink))), if (_retry case final again?) Padding(padding: const EdgeInsets.only(left: 8), child: Pill('Try again', icon: Icons.refresh_rounded, onTap: again))])),
         if (ready && _took != null)
           Padding(
             padding: const EdgeInsets.only(right: 6, bottom: 2),
             child: Row(children: [
-              Expanded(child: Text(_part != null ? 'Tap where the words end.' : _byWord ? 'Tap a word to take only some.' : 'It goes on all of it: this Bible doesn\'t mark single words.', style: TextStyle(fontSize: 13.5, height: 1.35, color: look.quiet))),
+              Expanded(child: Text(_part != null ? 'Tap where the words end.' : _came && _took!.$1 < _took!.$2 ? 'Tap the one that\'s meant to take only that.' : _byWord ? 'Tap a word to take only some.' : 'It goes on all of it: this Bible doesn\'t mark single words.', style: TextStyle(fontSize: 13.5, height: 1.35, color: look.quiet))),
               const SizedBox(width: 8),
               _part != null ? Pill('All its words', onTap: _whole) : Pill('Take nothing', onTap: _none),
             ]),
@@ -1192,7 +1502,7 @@ class _LinkFinderState extends State<LinkFinder> {
               chosen: _round,
               onPick: (v) {
                 setState(() => _round = v);
-                ark.choose('link bubble', v);
+                if (!_edits) ark.choose('link bubble', v);
               },
             ),
           ),
@@ -1207,18 +1517,30 @@ class _LinkFinderState extends State<LinkFinder> {
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Row(children: [
-              Expanded(child: Text(_shown, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.accent))),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(_shown, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.accent)),
+                  if (_edits && _shown != widget.name) Text('It was ${widget.name}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13, color: look.quiet)),
+                ]),
+              ),
               const SizedBox(width: 10),
-              FilledButton.icon(onPressed: _put, icon: Icon(widget.placing ? Icons.place_outlined : Icons.add_link_rounded, size: 20), label: Text(widget.placing ? 'Put it here' : 'Insert')),
+              FilledButton.icon(
+                onPressed: _put,
+                icon: Icon(widget.placing ? Icons.place_outlined : _edits ? Icons.check_rounded : Icons.add_link_rounded, size: 20),
+                label: Text(widget.placing ? 'Put it here' : !_edits ? 'Insert' : _shown != widget.name || _round != widget.round ? 'Change it' : _with && _took != null ? 'Add the quote' : 'Done'),
+              ),
             ]),
           ),
+        // The words can go under a link that stays what it is.
+        if (_edits && ready && _took != null && _shown != widget.name)
+          Align(alignment: Alignment.centerRight, child: TextButton.icon(onPressed: _only, icon: const Icon(Icons.format_quote_rounded, size: 20), label: const Text('Leave the link, only add the words'))),
       ]),
     );
   }
 
   void _turn() {
     setState(() => _with = !_with);
-    ark.choose('link words', _with);
+    if (!_edits) ark.choose('link words', _with);
   }
 }
 
@@ -1276,7 +1598,10 @@ class _Lately extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({this.shelf, this.cover, required this.icon, required this.tone, required this.title, required this.under, required this.onTap, this.onNow, this.words = false, this.mark = const {}});
+  const _Row({this.shelf, this.cover, required this.icon, required this.tone, required this.title, required this.under, required this.onTap, this.onNow, this.words = false, this.mark = const {}, this.on = false});
+
+  /// Where it was come from.
+  final bool on;
   final IconData icon;
   final int tone;
   final String title, under;
@@ -1300,7 +1625,8 @@ class _Row extends StatelessWidget {
       child: InkWell(
         borderRadius: BorderRadius.circular(18),
         onTap: onTap,
-        child: Padding(
+        child: Ink(
+          decoration: on ? BoxDecoration(color: look.much.withValues(alpha: .6), borderRadius: BorderRadius.circular(18)) : null,
           padding: const EdgeInsets.fromLTRB(12, 9, 4, 9),
           child: Row(crossAxisAlignment: words ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
             if (cover case final String c when shelf != null) Cover(shelf: shelf!, publication: c, width: 32) else Sign(icon, tone: tone),

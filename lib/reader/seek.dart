@@ -154,6 +154,15 @@ class Asked {
     s = s.replaceAll(RegExp(r'\b(?:edition|magazine|book|vol(?:ume)?|from|of|in|the|on|and|a)\b(?= )'), ' ');
     final song = symbols.contains('sjj');
     if (month != null && (month < 1 || month > 12)) month = null;
+    // Where the pages were counted on through the year, the page says the issue.
+    final on = n(page, 1) ?? next ?? loose;
+    if (symbols.contains('w') && year != null && month == null && no == null && on != null) {
+      if (issueWith(year, on) case final to?) {
+        final i = int.parse(to.substring(2));
+        month = i ~/ 100 % 100;
+        day = i % 100;
+      }
+    }
     return Asked._(loose != null, symbols, year, month, day, no, song ? null : n(page, 1) ?? next ?? loose, n(page, 2), song ? part ?? loose : part, n(par, 1), n(par, 2) ?? n(par, 1), bare(s));
   }
 
@@ -233,8 +242,9 @@ List<String> pubsNamed(String words, {int most = 4}) => [for (final h in _pubNam
 /// The titles in the list a magazine prints at the end of its year: "Aquaculture,
 /// 5/22", "Benefits of Giving, No. 2", "Do You Remember? Feb., June".
 List<Titled> yearList(String symbol, int year, Iterable<String> lines) {
-  const months = 'Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec';
-  final line = RegExp('^(.*?)[,:]? ((?:(?:\\d{1,2}/\\d{1,2}|No\\. ?\\d{1,2}|(?:$months)[a-z]*\\.?)(?:, ?| and |\$))+)\$'), one = RegExp('(\\d{1,2})/(\\d{1,2})|No\\. ?(\\d{1,2})|($months)'), out = <Titled>[];
+  // Whole: "San Marino" and "to Be Deceived" are no months.
+  const months = 'Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?';
+  final line = RegExp('^(.*?)[,:]? ((?:(?:\\d{1,2}/\\d{1,2}|No\\. ?\\d{1,2}|(?:$months)\\.?)(?:, ?| and |\$))+)\$'), one = RegExp('(\\d{1,2})/(\\d{1,2})|No\\. ?(\\d{1,2})|($months)'), out = <Titled>[];
   List<int> numbered(String s) => Asked._of(s, year);
   // From 2018 on one list has them all, each under its own heading.
   var other = symbol == 'w' ? 'wp' : 'g';
@@ -254,6 +264,8 @@ List<Titled> yearList(String symbol, int year, Iterable<String> lines) {
       } else {
         key = '$symbol|${(year * 100 + Asked._short.indexOf(r[4]!.toLowerCase().substring(0, 3)) + 1) * 100}';
       }
+      // An issue there never was would only be found, and never open.
+      if (!Asked._of(key.split('|').first, year).contains(int.parse(key.split('|').last))) continue;
       out.add(Titled(key, m[1]!.trim().replaceFirst(RegExp(r',$'), ''), null));
     }
   }

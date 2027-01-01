@@ -409,15 +409,16 @@ List<Object?> pubOptions(BuildContext context, String publication) {
 }
 
 /// With a scripture or a place in a publication, wherever it's written.
-List<Object?> citeOptions(BuildContext context, Ark ark, Object c) {
+List<Object?> citeOptions(BuildContext context, Ark ark, Object c, {VoidCallback? edit}) {
   final go = Go.of(context);
   return [
     Opt(Icons.picture_in_picture_alt_rounded, 'Look it up here', () => go.open(c)),
+    if (edit != null) Opt(Icons.edit_location_alt_outlined, 'Edit the reference', edit),
     if (c is Cite) Opt(Icons.menu_book_rounded, 'Open in the Bible', () => go.verse(c.book, c.chapter, c.verses.isEmpty ? null : c.first)),
     if (c is PubCite && c.document != null) Opt(Icons.auto_stories_rounded, 'Open the article', () => go.document(c.publication, c.document!, paragraph: c.first)),
     Opt(Icons.copy_rounded, 'Copy the reference', () => copyWords(context, c is PubCite ? c.name : (c as Cite).name)),
     if (c is Cite && c.verses.isNotEmpty && ark.bible != null) Opt(Icons.format_quote_rounded, 'Copy the words', () {
-      final all = ark.bible!.chapter(c.book, c.chapter), v = [for (final k in all.keys) if (c.has(k)) all[k]!.trim()];
+      final all = ark.bible!.chapter(c.book, c.chapter), v = [for (final k in all.keys) if (c.has(k)) c.said(k, all[k]!).trim()];
       return copyWords(context, '${v.join(' ')} (${c.name})');
     }),
   ];

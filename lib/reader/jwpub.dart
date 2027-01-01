@@ -52,7 +52,9 @@ class JwPub {
         } finally {
           db.close();
         }
-      } on SqliteException {
+      } on SqliteException catch (e) {
+        // Gone from the disk, or damaged: the shelf fetches it once more.
+        if (const {10, 11, 14, 26}.contains(e.resultCode)) rethrow;
         throw const ShelfError('This one is of a newer kind that Ark doesn\'t know yet.');
       }
     }

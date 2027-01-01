@@ -93,7 +93,7 @@ void main() {
       await settle(t);
       await t.tap(find.text('As a bubble').hitTestable());
       await settle(t);
-      await t.tap(find.byTooltip('Insert Romans 12:2'));
+      await t.tap(find.text('Change it'));
       await settle(t);
       expect(find.byType(BubbleView), findsOneWidget);
       expect(of(c).lines.first.pieces[1].part?.words, 'Romans 12:2');

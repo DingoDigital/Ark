@@ -4,6 +4,8 @@ import 'package:ark/finder.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/notes.dart' show NotePage;
 import 'package:ark/reader/seek.dart';
+import 'package:ark/reading.dart' show RichView;
+import 'package:ark/scripture.dart' show Cite;
 import 'package:ark/reader/shelf.dart' show Telling;
 import 'package:ark/rich.dart';
 import 'package:ark/writing.dart';
@@ -48,6 +50,9 @@ void main() {
     expect(said('g', 1995, 'Made-up Animals, 5/22'), 'g|19950522 Made-up Animals');
     expect(said('w', 2017, 'Do You Remember the Made-up One? Feb., June'), 'w|20170200 Do You Remember the Made-up One?, w|20170600 Do You Remember the Made-up One?');
     expect(said('w', 2010, 'Made-up Questions, 1/1'), 'wp|20100101 Made-up Questions');
+    // A name that begins like a month, and an issue there never was.
+    expect(said('w', 2010, 'Letters From San Marino'), isEmpty);
+    expect(said('w', 1980, 'Made-up Report From Marseilles'), isEmpty);
   });
 
   Future<(Ark, Sheet)> note(WidgetTester t, Size size) async {
@@ -186,7 +191,8 @@ void main() {
     await t.tap(find.text('Insert'));
     await settle(t);
     final text = sheet.control.document.toPlainText().split('\n');
-    expect(text.first, contains('Genesis 1:2, 3'));
+    // From the end of the one to the start of the other.
+    expect(text.first, contains('Genesis 1:2b-3a'));
     expect(text[1], matches('^2 $a\\W* 3 $b\$'));
     expect(t.takeException(), isNull);
   });
@@ -261,12 +267,143 @@ void main() {
     await settle(t);
     await open_();
     await settle(t);
-    await t.tap(find.byType(Switch));
+    expect(find.text('Editing Genesis 1:4'), findsOneWidget);
+    await t.tap(find.text('As a bubble'));
     await settle(t);
-    await t.tap(find.byTooltip('Insert Genesis 1:4'));
+    await t.tap(find.text('Change it'));
     await settle(t);
     expect(shown().replaceAll('  ', ' '), 'See (Genesis 1:4) now');
     expect(ark.choice('link bubble', false), isTrue);
+    expect(t.takeException(), isNull);
+  });
+
+  for (final size in const [Size(390, 844), Size(1280, 800)]) {
+    testWidgets('a reference is edited where it is: a verse, with the ways up (${size.width.toInt()})', (t) async {
+      final (_, sheet) = await note(t, size);
+      final c = sheet.control;
+      Future<void> edit(String words, int at) async {
+        c.replaceText(0, c.document.length - 1, words, TextSelection.collapsed(offset: at));
+        await settle(t);
+        await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+        await settle(t);
+      }
+
+      await edit('See Genesis 1:4 now', 8);
+      // Right at it, and nothing would change yet.
+      expect(find.text('Editing Genesis 1:4'), findsOneWidget);
+      expect(find.text('Done'), findsOneWidget);
+      // The words go under it, and the link stays as it's written.
+      await t.tap(find.textContaining('its words', skipOffstage: false).last);
+      await settle(t);
+      await t.tap(find.text('Add the quote'));
+      await settle(t);
+      var text = c.document.toPlainText().split('\n');
+      expect(text.first, 'See Genesis 1:4 now');
+      expect(text[1], contains('for verse 4'));
+      // Up to the book, another chapter, and it takes its place.
+      await edit('See Genesis 1:4 now', 8);
+      await t.tap(find.text('Genesis'));
+      await settle(t);
+      expect(find.text('Choose a chapter'), findsOneWidget);
+      await t.tap(find.text('2'));
+      await settle(t);
+      await t.ensureVisible(find.descendant(of: find.byType(LinkFinder), matching: find.textContaining('for verse 3,', findRichText: true)).first);
+      await settle(t);
+      await t.tap(find.descendant(of: find.byType(LinkFinder), matching: find.textContaining('for verse 3,', findRichText: true)).first);
+      await settle(t);
+      expect(find.text('It was Genesis 1:4'), findsOneWidget);
+      await t.tap(find.text('Change it'));
+      await settle(t);
+      expect(c.document.toPlainText().split('\n').first, 'See Genesis 2:3 now');
+      // And all the way up, to another book.
+      await edit('See Genesis 1:4 now', 8);
+      await t.tap(find.descendant(of: find.byType(LinkFinder), matching: find.text('Bible')));
+      await settle(t);
+      expect(find.text('Exodus'), findsOneWidget);
+      await t.tap(find.text('Back to it'));
+      await settle(t);
+      expect(find.text('Done'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a reference to an article gets its paragraph, or only the words (${size.width.toInt()})', (t) async {
+      final (ark, sheet) = await note(t, size);
+      final c = sheet.control, name = (await t.runAsync(() async {
+        final v = await ark.shelf.full('w|20260200'), at = v.contents.firstWhere((e) => e.title.contains('A Made-up Article'));
+        return Written.all('w|20260200', await ark.shelf.article(v, at.document), at.title, const []).first;
+      }))!;
+      expect(ark.refs(name), hasLength(1), reason: name);
+      Future<void> edit() async {
+        c.replaceText(0, c.document.length - 1, 'See $name now', const TextSelection.collapsed(offset: 6));
+        await settle(t);
+        await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+        await settle(t, until: () => find.textContaining('SOME words').evaluate().isNotEmpty);
+      }
+
+      await edit();
+      expect(find.text('Editing $name'), findsOneWidget);
+      await t.tap(find.textContaining('SOME words'));
+      await settle(t, until: () => find.text('Change it').evaluate().isNotEmpty);
+      await t.tap(find.text('Leave the link, only add the words'));
+      await settle(t);
+      var text = c.document.toPlainText().split('\n');
+      expect(text.first, 'See $name now');
+      expect(text[1], contains('SOME words'));
+      await edit();
+      await t.tap(find.textContaining('SOME words'));
+      await settle(t, until: () => find.text('Change it').evaluate().isNotEmpty);
+      await t.tap(find.text('Change it'));
+      await settle(t);
+      text = c.document.toPlainText().split('\n');
+      expect(text.first, isNot('See $name now'));
+      expect(ark.refs(text.first), hasLength(1));
+      expect(text.first, endsWith(' now'));
+      // Up: the issue, the year, the magazine.
+      await edit();
+      await t.tap(find.text('February'));
+      await settle(t, until: () => find.text('Choose an article').evaluate().isNotEmpty);
+      await t.tap(find.text('2026'));
+      await settle(t);
+      expect(find.textContaining('December 2026'), findsWidgets);
+      await t.tap(find.text('The Watchtower').first);
+      await settle(t);
+      expect(find.text('2025'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('while reading, holding a reference or a bubble edits it, and the other one of that name stays', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false, bible: true);
+    await t.runAsync(() async {
+      final r = Rich.ops([{'insert': 'Genesis 1:2 and Genesis 1:2 and '}, {'insert': const Bubble(Cite(1, 1, [(4, 4)], 0, 0)).op}, {'insert': '\n'}]);
+      await ark.savePage('s', title: 'S', text: r.text, rich: r.kept);
+    });
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('s')))).ignore();
+    await settle(t);
+    String now() => ark.study.page('s')!.text.split('\n').first;
+    Future<void> verse(Offset at, String tap) async {
+      final g = await t.startGesture(at);
+      await t.pump(const Duration(milliseconds: 700));
+      await g.up();
+      await settle(t);
+      await t.tap(find.text('Edit the reference'));
+      await settle(t);
+      final row = find.descendant(of: find.byType(LinkFinder), matching: find.textContaining('for verse $tap,', findRichText: true));
+      await t.dragUntilVisible(row, find.descendant(of: find.byType(LinkFinder), matching: find.byType(CustomScrollView)), const Offset(0, -60));
+      await t.ensureVisible(row);
+      await settle(t);
+      await t.tap(row);
+      await settle(t);
+      await t.tap(find.text('Change it'));
+      await t.pump(const Duration(seconds: 3));
+      await settle(t);
+    }
+
+    final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byType(RichView), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('Genesis 1:2 and'))).first);
+    await verse(p.localToGlobal(p.getBoxesForSelection(const TextSelection(baseOffset: 18, extentOffset: 22)).first.toRect().center), '3');
+    expect(now(), startsWith('Genesis 1:2 and Genesis 1:2, 3 and'));
+    await verse(t.getCenter(find.byType(BubbleView).first), '5');
+    expect(now(), contains('Genesis 1:4, 5'));
     expect(t.takeException(), isNull);
   });
 

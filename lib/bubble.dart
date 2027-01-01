@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' show ChangeSource, Embed, QuillController;
 
 import 'ark.dart';
+import 'finder.dart' show editRef;
 import 'go.dart';
 import 'inside.dart';
 import 'jw/place.dart' show isOwnPlace;
@@ -15,15 +16,69 @@ import 'parts.dart';
 import 'reader/quote.dart';
 import 'rich.dart';
 import 'study.dart';
-import 'writing.dart' show openJot;
+import 'writing.dart' show Sheet, openJot;
+
+/// Says to the references in what's written which sheet they're on, so that they
+/// can be changed there.
+class Refers extends InheritedWidget {
+  const Refers({super.key, required this.sheet, required super.child});
+  final Sheet sheet;
+  static Sheet? of(BuildContext context) => context.getInheritedWidgetOfExactType<Refers>()?.sheet;
+
+  /// How [to] can be changed from a chip or while reading: the [nth] time it's
+  /// written there, or stands there as a bubble. Null if it's only in the title.
+  static VoidCallback? edit(BuildContext context, Ark ark, Object to, {String? word, int nth = 0}) {
+    final sheet = of(context);
+    if (sheet == null) return null;
+    (int, int)? find() {
+      final c = sheet.control, text = c.document.toPlainText();
+      var from = 0, left = nth;
+      for (final l in text.split('\n')) {
+        for (final r in ark.refs(l)) {
+          if ((word == null ? r.to == to : l.substring(r.start, r.end) == word) && left-- == 0) return (from + r.start, r.end - r.start);
+        }
+        from += l.length + 1;
+      }
+      if (word != null) return null;
+      for (var i = text.indexOf(Embed.kObjectReplacementCharacter); i >= 0; i = text.indexOf(Embed.kObjectReplacementCharacter, i + 1)) {
+        if (switch (partAt(c, i)) { Bubble(to: final t) || Placed(part: Bubble(to: final t)) => t == to, _ => false }) return (i, 1);
+      }
+      return null;
+    }
+
+    return find() == null ? null : () {
+      if (find() case final at?) editRef(context, sheet, at.$1, at.$2, to).ignore();
+    };
+  }
+
+  /// Where the [nth] bubble among the words stands.
+  static int bubble(Sheet sheet, int nth) {
+    var at = 0, left = nth;
+    for (final o in sheet.control.document.toDelta().toList()) {
+      if (o.data is Map && (o.data! as Map).containsKey('bubble') && left-- == 0) return at;
+      at += o.length ?? 0;
+    }
+    return 0;
+  }
+  @override
+  bool updateShouldNotify(Refers old) => old.sheet != sheet;
+}
 
 /// A scripture or a place in a publication that stands on its own among the
 /// words. A tap opens the floating box.
 class BubbleView extends StatelessWidget {
-  const BubbleView(this.b, {super.key, required this.size, this.lifted = false});
+  const BubbleView(this.b, {super.key, required this.size, this.lifted = false, this.at});
+
+  /// Where it stands in what's written.
+  final int Function()? at;
   final Bubble b;
   final double size;
   final bool lifted;
+
+  List<Object?> options(BuildContext context) {
+    final go = Go.maybeOf(context), sheet = Refers.of(context), at = this.at;
+    return go == null ? const [] : citeOptions(context, go.ark, b.to, edit: sheet == null || at == null ? null : () => editRef(context, sheet, at(), 1, b.to));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -34,9 +89,10 @@ class BubbleView extends StatelessWidget {
       child: Semantics(
         button: true,
         child: Held(
-          hold: false,
+          // While it's written, holding picks it up.
+          hold: Refers.of(context)?.reading.value ?? true,
           title: () => name,
-          all: () => go == null ? const [] : citeOptions(context, go.ark, b.to),
+          all: () => options(context),
           child: Material(
           color: pub ? Color.alphaBlend(look.accent.withValues(alpha: .07), look.card) : look.some,
           elevation: lifted ? 10 : 0,
@@ -231,10 +287,13 @@ Part? partAt(QuillController c, int at) {
 }
 
 /// The reference in [text] that a cursor at [at] is on.
-TextSelection? refAt(Ark ark, String text, int at) {
+TextSelection? refAt(Ark ark, String text, int at) => refOn(ark, text, at)?.at;
+
+/// The same, and what it refers to.
+({TextSelection at, Object to})? refOn(Ark ark, String text, int at) {
   final from = at == 0 ? 0 : text.lastIndexOf('\n', at - 1) + 1, end = text.indexOf('\n', at);
   for (final r in ark.refs(text.substring(from, end < 0 ? text.length : end))) {
-    if (from + r.start < at && at < from + r.end) return TextSelection(baseOffset: from + r.start, extentOffset: from + r.end);
+    if (from + r.start < at && at < from + r.end) return (at: TextSelection(baseOffset: from + r.start, extentOffset: from + r.end), to: r.to);
   }
   return null;
 }

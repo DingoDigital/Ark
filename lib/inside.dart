@@ -20,7 +20,10 @@ import 'rich.dart';
 /// What a study holds besides words, to look at and to change: pictures,
 /// tables, and studies inside it.
 class PartView extends StatelessWidget {
-  const PartView(this.part, {super.key, required this.style, this.onChange, this.onDrop, this.home = ''});
+  const PartView(this.part, {super.key, required this.style, this.onChange, this.onDrop, this.home = '', this.at});
+
+  /// Where it stands in what's written.
+  final int Function()? at;
   final Part part;
   final TextStyle style;
 
@@ -36,7 +39,7 @@ class PartView extends StatelessWidget {
         final Picture p => _PictureView(p, style: style, onChange: onChange, onDrop: onDrop),
         final TablePart t => _TableView(t, style: style, onChange: onChange, onDrop: onDrop),
         final ClipPart c => Gripped.on(context, ClipCard(id: c.id, onDrop: onDrop)),
-        final Bubble b => Gripped.on(context, BubbleView(b, size: style.fontSize!)),
+        final Bubble b => Gripped.on(context, BubbleView(b, size: style.fontSize!, at: at)),
         final Pin p => PinView(p, size: style.fontSize!, writing: onDrop != null),
         Newfangled() => Gripped.on(context, const FromNewer()),
         // It lies elsewhere on the page.
@@ -69,13 +72,13 @@ class PartBuilder extends EmbedBuilder {
       c.replaceText(at, 1, with_ ?? '', TextSelection.collapsed(offset: at));
     }
 
-    final style = embedContext.textStyle, view = PartView(part, style: style, home: home, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
+    final style = embedContext.textStyle, view = PartView(part, style: style, home: home, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
     final page = FlowPage.of(context);
     if (page != null && part is! Pin) {
       final loose = page.loose;
       return Lifted(
         loose: loose,
-        child: Gripped(make: (child) => Grip(loose: loose, part: part, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => page.control!.unplace(node.documentOffset), child: child), child: PartView(part, style: style, home: home, onDrop: () => put(null))),
+        child: Gripped(make: (child) => Grip(loose: loose, part: part, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => page.control!.unplace(node.documentOffset), child: child), child: PartView(part, style: style, home: home, at: () => node.documentOffset, onDrop: () => put(null))),
       );
     }
     // Only its name goes along under the finger, except for a bubble or a pin.

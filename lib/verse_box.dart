@@ -187,6 +187,8 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
   static const side = 18.0;
   TextDirection get _way => widget.ark.boxBible?.fromRight ?? false ? TextDirection.rtl : TextDirection.ltr;
 
+  (int, int)? _half(MapEntry<int, String> v) => widget.cite.letters.isEmpty ? null : widget.cite.part(v.key, v.value);
+
   List<TextSpan> _spans(Map<int, String> text, Look look, double t) {
     final c = widget.cite, faint = Color.lerp(look.quiet.withValues(alpha: .5), look.ink.withValues(alpha: .8), t);
     // A verse with a note has a line under its number, in the note's colour.
@@ -194,7 +196,11 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     return [
       for (final (i, v) in text.entries.indexed) ...[
         if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68 * widget.ark.boxScale, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t), decoration: noted.containsKey(v.key) ? TextDecoration.underline : null, decorationColor: noted[v.key] == 0 ? look.accent : look.dot(noted[v.key] ?? 0), decorationThickness: 3)),
-        TextSpan(text: '${v.value}${i == text.length - 1 ? '' : v.value.contains('\n') || v.key == 0 ? '\n' : ' '}', style: TextStyle(color: c.has(v.key) ? look.ink : faint, fontStyle: v.key == 0 ? FontStyle.italic : null)),
+        switch ('${v.value}${i == text.length - 1 ? '' : v.value.contains('\n') || v.key == 0 ? '\n' : ' '}') {
+          // Only its a or b: the rest is as faint as the other verses.
+          final said when _half(v) != null => TextSpan(children: [for (final (a, b, on) in [(0, _half(v)!.$1, false), (_half(v)!.$1, _half(v)!.$2, true), (_half(v)!.$2, said.length, false)]) TextSpan(text: said.substring(a, b), style: TextStyle(color: on ? look.ink : faint))]),
+          final said => TextSpan(text: said, style: TextStyle(color: c.has(v.key) ? look.ink : faint, fontStyle: v.key == 0 ? FontStyle.italic : null)),
+        },
       ],
     ];
   }
@@ -211,12 +217,14 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final keys = text.keys.toList();
     var i = 0;
     for (final v in keys) {
-      final start = at;
+      final number = at;
       if (v > 0) at += spans[i++].text!.length;
-      at += spans[i++].text!.length;
+      final words = at;
+      at += spans[i++].toPlainText().length;
       if (widget.cite.has(v)) {
+        final half = _half(MapEntry(v, text[v]!)), start = half == null || half.$1 == 0 ? number : words + half.$1;
         if (from < 0) from = start;
-        to = at - 1;
+        to = half == null ? at - 1 : words + half.$2;
         // The verse's lines, for the colour behind it.
         for (final b in p.getBoxesForSelection(TextSelection(baseOffset: start, extentOffset: to), boxHeightStyle: BoxHeightStyle.max)) {
           final r = b.toRect(), had = _cited.lastOrNull;

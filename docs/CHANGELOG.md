@@ -291,3 +291,9 @@
    once (`test/january_test.dart`).
 114. [x] 2027-01-01 (0.15.4). "deep dive: battery life and efficiency": any amount may be asked for, and it's done bit by bit; what was asked for is
    remembered and goes on by itself (`lib/reader/hands.dart`, NOTES "Battery", `test/modest_test.dart`, `test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`).
+115. [~] The link window: publications that wouldn't load (a second try by itself, "Try again", own files that were put away meanwhile,
+   titles that led to issues there never were); editing a reference in place, from a right click or a long tap, with the steps up
+   (article, issue, year, magazine, all; verse, chapter, book, Bible) and its words below without touching the link.
+116. [~] Tab puts in a real tab.
+117. [~] Part a, b or c of a verse, by a rule; not sure means all of it, and the letter stays in the name.
+118. [~] Every usual way of writing a reference to a publication, without false hits; Watchtowers whose pages run through the year.

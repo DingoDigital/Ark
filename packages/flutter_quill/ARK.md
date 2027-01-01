@@ -17,5 +17,8 @@ And at a desk (`test/desk_write_test.dart`):
   `PreserveInlineStylesRule`, `keep` in the controller).
 - A third tap or click takes the whole line (`onTripleTapDown`, `selectParagraph`).
 
+- Tab puts in a tab that's as wide as one (`tabbed`, `_plainTab`), Shift+Tab takes it
+  away, and over several lines they move them in and out.
+
 To take a newer version: copy its `lib`, then bring over `flow.dart` and the
 marked lines (`grep -rn "// Ark:" lib`).

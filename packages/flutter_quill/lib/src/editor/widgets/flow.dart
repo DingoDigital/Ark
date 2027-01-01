@@ -847,3 +847,22 @@ class RenderFlowText extends RenderBox
     super.dispose();
   }
 }
+
+/// A tab as wide as a tab: by itself the engine draws one like a space. Only
+/// what's drawn changes, every letter keeps its place.
+InlineSpan tabbed(InlineSpan span, [double size = 16]) {
+  if (span is! TextSpan || !span.toPlainText(includePlaceholders: false).contains('\t')) return span;
+  final own = span.style?.fontSize ?? size, text = span.text;
+  final wide = (span.style ?? const TextStyle()).copyWith(letterSpacing: own * 1.8, decoration: TextDecoration.none);
+  return TextSpan(
+    style: span.style,
+    recognizer: span.recognizer,
+    mouseCursor: span.mouseCursor,
+    text: text == null || !text.contains('\t') ? text : null,
+    children: [
+      if (text != null && text.contains('\t'))
+        for (final m in RegExp('\t+|[^\t]+').allMatches(text)) TextSpan(text: m[0], recognizer: span.recognizer, mouseCursor: span.recognizer == null ? null : span.mouseCursor, style: m[0]!.startsWith('\t') ? wide : null),
+      for (final c in span.children ?? const <InlineSpan>[]) tabbed(c, own),
+    ],
+  );
+}

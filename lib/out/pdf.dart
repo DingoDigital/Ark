@@ -226,7 +226,7 @@ class _Paper {
     final out = <_Word>[];
     for (final b in bits) {
       final s = size * b.size, space = fonts[0].width(32) * s;
-      for (final m in RegExp(r'\n|[^ \n]+| +').allMatches(b.bubble ? b.text.replaceAll(' ', '\u00a0') : b.text)) {
+      for (final m in RegExp(r'\n|[^ \n]+| +').allMatches(b.bubble ? b.text.replaceAll(' ', '\u00a0') : b.text.replaceAll('\t', '        '))) {
         final t = m[0]!;
         if (t == '\n') {
           out.isEmpty ? out.add(_Word(b, '', s, const [], 0, 0)..ends = true) : out.last.ends = true;

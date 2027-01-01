@@ -94,8 +94,20 @@ class Shelf {
     ..connectionTimeout = const Duration(seconds: 15)
     ..maxConnectionsPerHost = 6;
 
+  /// A connection that broke off, or a server that was busy, gets a second try
+  /// by itself before anything is said about it.
   static Future<Uint8List> _web(Uri u, {int? from, int? to}) async {
     if (u.scheme != 'https' || !u.host.endsWith('.jw-cdn.org')) throw const ShelfError('That isn\'t a jw.org address.');
+    try {
+      return await _webOnce(u, from, to);
+    } on ShelfError catch (e) {
+      if (e is! NoLine && !(e is NotNow && (e.status >= 500 || e.status == 429))) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      return _webOnce(u, from, to);
+    }
+  }
+
+  static Future<Uint8List> _webOnce(Uri u, int? from, int? to) async {
     try {
       final q = await _client.getUrl(u);
       if (from != null) q.headers.set('range', 'bytes=$from-$to');
@@ -197,7 +209,7 @@ class Shelf {
         final pub = JwPub.at(words.path, (p['parts']! as Map).keys.cast<String>().toSet());
         return Volume._inPack(home, p, pub.about(), OwnPages.pack(pub));
       } catch (_) {
-        await about.delete(); // damaged: fetched again
+        await about.delete().onError((_, _) => about); // damaged: fetched again
         rethrow;
       }
     });
@@ -346,7 +358,16 @@ class Shelf {
     } on ShelfError {
       rethrow;
     } catch (e) {
-      if (v.own) throw ShelfError('That part couldn\'t be read (${e.runtimeType}).');
+      if (v.own) {
+        // Only a few are kept open: this one was put away while it was shown.
+        try {
+          return await _article(await open(v.key), id);
+        } on ShelfError {
+          rethrow;
+        } catch (e) {
+          throw ShelfError('That part couldn\'t be read (${e.runtimeType}).');
+        }
+      }
       // See _again.
       try {
         await File('${_dir(v.key)}/$id.xhtml').delete();
@@ -391,6 +412,7 @@ class Shelf {
 
   /// Looks up what [c] says. Throws a [ShelfError] in plain words.
   Future<Quote> find(PubCite c) async {
+    c = asPrinted(c);
     Volume v;
     try {
       v = await open(c.publication);
@@ -432,7 +454,18 @@ class Shelf {
           docs.clear(); // then the PDF
         }
       }
-      if (docs.isEmpty) return _printed(c);
+      if (docs.isEmpty) {
+        try {
+          return await _printed(c);
+        } on NotOffered {
+          // Once the pages were counted through the whole year.
+          final on = [for (final p in v._inside?.places ?? const <({int document, int? chapter, int first, int last})>[]) if (p.first > 0) ...[p.first, p.last]];
+          final [symbol, issue] = c.publication.split('|');
+          final there = symbol == 'w' ? issueWith(int.parse(issue) ~/ 10000, c.page!) : null;
+          if (there != null && there != c.publication) throw ShelfError('Page ${c.page} isn\'t in this issue but in ${publicationName(there)}. They were counted through the whole year then.');
+          throw ShelfError(on.isEmpty ? 'Ark couldn\'t find that page in it.' : 'Page ${c.page} isn\'t in it: this issue has the pages ${on.reduce(min)} to ${on.reduce(max)}.');
+        }
+      }
     }
     if (docs.isEmpty) throw const ShelfError('Ark couldn\'t find that place in it.');
     Quote quote(int document, Article a, List<Block> blocks) => Quote(v.name, v.contents.where((e) => e.document == document).firstOrNull?.title ?? a.title, document, a, [for (final b in blocks) if (b.kind != BlockKind.answer) b], paragraph: blocks.length == a.blocks.length ? null : blocks.map((b) => b.pid).nonNulls.firstOrNull);
@@ -567,7 +600,9 @@ class Shelf {
     _writing.add(now);
     try {
       await now;
-    } on FileSystemException {
+    } on FileSystemException catch (e) {
+      // Windows, when another program has hold of it: there's room enough then.
+      if (Platform.isWindows && const {5, 32, 33}.contains(e.osError?.errorCode)) throw const ShelfError('Another program is holding the file just now. Try again in a moment.');
       throw const NoRoom();
     } finally {
       _writing.remove(now);
@@ -991,6 +1026,8 @@ class Meeting {
 class ShelfError implements Exception {
   const ShelfError(this.message);
   final String message;
+  @override
+  String toString() => message;
 }
 
 /// This device can't keep it. Asking again right away doesn't help.
@@ -1005,7 +1042,8 @@ class NoLine extends ShelfError {
 
 /// jw.org is there and doesn't want to answer just now.
 class NotNow extends ShelfError {
-  const NotNow(int status) : super('jw.org answered $status. Try again in a moment.');
+  final int status;
+  const NotNow(this.status) : super('jw.org answered $status. Try again in a moment.');
 }
 
 /// jw.org's list has nothing of it that Ark can read.

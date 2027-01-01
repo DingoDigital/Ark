@@ -1,12 +1,18 @@
+import 'dart:math';
+
 import 'study.dart' show books;
 
 /// One citation in a text: "Gen 1:1-5", or the "2:4" of "Ge 1:1; 2:4".
 class Cite {
-  const Cite(this.book, this.chapter, this.verses, this.start, this.end);
+  const Cite(this.book, this.chapter, this.verses, this.start, this.end, [this.letters = const []]);
   final int book, chapter;
 
   /// From and to, both included, in the order written.
   final List<(int, int)> verses;
+
+  /// The a, b or c behind the first and the last of each, '' where there's
+  /// none; empty if there are none at all. "16ab" has both at the first.
+  final List<(String, String)> letters;
 
   /// Where it stands in the text.
   final int start, end;
@@ -18,12 +24,79 @@ class Cite {
   String get name => named(books[book - 1].name);
 
   /// The same with the book's name in another language.
-  String named(String book) => '$book $chapter:${verses.map((v) => v.$1 == v.$2 ? '${v.$1}' : v.$2 >= 999 ? '${v.$1} on' : v.$2 == v.$1 + 1 ? '${v.$1}, ${v.$2}' : '${v.$1}-${v.$2}').join(', ')}';
+  String named(String book) => '$book $chapter:${[
+        for (final (i, v) in verses.indexed)
+          switch (letters.elementAtOrNull(i) ?? ('', '')) {
+            (final a, _) when v.$1 == v.$2 => '${v.$1}$a',
+            (final a, _) when v.$2 >= 999 => '${v.$1}$a on',
+            (final a, final b) => '${v.$1}$a${v.$2 == v.$1 + 1 && a.isEmpty && b.isEmpty ? ', ' : '-'}${v.$2}$b',
+          },
+      ].join(', ')}';
+
+  /// The letters of [text], the words of [verse], that are meant. Null where
+  /// that's all of them, or where it can't be said for sure ([verseParts]).
+  (int, int)? part(int verse, String text) {
+    for (final (i, v) in verses.indexed) {
+      final (a, b) = letters.elementAtOrNull(i) ?? ('', '');
+      if (verse < v.$1 || verse > v.$2) continue;
+      final from = verse == v.$1 && a.isNotEmpty ? a.codeUnitAt(0) - 97 : 0;
+      final to = v.$1 == v.$2 ? (a.isEmpty ? null : a.codeUnitAt(a.length - 1) - 97) : verse == v.$2 && b.isNotEmpty ? b.codeUnitAt(0) - 97 : null;
+      if (from == 0 && to == null) return null;
+      final at = verseParts(text, max(from, to ?? 0) > 1 ? 3 : 2);
+      if (at == null) return null;
+      var end = to == null || to + 1 >= at.length ? text.length : at[to + 1];
+      while (end > at[from] && text[end - 1].trim().isEmpty) {
+        end--;
+      }
+      return at[from] == 0 && end >= text.trimRight().length ? null : (at[from], end);
+    }
+    return null;
+  }
+
+  /// [text] as far as it's meant.
+  String said(int verse, String text) => switch (part(verse, text)) { (final a, final b) => text.substring(a, b), _ => text };
 
   @override
   bool operator ==(Object other) => other is Cite && other.name == name;
   @override
   int get hashCode => name.hashCode;
+}
+
+// A break in a verse: what stands there, quotation marks behind it, and the gap.
+final _break = RegExp('([.?!]|[;:]|[—–]|,)?[”’"\')\\]]*([—–]?)(\\s+|(?<=[—])(?=\\S))');
+final _turns = RegExp(r'(?:but|so that|so|for|because|that|yet|nor|or|until|while|although|though|if|when|since|then|who|whom|which|just as|as|therefore)\b', caseSensitive: false), _and = RegExp(r'and\b', caseSensitive: false);
+
+/// Where the parts of a verse begin that people call a, b and c. Nobody ever
+/// fixed them, so this is the rule:
+///
+/// A verse is cut at its strongest break: the end of a sentence, then a
+/// semicolon, colon or dash, then a line of poetry, then a comma, more so
+/// before "but", "so that" and the like. The nearer to the middle (or to the
+/// thirds, for [many] = 3), the more a break counts. If another break is nearly
+/// as good, or the best one is weak, it's null: nobody can say for sure.
+List<int>? verseParts(String text, [int many = 2]) {
+  // Some psalms have a letter of the alphabet under a verse.
+  final end = text.replaceFirst(RegExp(r'\n\S{1,2} \[[^\]\n]{2,9}\]\s*$'), '').trimRight().length, all = <({int at, double worth})>[];
+  for (final m in _break.allMatches(text)) {
+    if (m.end < 8 || end - m.end < 8) continue;
+    final line = m[3]!.contains('\n'), dash = m[2]!.isNotEmpty;
+    var w = switch (m[1]) { '.' || '?' || '!' => 5.0, ';' || ':' => 3.6, '—' || '–' => 3.2, ',' => 1.0, _ => dash ? 3.2 : 0.0 };
+    if (w == 1) w += _turns.matchAsPrefix(text, m.end) != null ? .9 : _and.matchAsPrefix(text, m.end) != null ? .4 : 0;
+    if (line) w += w > 3 ? .6 : 1.6;
+    if (w > 0) all.add((at: m.end, worth: w));
+  }
+  // How much a break is worth [want] of the way through: nothing far from it.
+  double at(({int at, double worth}) b, double want) {
+    final off = (b.at / end - want).abs() * (many == 2 ? 2 : 3);
+    return off >= 1 ? 0 : b.worth * (1 - off * off);
+  }
+
+  final ways = <(double, List<int>)>[
+    if (many == 2) for (final b in all) (at(b, .5), [0, b.at])
+    else for (final (i, b) in all.indexed) for (final c in all.skip(i + 1)) if (c.at - b.at > 8) (min(at(b, 1 / 3), at(c, 2 / 3)) * 2, [0, b.at, c.at]),
+  ]..sort((a, b) => b.$1.compareTo(a.$1));
+  if (ways.isEmpty || ways.first.$1 < (many == 2 ? .7 : 1.4)) return null;
+  return ways.length > 1 && ways[1].$1 * 1.2 > ways.first.$1 ? null : ways.first.$2;
 }
 
 /// The ways each book is written, besides its name and JW Library's own short
@@ -61,6 +134,8 @@ final _book = RegExp(
 );
 // Also "12 v 5" and "12 verse 5"; "12.5" only after a name with its capital.
 final _place = RegExp(r'(?:ch(?:apter|\.)?\s+)?(\d{1,3})\s{0,2}(?::|,?\s?v(?:erses?|v?\.)?(?![a-z]))\s{0,2}(\d{1,3})(?!\d)', caseSensitive: false), _dotted = RegExp(r'(\d{1,3})\.(\d{1,3})(?![\d%]|\.\d)'), _alone = RegExp(r'(\d{1,3})(?![\d:])');
+// "16b", "16ab" and "16a, b"; "16 a friend" and "16ff" are something else.
+final _letters = RegExp(r'(a\s?[,-]?\s?b(?:\s?[,-]?\s?c)?|b\s?[,-]?\s?c|[abc])(?![\p{L}\p{N}])', caseSensitive: false, unicode: true), _letter = RegExp(r'[abc](?![\p{L}\p{N}])', caseSensitive: false, unicode: true);
 final _to = RegExp(r'\s?[-–—]\s?(\d{1,3})(\s?:\s?\d{1,3})?(?!\d)'), _more = RegExp(r',\s?(\d{1,3})(?!\d|\s?:)'), _next = RegExp(r'\s?[;,]\s?(?=\d{1,3}\s?:\s?\d)');
 
 /// Everything a text cites, in order. [last]: how many verses a chapter has,
@@ -79,12 +154,25 @@ List<Cite> citesIn(String text, {int? Function(int book, int chapter)? last}) {
       final chapter = one != null ? 1 : int.parse(p![1]!), first = int.parse(one != null ? one[1]! : p![2]!), most = last?.call(b.number, chapter) ?? 176;
       if (chapter < 1 || chapter > b.chapters || first < 1 || first > most) break;
       var end = (one ?? p)!.end;
-      final verses = <(int, int)>[];
+      final verses = <(int, int)>[], letters = <(String, String)>[];
+      String letter(RegExp which) {
+        final l = which.matchAsPrefix(text, end);
+        if (l == null) return '';
+        end = l.end;
+        return l[0]!.toLowerCase().replaceAll(RegExp('[^abc]'), '');
+      }
+
       void range(int v) {
-        final t = _to.matchAsPrefix(text, end);
-        if (t == null || (t[2] == null && int.parse(t[1]!) <= v)) return verses.add((v, v));
+        final a = letter(_letters), t = _to.matchAsPrefix(text, end);
+        if (t == null || (t[2] == null && int.parse(t[1]!) <= v)) {
+          verses.add((v, v));
+          letters.add((a, ''));
+          return;
+        }
         verses.add((v, t[2] != null ? 999 : int.parse(t[1]!)));
         end = t.end;
+        final b = letter(_letter);
+        letters.add((a, t[2] != null ? '' : b));
       }
 
       range(first);
@@ -97,7 +185,7 @@ List<Cite> citesIn(String text, {int? Function(int book, int chapter)? last}) {
         end = n.end;
         range(v);
       }
-      out.add(Cite(b.number, chapter, verses, from, end));
+      out.add(Cite(b.number, chapter, verses, from, end, letters.any((l) => l.$1.isNotEmpty || l.$2.isNotEmpty) ? letters : const []));
       final n = _next.matchAsPrefix(text, end);
       if (n == null || b.chapters == 1) break;
       from = at = n.end;

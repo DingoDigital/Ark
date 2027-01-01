@@ -159,6 +159,33 @@ class EditorKeyboardShortcuts extends StatelessWidget {
     return KeyEventResult.handled;
   }
 
+  // Ark: outside a list Tab puts in a tab, also in place of chosen words;
+  // over several lines it moves them in. With Shift it takes one away again.
+  KeyEventResult _plainTab() {
+    final s = controller.selection, text = controller.document.toPlainText();
+    final back = HardwareKeyboard.instance.isShiftPressed;
+    if (!s.isCollapsed && text.substring(s.start, s.end).contains('\n')) {
+      controller.indentSelection(!back);
+    } else if (!back) {
+      controller.replaceText(
+        s.start,
+        s.end - s.start,
+        '\t',
+        TextSelection.collapsed(offset: s.start + 1),
+      );
+    } else if (s.start > 0 && text[s.start - 1] == '\t') {
+      controller.replaceText(
+        s.start - 1,
+        1,
+        '',
+        TextSelection(baseOffset: s.start - 1, extentOffset: s.end - 1),
+      );
+    } else {
+      controller.indentSelection(false);
+    }
+    return KeyEventResult.handled;
+  }
+
   KeyEventResult _handleTabKey(KeyEvent event) {
     final child = controller.document.queryChild(
       controller.selection.baseOffset,
@@ -171,15 +198,7 @@ class EditorKeyboardShortcuts extends StatelessWidget {
       if (enableAlwaysIndentOnTab) {
         controller.indentSelection(!HardwareKeyboard.instance.isShiftPressed);
       } else {
-        controller.replaceText(controller.selection.baseOffset, 0, '\t', null);
-        final selection = controller.selection;
-        controller.updateSelection(
-          controller.selection.copyWith(
-            baseOffset: selection.baseOffset + 1,
-            extentOffset: selection.baseOffset + 1,
-          ),
-          ChangeSource.local,
-        );
+        return _plainTab();
       }
       return KeyEventResult.handled;
     }
@@ -193,8 +212,9 @@ class EditorKeyboardShortcuts extends StatelessWidget {
           parentBlock.style.containsKey(Attribute.ul.key) ||
           parentBlock.style.containsKey(Attribute.checked.key)) {
         controller.indentSelection(!HardwareKeyboard.instance.isShiftPressed);
+        return KeyEventResult.handled;
       }
-      return KeyEventResult.handled;
+      return insertTabCharacter();
     }
 
     if (child.node == null) {

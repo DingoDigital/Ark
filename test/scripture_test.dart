@@ -46,6 +46,23 @@ void main() {
     expect(citesIn('Ge 1:99', last: (_, _) => 31), isEmpty);
   });
 
+  test('part a, b or c of a verse', () {
+    Cite one(String t) => citesIn(t).single;
+    expect(one('See Romans 12:2b.').name, 'Romans 12:2b');
+    expect(one('Rom. 12:2b-3a').name, 'Romans 12:2b-3a');
+    expect(one('Romans 12:2 a friend').letters, isEmpty);
+    expect(one('Romans 12:2ab').said(2, 'x'), 'x');
+    // At the strongest pause near the middle.
+    const two = 'The boat left the harbour early; but the old sailor stayed at home.', none = 'The boat left the harbour early that day';
+    expect(one('Romans 12:2a').said(2, two), 'The boat left the harbour early;');
+    expect(one('Romans 12:2b').said(2, two), 'but the old sailor stayed at home.');
+    // Not sure: all of it, and the letter stays in the name.
+    expect(one('Romans 12:2b').part(2, none), isNull);
+    expect(one('Romans 12:2b').said(2, none), none);
+    const three = 'The boat left the harbour early. The old sailor stayed at home. His daughter watched the waves.';
+    expect(one('Romans 12:2c').said(2, three), 'His daughter watched the waves.');
+  });
+
   test('each knows where it stands, so it can be the link itself', () {
     const t = 'As Gen 1:1, 2; 2:4 says.';
     expect(citesIn(t).map((c) => t.substring(c.start, c.end)), ['Gen 1:1, 2', '2:4']);

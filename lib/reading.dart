@@ -3,8 +3,11 @@ import 'dart:math';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter_quill/flutter_quill.dart' show tabbed;
 
 import 'ark.dart';
+import 'bubble.dart' show Refers;
 import 'follow.dart';
 import 'go.dart';
 import 'inside.dart';
@@ -395,6 +398,10 @@ class _RichViewState extends State<RichView> {
   Loose? _loose;
   final _taps = <TapGestureRecognizer>[];
 
+  /// How often a reference was written so far, and the bubbles among the words.
+  final _seen = <String, int>{};
+  int _bubbles = 0;
+
   void _clear() {
     for (final t in _taps) {
       t.dispose();
@@ -422,6 +429,8 @@ class _RichViewState extends State<RichView> {
         ? FlowHung(room: size * 1.5, sign: sign, words: words)
         : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(width: size * 1.5, child: sign), Expanded(child: words)]);
     final numbers = Numbers();
+    _seen.clear();
+    _bubbles = 0;
     final lines = [
       for (final l in widget.rich.lines)
         () {
@@ -433,7 +442,7 @@ class _RichViewState extends State<RichView> {
           }
           final base = head != null ? style.copyWith(fontSize: headSize(head, size), fontWeight: FontWeight.w700, height: 1.3) : done ? style.copyWith(color: look.quiet, decoration: TextDecoration.lineThrough) : style;
           final cites = go == null ? const <({int start, int end, Object to})>[] : go.ark.refs(l.words);
-          final spans = [..._pieces(l, cites, look, size, go), if (l.pieces.isEmpty) const TextSpan(text: '')], align = switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null };
+          final spans = [for (final s in _pieces(context, l, cites, look, size, go)) tabbed(s, base.fontSize ?? size), if (l.pieces.isEmpty) const TextSpan(text: '')], align = switch (l.block['align']) { 'center' => TextAlign.center, 'right' => TextAlign.right, 'justify' => TextAlign.justify, _ => null };
           // As the editor has it, so not a hair moves when the writing starts.
           final strut = StrutStyle.fromTextStyle(base), full = DefaultTextStyle.of(context).style.merge(base);
           Widget words = flows
@@ -462,12 +471,13 @@ class _RichViewState extends State<RichView> {
   }
 
   /// The line's pieces, cut where a scripture starts and ends.
-  List<InlineSpan> _pieces(RichLine l, List<({int start, int end, Object to})> cites, Look look, double size, Go? go) {
+  List<InlineSpan> _pieces(BuildContext context, RichLine l, List<({int start, int end, Object to})> cites, Look look, double size, Go? go) {
     final out = <InlineSpan>[];
     var at = 0;
     for (final p in l.pieces) {
       if (p.part case final b?) {
-        out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: PartView(b, style: TextStyle(fontSize: size), home: widget.home)));
+        final nth = b is Bubble ? _bubbles++ : 0, sheet = Refers.of(context);
+        out.add(WidgetSpan(alignment: PlaceholderAlignment.middle, child: PartView(b, style: TextStyle(fontSize: size), home: widget.home, at: sheet == null ? null : () => Refers.bubble(sheet, nth))));
         at += p.text.length;
         continue;
       }
@@ -478,7 +488,8 @@ class _RichViewState extends State<RichView> {
         if (c == null || c.start > i) {
           out.add(TextSpan(text: text, style: style));
         } else {
-          _taps.add(TapGestureRecognizer()..onTap = () => go!.open(c.to));
+          final word = l.words.substring(c.start, c.end), nth = c.start >= i ? _seen[word] = (_seen[word] ?? -1) + 1 : _seen[word] ?? 0;
+          _taps.add(_RefTap((at) => showOptions(context, at, citeOptions(context, go!.ark, c.to, edit: Refers.edit(context, go.ark, c.to, word: word, nth: nth)), title: word).ignore())..onTap = () => go!.open(c.to));
           out.add(TextSpan(text: text, style: style.merge(referred(look)), recognizer: _taps.last, mouseCursor: SystemMouseCursors.click));
         }
         i = to;
@@ -486,6 +497,29 @@ class _RichViewState extends State<RichView> {
       at = end;
     }
     return out;
+  }
+}
+
+/// A tap on a reference; held, or with the right button, what else there is.
+class _RefTap extends TapGestureRecognizer {
+  _RefTap(void Function(Offset) more) {
+    onSecondaryTapUp = (d) => more(d.globalPosition);
+    _hold.onLongPressStart = (d) {
+      HapticFeedback.mediumImpact().ignore();
+      more(d.globalPosition);
+    };
+  }
+  final _hold = LongPressGestureRecognizer(supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus});
+  @override
+  void addPointer(PointerDownEvent event) {
+    super.addPointer(event);
+    _hold.addPointer(event);
+  }
+
+  @override
+  void dispose() {
+    _hold.dispose();
+    super.dispose();
   }
 }
 
@@ -596,7 +630,7 @@ class _CitesState extends State<Cites> {
         if (open)
           Padding(
             padding: EdgeInsets.only(top: all.length > 3 || ark.citesOpen != null ? 4 : 0),
-            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Held(all: () => citeOptions(context, ark, c), title: () => c is PubCite ? c.name : (c as Cite).name, child: Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c)))]),
+            child: Wrap(spacing: 6, runSpacing: 6, children: [for (final c in all) Held(all: () => citeOptions(context, ark, c, edit: Refers.edit(context, ark, c)), title: () => c is PubCite ? c.name : (c as Cite).name, child: Pill(c is PubCite ? c.name : (c as Cite).name, icon: c is PubCite ? Icons.auto_stories_rounded : Icons.menu_book_rounded, onTap: () => go.open(c)))]),
           ),
       ]),
     );

@@ -9,6 +9,8 @@ import 'package:flutter_quill/flutter_quill.dart' hide Rule, Leaf, Block;
 import 'package:flutter_quill/quill_delta.dart' show Delta;
 
 import 'ark.dart';
+import 'bubble.dart' show Refers;
+import 'finder.dart' show editRef;
 import 'inside.dart';
 import 'look.dart';
 import 'motion.dart';
@@ -645,6 +647,16 @@ class PieceBar extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (p is Picture) button(Icons.zoom_out_map_rounded, 'Look at it larger', () => lookAt(context, p)),
           if (p is Picture) button(Icons.short_text_rounded, 'Words under it', () => edit(() => askPicture(context, p, sizes: id == null))),
+          if (p is Bubble && Refers.of(context) != null)
+            TextButton.icon(
+              onPressed: () {
+                final at = id == null ? (what as GripState).widget.at() : page.control!.at(id), sheet = Refers.of(context)!, over = Navigator.of(context).context;
+                page.loose.choose(null);
+                if (at != null) editRef(over, sheet, at, 1, p.to).ignore();
+              },
+              icon: const Icon(Icons.edit_location_alt_outlined, size: 19),
+              label: const Text('Edit'),
+            ),
           if (p is TablePart) TextButton.icon(onPressed: () => edit(() => editTable(context, p)), icon: const Icon(Icons.edit_outlined, size: 19), label: const Text('Edit')),
           if (id != null) button(Icons.wrap_text_rounded, p is Small ? 'Back among the words' : 'Back on a line of its own', () => page.backInLine(id)),
           button(Icons.delete_outline_rounded, 'Take it out', () => page.takeOut(what)),

@@ -207,7 +207,10 @@ class _TextLineState extends State<TextLine> {
     );
   }
 
-  InlineSpan _getTextSpanForWholeLine() {
+  // Ark: a tab is as wide as a tab.
+  InlineSpan _getTextSpanForWholeLine() => tabbed(_wholeLine());
+
+  InlineSpan _wholeLine() {
     var lineStyle = _getLineStyle(widget.styles);
     if (!widget.line.hasEmbed) {
       return _buildTextSpan(

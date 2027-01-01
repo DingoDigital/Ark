@@ -4,7 +4,7 @@ import 'dart:math';
 import 'reader/quote.dart';
 import 'scripture.dart';
 
-final _odd = RegExp('[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
+final _odd = RegExp('[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u2000-\u200f\u2028-\u202f\u205f-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
 final _gone = RegExp('[\u0000-\u0008\u000e-\u001f\u007f-\u009f\u00ad\u034f\u061c\u180e\u200b\u200e\u200f\u202a-\u202e\u2060-\u206f\ue000-\uf8ff\ufeff\ufff0-\ufffc]');
 // Emoji and some scripts are joined with these; after a Latin letter they do nothing.
 final _joins = RegExp('(?<![^\u0000-\u024f])[\u200c\u200d]');
@@ -19,7 +19,6 @@ String drawn(String t) => !_odd.hasMatch(t)
     : t
         .replaceAll('\r\n', '\n')
         .replaceAll(RegExp('[\r\u000b\u000c\u0085\u2028\u2029]'), '\n')
-        .replaceAll('\t', '    ')
         .replaceAll(RegExp('[\u202f]'), '\u00a0')
         .replaceAll(RegExp('[\u2000-\u200a\u205f]'), ' ')
         .replaceAll(_gone, '')
@@ -370,7 +369,7 @@ sealed class Part {
         case 'bubble':
           final j = jsonDecode(data) as Map<String, Object?>;
           if (j['pub'] != null) return Bubble(PubCite.fromJson(j));
-          return Bubble(Cite(j['book']! as int, j['chapter']! as int, [for (final v in j['verses']! as List) ((v as List)[0] as int, v[1] as int)], 0, 0));
+          return Bubble(Cite(j['book']! as int, j['chapter']! as int, [for (final v in j['verses']! as List) ((v as List)[0] as int, v[1] as int)], 0, 0, [for (final l in j['letters'] as List? ?? const []) ('${(l as List)[0]}', '${l[1]}')]));
         default:
           return Newfangled({kind: data});
       }
@@ -490,7 +489,7 @@ class Bubble extends Small {
   final Object to;
   String get name => switch (to) { final Cite c => c.name, final PubCite p => p.name, _ => '' };
   @override
-  Map<String, Object?> get op => {'bubble': jsonEncode(switch (to) { final Cite c => {'book': c.book, 'chapter': c.chapter, 'verses': [for (final v in c.verses) [v.$1, v.$2]]}, final PubCite p => p.toJson(), _ => const <String, Object?>{} })};
+  Map<String, Object?> get op => {'bubble': jsonEncode(switch (to) { final Cite c => {'book': c.book, 'chapter': c.chapter, 'verses': [for (final v in c.verses) [v.$1, v.$2]], if (c.letters.isNotEmpty) 'letters': [for (final l in c.letters) [l.$1, l.$2]]}, final PubCite p => p.toJson(), _ => const <String, Object?>{} })};
   @override
   String get words => name;
 }

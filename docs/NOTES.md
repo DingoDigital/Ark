@@ -148,6 +148,18 @@ How each area works and why. Read the section before changing it.
 - `On`: the coloured paper things lie on. Pills and tags on it take its colour.
 
 ## Linking (`lib/finder.dart`, `lib/reader/seek.dart`)
+- **Editing one** (`editRef`, `rewriteRef`): from the menu of a reference or a bubble, in the editor, while reading and on the chips
+  below (`Refers` says which sheet they're on). The window opens right at the place (`_reopen`); as long as nothing else is taken
+  (`_same`) the reference keeps the way it's written. `_above` is the way up from any place. When a reference takes several
+  paragraphs, the first tap narrows it to one, the next ones choose words.
+- **Part a, b, c** (`verseParts`, `lib/scripture.dart`): at the strongest pause near the middle (for c: near the thirds): end of a
+  sentence, then ; or :, a dash, a new line of poetry, a comma. Too weak, or two about as good: null, all of the verse counts and
+  the letter only stays in the name. Chosen words that lie in one sure part give the name its letter.
+- **Ways of writing** (`pubsIn`, `lib/reader/quote.dart`): what could be an ordinary sentence must say "page", "chapter" and so on. Try
+  a change on real paragraphs, old against new, before believing it.
+- **Pages through the year**: the Watchtower of 1951 to 1977 had 32 pages an issue, counted on (1950: 16 until August 1). `yearlyFrom`,
+  `issueWith`, `asPrinted`. "w77 9/15 p. 7" means the seventh page of that issue. Awake! and Kingdom Ministry always began with 1.
+- A tab is drawn as wide as one by `tabbed` (the engine draws a space). It's kept as `\t` everywhere, also in what JW Library gets.
 - `Asked` reads what's typed (kind, date, page, paragraph, words). `Written`
   finds the shortest way to write the place that Ark can read back, so a link
   is only words, also in JW Library. Titles: what's on the device, then the

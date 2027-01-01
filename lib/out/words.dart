@@ -40,6 +40,7 @@ String asPage(Given g, {String Function(GPicture)? picture, (String, String)? up
           () {
             final style = [if (b.ink != null) 'color:#${b.ink}', if (b.paint != null) 'background:#${b.paint}', if (b.size != 1) 'font-size:${b.size}em'].join(';');
             var s = _safe(b.text);
+            s = s.replaceAll('\t', '<span style="white-space:pre;tab-size:2em">\t</span>');
             if (b.bold && !b.bubble) s = '<b>$s</b>';
             if (b.italic) s = '<i>$s</i>';
             if (b.strike) s = '<s>$s</s>';
@@ -136,7 +137,7 @@ Uint8List asWord(Given g) {
   const width = 9026; // twentieths of a point between the margins of A4
   final body = StringBuffer(), links = <String>[], pictures = <GPicture>[], starts = <int>[], within = <int, int>{};
   var id = 0;
-  String run(String text, String how) => '<w:r>${how.isEmpty ? '' : '<w:rPr>$how</w:rPr>'}${text.split('\n').map((t) => '<w:t xml:space="preserve">${_x(t)}</w:t>').join('<w:br/>')}</w:r>';
+  String run(String text, String how) => '<w:r>${how.isEmpty ? '' : '<w:rPr>$how</w:rPr>'}${text.split('\n').map((t) => '<w:t xml:space="preserve">${_x(t).replaceAll('\t', '</w:t><w:tab/><w:t xml:space="preserve">')}</w:t>').join('<w:br/>')}</w:r>';
   String bits(List<Bit> all, {double size = 12}) => [
         for (final b in all)
           () {
