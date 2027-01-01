@@ -8,6 +8,7 @@ import 'package:ark/reading.dart' show RichView;
 import 'package:ark/scripture.dart' show Cite;
 import 'package:ark/reader/shelf.dart' show Telling;
 import 'package:ark/rich.dart';
+import 'package:ark/soft.dart';
 import 'package:ark/writing.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -375,7 +376,7 @@ void main() {
   testWidgets('while reading, holding a reference or a bubble edits it, and the other one of that name stays', (t) async {
     final ark = await open(t, const Size(390, 844), samples: false, bible: true);
     await t.runAsync(() async {
-      final r = Rich.ops([{'insert': 'Genesis 1:2 and Genesis 1:2 and '}, {'insert': const Bubble(Cite(1, 1, [(4, 4)], 0, 0)).op}, {'insert': '\n'}]);
+      final r = Rich.ops([{'insert': 'Genesis 1:2 and Genesis 1:2 and '}, {'insert': const Bubble(Cite(1, 1, [(4, 4)], 0, 0)).op}, {'insert': ' or Genesis 1:6\n'}]);
       await ark.savePage('s', title: 'S', text: r.text, rich: r.kept);
     });
     t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('s')))).ignore();
@@ -400,6 +401,9 @@ void main() {
     }
 
     final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byType(RichView), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('Genesis 1:2 and'))).first);
+    // The patch behind each is behind its own words, also after a bubble.
+    final soft = t.renderObject<RenderSoft>(find.descendant(of: find.byType(RichView), matching: find.byType(Soft)).first), drawn = p.text.toPlainText();
+    expect(soft.at.map((a) => drawn.substring(a.$1, a.$2)), ['Genesis 1:2', 'Genesis 1:2', 'Genesis 1:6']);
     await verse(p.localToGlobal(p.getBoxesForSelection(const TextSelection(baseOffset: 18, extentOffset: 22)).first.toRect().center), '3');
     expect(now(), startsWith('Genesis 1:2 and Genesis 1:2, 3 and'));
     await verse(t.getCenter(find.byType(BubbleView).first), '5');

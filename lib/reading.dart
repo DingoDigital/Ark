@@ -448,7 +448,7 @@ class _RichViewState extends State<RichView> {
           Widget words = flows
               ? FlowText(text: TextSpan(style: full, children: spans), style: full, textAlign: align ?? TextAlign.start, textDirection: TextDirection.ltr, strutStyle: strut, textScaler: MediaQuery.textScalerOf(context), locale: Localizations.maybeLocaleOf(context))
               : Text.rich(TextSpan(children: spans), style: base, strutStyle: strut, textAlign: align);
-          words = Soft.behind(context, [for (final c in cites) (c.start, c.end)], words);
+          words = Soft.behind(context, [for (final c in cites) ?_drawnAt(l, c.start, c.end)], words);
           if (head != null) words = Padding(padding: headRoom(head), child: words);
           final indent = size * ((l.block['indent'] as int?) ?? 0);
           if (l.block['blockquote'] == true) {
@@ -468,6 +468,21 @@ class _RichViewState extends State<RichView> {
     final loose = (_loose ??= Loose())..hold = null;
     loose.take([for (final o in own) ...o]);
     return FlowPage(loose: loose, style: style, home: widget.home, child: FlowColumn(loose: loose, own: own, children: lines));
+  }
+
+  /// Where that stands in what's drawn, in which a bubble is one letter long.
+  /// Null for the name in a bubble: that has its own colour.
+  static (int, int)? _drawnAt(RichLine l, int start, int end) {
+    var at = 0, less = 0;
+    for (final p in l.pieces) {
+      final to = at + p.text.length;
+      if (p.part != null) {
+        if (start < to && end > at) return null;
+        if (to <= start) less += p.text.length - 1;
+      }
+      at = to;
+    }
+    return (start - less, end - less);
   }
 
   /// The line's pieces, cut where a scripture starts and ends.
