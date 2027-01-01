@@ -1,9 +1,4 @@
-Your notes and highlights are safer. Ark went through years of made-up use with three devices and their JW Libraries, and every way something could still vanish, move or come back was closed.
-Writing on two devices at once: a picture, a table or loose words in a study are no longer lost when the other device wrote there too.
-The same words highlighted on two devices become one highlight.
-A tag put on a note while another device renamed or deleted that tag stays on the note.
-If an older backup is put back in JW Library, your newer words in Ark stay. If many things are missing in a backup, Ark asks first.
-Bookmarks always keep their own verse.
-If something can't be saved, such as when the device is full, Ark says so, keeps it, and tries again until it's saved.
-What goes wrong is said in plain words.
-Best to update all your devices.
+Ready for the new JW Library of January 2027.
+Its backups no longer count every note as changed.
+Every Android device is now only called "Android" there: Ark asks whose backup it is, and remembers.
+Closing Ark finishes what it was writing.
