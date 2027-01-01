@@ -452,3 +452,9 @@ He may ask for as much as he likes; nothing is refused, and he needn't know what
 - Android: `askedIn` in `tool/MainActivity.kt` (words, pictures, and the three of `res/xml/shortcuts.xml`, made by `tool/native.mjs`). Shared files still go to the library. Afterwards back to the other app.
 - Windows: `tool/titlebar.mjs` has the window ask for Ctrl+Alt+A (WM_APP + 7), which calls `quick`. `Pane.small` makes Ark's own window little and puts it on top, `Unmoved` keeps the page under it at its old size, `Pane.large` puts everything back. Ark has to be running. Checked by `integration_test/window_test.dart`.
 - Not on iPhone yet: its share menu needs a part of its own.
+
+## Taken along (`lib/along.dart`)
+- The button in a note or study (`AlongButton`) closes its page and opens the very same editor in a window over all of Ark (`Home._take`), with the cursor where it was. Never by itself (Luca, 2027-01-01).
+- Dragged by its strip, sized by the corner at the top left (kept as `along`), made small with the arrow: a pill, with the editor alive behind it. Chosen in a list or link meanwhile, it comes to the front (`Go.front`) and isn't opened twice.
+- `Afloat` tells an editor it's one of these. With the keyboard of a phone up it leaves out its bar and tags (`Afloat.snug`).
+- The mark bar's bubble goes straight into it, as with two halves (`putBeside`).

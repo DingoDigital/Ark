@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
+import 'along.dart';
 import 'ark.dart';
 import 'awake.dart';
 import 'follow.dart';
@@ -1448,6 +1449,8 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     return _last;
   }
 
+  Put? get putNow => _put;
+
   /// It went to another place.
   bool get moved => !identical(_put, widget.put);
 
@@ -2062,6 +2065,16 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     return mounted ? p : null;
   }
 
+  /// Goes along in a small window: the page it's on makes room.
+  Future<void> _along() async {
+    saveNow();
+    await _last;
+    if (!mounted || saved.value == 'Not saved') return;
+    final go = Go.of(context), to = Along(_id, isNote: false, cursor: _sheet.reading.value ? null : _sheet.control.selection, folder: _section, under: widget.under);
+    widget.onDone == null ? Navigator.of(context).pop() : widget.onDone!();
+    go.along?.call(to);
+  }
+
   Future<void> _share() async {
     final p = await _now();
     if (p != null && mounted) await shareLeaf(context, ark, p);
@@ -2270,7 +2283,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = DragTarget<Small>(onWillAcceptWithDetails: (_) => reading, onAcceptWithDetails: (d) => _added(d.data), builder: (context, _, _) => Scaffold(
-      appBar: AppBar(
+      appBar: Afloat.snug(context) ? null : AppBar(
         automaticallyImplyLeading: widget.onDone == null,
         titleSpacing: widget.onDone == null ? 0 : 16,
         title: Align(alignment: Alignment.centerLeft, child: Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder)),
@@ -2278,6 +2291,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
           ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()),
           Tops([
             const BesideButton(Half.reads),
+            AlongButton(_along),
             if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
             More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
             if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
@@ -2302,11 +2316,11 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                           SliverPadding(
                           padding: EdgeInsets.fromLTRB(side, 8, side, reading ? 28 : airBelow),
                           sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                            Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                            if (!Afloat.snug(context)) Wrap(spacing: 6, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
                               if (up != null) Tooltip(message: 'The study it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
                               TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
                             ]),
-                            const SizedBox(height: 16),
+                            SizedBox(height: Afloat.snug(context) ? 4 : 16),
                             GestureDetector(
                               behavior: HitTestBehavior.opaque,
                               onTapUp: (d) => _write(d.globalPosition),

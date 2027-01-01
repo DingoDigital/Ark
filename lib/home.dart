@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart' show kBackMouseButton;
 import 'package:flutter/material.dart' hide Tab;
 import 'package:flutter/services.dart';
 
+import 'along.dart';
 import 'ark.dart';
 import 'bible_looks.dart';
 import 'bookmarks.dart';
@@ -417,7 +418,22 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     BibleLook.of(ark) == BibleLook.full && !_halved ? _wide(page) : _push(page);
   }
 
-  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
+  /// What's taken along, over every page.
+  Along? _along;
+  GlobalKey<AlongBoxState> _alongBox = GlobalKey();
+  void _take(Along? a) => setState(() {
+        _along = a;
+        _alongBox = GlobalKey();
+      });
+
+  /// Whether that's [id]: then it only comes to the front.
+  bool _isAlong(String? id) {
+    if (id == null || _along?.id != id) return false;
+    _alongBox.currentState?.show();
+    return true;
+  }
+
+  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => _isAlong(p?.id) ? null : p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
   void _sticky(Leaf? p, {String folder = '', String? id, VoidCallback? onKept}) => openSticky(_navs[_tab]!.currentContext!, ark, page: p, folder: folder, id: id, onKept: onKept);
 
   /// The floating boxes, the one in front last. [what] is a [Cite] or a [PubCite].
@@ -542,10 +558,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           publication: (p) => _read(VolumePage(ark: ark, publication: p)),
           page: _page,
           sticky: _sticky,
-          note: (n) => _edit(NotePage(ark: ark, id: n.id, note: n)),
+          note: (n) => _isAlong(n.id) ? null : _edit(NotePage(ark: ark, id: n.id, note: n)),
           newNote: () => _edit(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
           whole: _wide,
+          along: _take,
+          front: _isAlong,
           folder: (f) {
             _go(Tab.notes);
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -699,7 +717,18 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
               // It stays where it is until it's covered.
               if (!wide && alone) Positioned(left: 0, right: 0, bottom: 0, child: ExcludeFocus(child: ExcludeSemantics(child: IgnorePointer(child: under())))),
               Positioned(left: alone ? 0 : bar, top: 0, right: 0, bottom: 0, key: const ValueKey('pages'), child: Room(alone: alone, bar: EdgeInsets.only(left: bar), child: body)),
-              _Boxes(left: alone ? 0 : bar, children: [for (final b in _boxes)
+              if (_along case final a?)
+                _Boxes(key: const ValueKey('along'), left: alone ? 0 : bar, children: [Positioned.fill(child: SafeArea(child: Go.pass(_body.currentContext!, AlongBox(
+                  key: _alongBox,
+                  ark: ark,
+                  what: a,
+                  onDone: () => _take(null),
+                  onWhole: (page) {
+                    _take(null);
+                    _edit(page);
+                  },
+                ))))]),
+              _Boxes(key: const ValueKey('boxes'), left: alone ? 0 : bar, children: [for (final b in _boxes)
                   Positioned.fill(
                     key: ObjectKey(b.place),
                     // Never under the buttons at the foot of a tablet.
@@ -714,7 +743,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
                   ),
                 ]),
               // A recording goes on whatever is done meanwhile: how it is, and a way back to it.
-              _Boxes(left: alone ? 0 : bar, children: [Positioned.fill(child: SafeArea(child: TapeBox(
+              _Boxes(key: const ValueKey('tape box'), left: alone ? 0 : bar, children: [Positioned.fill(child: SafeArea(child: TapeBox(
                 ark: ark,
                 away: _tab == Tab.audio && !(_deep[Tab.audio] ?? false),
                 onFull: () => _wide(RecorderPage(ark: ark)),
@@ -740,7 +769,7 @@ class _Aside extends StatelessWidget {
 
 /// The floating boxes, over the pages. They glide along when Ark's bar goes.
 class _Boxes extends StatelessWidget {
-  const _Boxes({required this.left, required this.children});
+  const _Boxes({super.key, required this.left, required this.children});
   final double left;
   final List<Widget> children;
   @override

@@ -303,3 +303,4 @@
 121. [~] "allow an audio recording to be started from within a study … a popup window … that you can maximize": Record in a study's +, and the small window.
 122. "work down the planner": [~] read beside write (`lib/twin.dart`). "why is there two ways to access library": Ark's own bar leads each half, no second switch.
 123. [~] Catch a thought: share words, links and pictures to Ark, hold its icon, Ctrl+Alt+A on Windows; all in the Inbox (`lib/catching.dart`).
+124. [~] "a seamless way to be editing a note while being able to navigate elsewhere": Take it along, the editor in a small window over every page (`lib/along.dart`).

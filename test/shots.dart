@@ -746,6 +746,33 @@ void main() {
         await t.tap(find.byTooltip('Close this half'));
         await settle(t);
       });
+      await part('along', () async {
+        await t.runAsync(() => ark.savePage('al', title: 'A talk on patience', text: 'Farmers wait for the early rain and for the late rain.\n\nWhat do they do meanwhile?'));
+        await go('Notes');
+        Go.of(t.element(find.byType(NotesPage).first)).page(ark.study.page('al'));
+        await settle(t);
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await shot(t, '$name-97-editor');
+        await t.tap(find.byTooltip('Take it along').hitTestable());
+        await settle(t);
+        await go('Bible');
+        if (find.text('Ge').hitTestable().evaluate().isNotEmpty) await t.tap(find.text('Ge').hitTestable().first);
+        await shot(t, '$name-97b-along');
+        if (size.width < 720) {
+          t.view.viewInsets = FakeViewPadding(bottom: 300 * t.view.devicePixelRatio);
+          await shot(t, '$name-97c-keys');
+          t.view.resetViewInsets();
+          await settle(t);
+        }
+        await t.tap(find.byTooltip('Make it small'));
+        await t.pump(const Duration(milliseconds: 16));
+        await t.pump(const Duration(milliseconds: 130));
+        await t.pump(const Duration(milliseconds: 30));
+        await settle(t);
+        await shot(t, '$name-97d-pill');
+        await t.tap(find.byTooltip('Close').hitTestable().last);
+        await settle(t);
+      });
       await part('catch', () async {
         ark.catching.open(Caught(words: 'A page about something\nhttps://example.org/a', pictures: [dot, dot]));
         await settle(t);

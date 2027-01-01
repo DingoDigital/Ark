@@ -30,6 +30,17 @@ class Twins extends InheritedWidget {
   bool updateShouldNotify(Twins old) => old.roomy != roomy || old.second != second;
 }
 
+/// Round an editor that was taken along (along.dart).
+class Afloat extends InheritedWidget {
+  const Afloat({super.key, required super.child});
+  static bool on(BuildContext context) => context.getInheritedWidgetOfExactType<Afloat>() != null;
+
+  /// The phone's keyboard leaves it little height: all of that is for the words.
+  static bool snug(BuildContext context) => on(context) && MediaQuery.sizeOf(context).height < 420 && View.of(context).viewInsets.bottom > 0;
+  @override
+  bool updateShouldNotify(Afloat old) => false;
+}
+
 /// On a page: opens the other half beside it. Nothing where there's no room,
 /// or where it's there already.
 class BesideButton extends StatelessWidget {
@@ -38,7 +49,7 @@ class BesideButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Twins.of(context);
-    if (t == null || !t.roomy || t.second != null) return const SizedBox.shrink();
+    if (t == null || !t.roomy || t.second != null || Afloat.on(context)) return const SizedBox.shrink();
     return IconButton(tooltip: half == Half.reads ? 'Read beside it' : 'Write beside it', icon: Icon(half == Half.reads ? Icons.menu_book_outlined : Icons.edit_note_rounded, size: half == Half.reads ? 22 : 26), onPressed: () => t.open(half));
   }
 }
@@ -199,11 +210,14 @@ class SecondHalf extends StatelessWidget {
 /// it where it's being written.
 final besideStudies = <State, bool Function(Part)>{};
 
+/// Whether there is one: beside the page, or taken along.
+bool writesNear(BuildContext context) => Twins.now(context) || besideStudies.keys.any((s) => s.mounted && Afloat.on(s.context) && TickerMode.valuesOf(s.context).enabled);
+
 /// Puts [p] there. False if none is open.
 bool putBeside(BuildContext context, Part p) {
-  if (!Twins.now(context)) return false;
+  final two = Twins.now(context);
   for (final MapEntry(key: s, value: put) in besideStudies.entries.toList().reversed) {
-    if (s.mounted && (ModalRoute.of(s.context)?.isCurrent ?? false) && TickerMode.valuesOf(s.context).enabled) return put(p);
+    if (s.mounted && (two || Afloat.on(s.context)) && (ModalRoute.of(s.context)?.isCurrent ?? false) && TickerMode.valuesOf(s.context).enabled) return put(p);
   }
   return false;
 }

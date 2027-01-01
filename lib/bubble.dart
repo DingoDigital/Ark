@@ -240,7 +240,7 @@ class Carried extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final w = what;
-    if (w == null || !Twins.now(context)) return child;
+    if (w == null || !writesNear(context)) return child;
     final go = Go.maybeOf(context);
     return Draggable<Small>(
       data: w,

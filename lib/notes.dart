@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'along.dart';
 import 'ark.dart';
 import 'find_page.dart' show Among, FindPage, spotsOf;
 import 'bubble.dart' show noteName;
@@ -95,6 +96,7 @@ class NotesPageState extends State<NotesPage> {
 
   void open({Note? note, Leaf? page, bool isNote = true}) {
     if (page?.sticky ?? false) return go.Go.of(context).sticky(page);
+    if (go.Go.of(context).front?.call(note?.id ?? page?.id) ?? false) return;
     final it = (kind: isNote ? 'note' : 'page', id: note?.id ?? page?.id ?? Ark.newId(), note: note, page: page);
     if (_wide) return setState(() => _open = it);
     final to = go.Go.of(context);
@@ -632,6 +634,17 @@ class _NotePageState extends State<NotePage> {
     widget.onLeave!(!back || it == null || it.moved ? null : (cursor: _sheet.control.selection, saved: it.keep()));
   }
 
+  /// Goes along in a small window.
+  Future<void> _along() async {
+    final it = _it, go = Go.of(context);
+    if (it == null) return;
+    final to = Along(widget.id, isNote: true, cursor: _sheet.reading.value ? null : _sheet.control.selection, put: it.putNow, quote: widget.quote);
+    await it.keep();
+    if (!mounted || it.saved.value == 'Not saved') return;
+    _close();
+    go.along?.call(to);
+  }
+
   void _shut() {
     _leave();
     Navigator.of(context).pop();
@@ -650,6 +663,7 @@ class _NotePageState extends State<NotePage> {
     final tools = Tools(sheet: _sheet, inside: true, most: ark.sheet, ark: below || low ? ark : null), more = More([
       if (slim) (Icons.palette_outlined, 'Colour', () => showOptions(context, Offset(MediaQuery.sizeOf(context).width, 60), [OptColours(_colour, (c) => _it?.paint(c), none: _it?.plain ?? n?.mark == null)]).ignore()),
       if (slim && widget.onWhole != null) (Icons.open_in_full_rounded, 'The whole screen', () => _it?.whole()),
+      if (slim && !Afloat.on(context)) (AlongButton.icon, AlongButton.name, _along),
       (Icons.drive_file_move_outlined, 'Move to another place', () => _it?.move()),
       (Icons.history_rounded, 'Earlier versions', () => _it?.versions()),
       (Icons.delete_outline_rounded, 'Delete note', () => _it?.delete()),
@@ -672,12 +686,13 @@ class _NotePageState extends State<NotePage> {
     );
     final page = Scaffold(
       backgroundColor: back,
-      appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: !pane && (widget.cursor == null || widget.onLeave != null), titleSpacing: pane || widget.cursor != null && widget.onLeave == null ? 16 : 0, title: Align(alignment: Alignment.centerLeft, child: place), actions: [
+      appBar: low || Afloat.snug(context) ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: !pane && (widget.cursor == null || widget.onLeave != null), titleSpacing: pane || widget.cursor != null && widget.onLeave == null ? 16 : 0, title: Align(alignment: Alignment.centerLeft, child: place), actions: [
         turn,
         Tops([
           if (!slim) PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)),
           if (!slim && widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: () => _it?.whole()),
           const BesideButton(Half.reads),
+          if (!slim) AlongButton(_along),
           more,
           if (pane || widget.cursor != null) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close),
         ]),
