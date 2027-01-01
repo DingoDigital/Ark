@@ -259,6 +259,18 @@ class Years {
       devices.add(d);
     }
     await devices.first.ark.becomePrimary();
+    if (seed.isEven) return;
+    // Every other time they all began from one backup, as with a new phone.
+    final l = devices.first.library;
+    for (var i = 0; i < 25; i++) {
+      inLibrary(l);
+      now = now.add(const Duration(minutes: 7));
+    }
+    final file = l.file(now, const {});
+    for (final d in devices.skip(1)) {
+      d.library.restore(file);
+      d.library.known.addAll(copyOf(l.known));
+    }
   }
 
   Future<void> openArk(Device d) async {
@@ -589,6 +601,8 @@ class Years {
     // Now and then through another device.
     final to = chance(.12) ? pick(devices) : d, l = d.library, bytes = l.file(now, const {});
     final got = await Ark.look(bytes), know = copyOf(l.known);
+    // What was deleted there before its first backup, nobody can tell either.
+    final first = to.ark.vault.local('source ${got.source}') == null;
     var done = await to.ark.take(got, ours: to == d);
     if (done.result == IntakeResult.askFirst) done = await to.ark.take(got, ours: to == d, sure: true);
     came++;
@@ -601,8 +615,8 @@ class Years {
     // had seen: a question may come of that, but nothing gets lost.
     // The same when all that a restored file brought is gone again: then
     // nothing in the backup tells that it ever was restored.
-    final blind = to == d && d.fresh && d.ark.vault.local('handed ${got.source}') != null && _fewLeft(d);
-    if (blind && d.brought.isNotEmpty) unsure++;
+    final blind = first || to == d && d.fresh && d.ark.vault.local('handed ${got.source}') != null && _fewLeft(d);
+    if (blind && !first && d.brought.isNotEmpty) unsure++;
     if (to == d && !blind) d.fresh = false;
     if (to != d || blind) {
       final shows = d.library.shows(), there = arkShows(to.ark);

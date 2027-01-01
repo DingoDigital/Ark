@@ -94,6 +94,34 @@ void main() {
     expect(Backup.open(b.merged(vault.records, now).$1).read()['note/N-1']!['mark'], isNull);
   });
 
+  // Each of these once left a device without any file at all.
+  test('a file is still made when another JW Library has a note on no highlight, or elsewhere', () async {
+    final b = await take(madeUp()), had = b.read();
+    Future<Holding> after(Map<String, Object?> f) async {
+      await vault.write([(kind: 'note', id: 'N-1', fields: f)], by: 'other', ours: false);
+      return Backup.open(b.merged(vault.records, now).$1).read();
+    }
+    var h = await after({'mark': null});
+    expect((h['note/N-1']!['mark'], h['note/N-1']!['place'], '${h['mark/M-1']}'), (null, had['note/N-1']!['place'], '${had['mark/M-1']}'));
+    // It was moved in an Ark that hasn't been heard of yet: till then it stays.
+    h = await after({'place': const Place.verse(1, 1).key, 'block': [2, 5]});
+    expect((h['note/N-1']!['place'], '${h['note/N-1']!['block']}'), (had['note/N-1']!['place'], '${had['note/N-1']!['block']}'));
+    await vault.write([(kind: 'note', id: 'N-1', fields: {'place': const Place.verse(1, 1).key, 'block': [2, 5], 'moved': true})]);
+    h = Backup.open(b.merged(vault.records, now).$1).read();
+    expect((h['note/N-1']!['place'], '${h['note/N-1']!['block']}'), (const Place.verse(1, 1).key, '[2, 5]'));
+  });
+
+  test('a file is still made when what holds a note\'s colour was deleted elsewhere', () async {
+    final b = await take(madeUp());
+    const article = Place(symbol: 'w', issue: 20260100, language: 0, document: 555);
+    await vault.write([(kind: 'note', id: 'A', fields: {'title': 'On the article', 'text': 'x', 'place': article.key, 'tint': 3, 'created': '2026-12-30T00:00:00Z', 'modified': '2026-12-30T00:00:00Z'})]);
+    final out = b.merged(vault.records, now).$1, mark = Backup.open(out).read()['note/A']!['mark'];
+    await take(out);
+    await vault.write([(kind: 'note', id: 'A', fields: {'mark': null}), (kind: 'mark', id: '$mark', fields: {'gone': true})], by: 'other', ours: false);
+    final h = Backup.open(b.merged(vault.records, now).$1).read();
+    expect((h['note/A']!['mark'], h['mark/$mark']!['colour']), (mark, 3));
+  });
+
   test('a formatted note reaches JW Library as plain words only', () async {
     final b = await take(madeUp());
     await vault.write([(kind: 'note', id: 'N-1', fields: {'text': 'Plain', 'rich': '[{"insert":"Plain","attributes":{"bold":true}}]', 'tint': 3, 'modified': '2026-12-30T00:00:00Z'})]);
