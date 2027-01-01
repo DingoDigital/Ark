@@ -109,8 +109,8 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
       }
       cameBack.add(key);
     }
-    if (was != null && key.startsWith('note/') && _older(was, now)) {
-      // Its own date went back: an older backup was put back there, and its
+    if (was != null && !used && key.startsWith('note/') && _older(was, now)) {
+      // Its own date, and not one that another device's clock gave, went back: an older backup was put back there, and its
       // old words aren't new ones. Unless that date was of a clock that ran
       // ahead: then only words Ark had before are old for certain.
       final ahead = DateTime.parse('${was['modified']}').isAfter(made);
@@ -183,7 +183,7 @@ bool _older(Map<String, Object?> was, Map<String, Object?> now) {
 /// that's more than a note and its highlight, it was restored late.
 /// Unsure means no: the worst that does is ask Luca something.
 bool _restored(Holding now, Holding handed, Holding before) {
-  var yes = 0, no = 0, away = 0, there = 0, only = false;
+  var yes = 0, no = 0, away = 0, there = 0, lost = 0, only = false;
   for (final MapEntry(:key, value: given) in handed.entries) {
     if (key.startsWith('place/')) continue;
     final was = before[key], has = now[key];
@@ -206,10 +206,11 @@ bool _restored(Holding now, Holding handed, Holding before) {
     }
   }
   for (final key in before.keys) {
-    if (handed.containsKey(key) || !(key.startsWith('note/') || key.startsWith('mark/'))) continue;
+    if (handed.containsKey(key) || key.startsWith('place/')) continue;
     now.containsKey(key) ? there++ : away++;
+    if (!now.containsKey(key) && (key.startsWith('note/') || key.startsWith('mark/'))) lost++;
   }
-  return yes > no || only && yes + away >= no + there || yes + no + there == 0 && away > 2;
+  return yes > no || only && yes + away >= no + there || yes + no + there == 0 && lost > 2;
 }
 
 Edit _edit(String key, Map<String, Object?> fields) {

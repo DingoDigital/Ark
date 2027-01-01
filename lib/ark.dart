@@ -506,7 +506,7 @@ class Ark extends ChangeNotifier {
   Future<void> saveNote(String id, {String? title, String? text, String? rich, String? before, bool forget = false, int? colour, String? mark, Put? put, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) async {
     // A form still open can hold a highlight that's gone by now.
     if (records['mark/$mark']?.gone ?? false) mark = null;
-    final now = Backup.stamp(DateTime.now()), fresh = records['note/$id'] == null;
+    final now = Backup.stamp(vault.now()), fresh = records['note/$id'] == null;
     final fields = <String, Object?>{
       if (fresh) ...{'title': '', 'text': '', 'created': now},
       'title': ?title, 'text': ?text, 'rich': ?rich, if (forget) 'before': null else 'before': ?before, //
@@ -620,7 +620,7 @@ class Ark extends ChangeNotifier {
   Future<void> savePage(String id, {String? title, String? text, String? rich, String? section, String? under, bool? sticky, int? colour, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) {
     final fields = {'title': ?title, 'text': ?text, 'rich': ?rich, 'section': ?section, 'under': ?under, 'sticky': ?sticky, 'tint': ?colour};
     return _write([
-      if (fields.isNotEmpty) (kind: 'page', id: id, fields: {...fields, 'modified': Backup.stamp(DateTime.now())}),
+      if (fields.isNotEmpty) (kind: 'page', id: id, fields: {...fields, 'modified': Backup.stamp(vault.now())}),
       ..._tagging(id, add, drop),
     ], knowing);
   }
@@ -691,7 +691,7 @@ class Ark extends ChangeNotifier {
 
   /// Does [edits] as one thing. Gives back what undoes them.
   Future<Future<void> Function()> apply(List<Edit> edits) async {
-    final undo = undoing(records, edits), now = Backup.stamp(DateTime.now());
+    final undo = undoing(records, edits), now = Backup.stamp(vault.now());
     Future<void> put(List<Edit> all) async {
       await vault.write([
         for (final e in all) const {'note', 'page'}.contains(e.kind) && e.fields.keys.any(const {'title', 'text'}.contains) ? (kind: e.kind, id: e.id, fields: {...e.fields, 'modified': now}) : e,

@@ -494,6 +494,8 @@ class Backup {
         // heard of yet: here it stays where it was (proven below).
         if (r.kind == 'note' && (f == 'place' || f == 'block') && !r.placedInArk && had.containsKey(r.key)) continue;
         if (f == 'mark' && tint != null) continue; // proven above
+        // And with its place its highlight stays.
+        if (f == 'mark' && !r.placedInArk && had[r.key] != null && now['mark'] == had[r.key]!['mark'] && (now['place'] != r['place'] || canonical(now['block']) != canonical(_block(r)))) continue;
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
         if (canonical(_whole(r[f] ?? '')) != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
       }

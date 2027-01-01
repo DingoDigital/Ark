@@ -562,6 +562,15 @@ class Years {
     out.where = 'day $days Ark ${d.n} $when';
     final shows = arkShows(d.ark), texts = {for (final e in shows.entries) if (e.key.endsWith(' text') || e.key.endsWith(' title')) e.value, for (final e in d.known.entries) if (e.key.startsWith('n ')) for (final n in e.value) if (out.beside.contains(n)) out.all[n]!.value};
     final open = {for (final c in d.ark.records.conflicts) ...[_what(c), if (c.field == 'gone') '${_what(c).replaceAll(' here', '')} ${c.record.kind == 'note' ? 'text' : 'colour'}', if (c.record.kind == 'note' && c.field == 'gone') ...['n ${c.record.id} title', 'n ${c.record.id} spot']]};
+    // The same words highlighted twice, apart: one stays, in the last colour.
+    final one = {for (final e in shows.entries) if (e.key.startsWith('m ') && e.key.endsWith(' words')) e.value: e.key.split(' ')[1]};
+    for (final what in [...d.known.keys]) {
+      if (!what.startsWith('m ') || !what.endsWith(' here') || shows[what] != null || !out.heads(d.known[what]).any((h) => h.value.isNotEmpty)) continue;
+      final twin = out.heads(d.known['m ${what.split(' ')[1]} words']).map((h) => one[h.value]).nonNulls.firstOrNull;
+      if (twin == null) continue;
+      out.make(d.known, what, '');
+      if (!out.heads(d.known['m $twin colour']).any((h) => h.value == shows['m $twin colour'])) out.make(d.known, 'm $twin colour', shows['m $twin colour']!);
+    }
     for (final what in {...d.known.keys, ...shows.keys}) {
       final heads = out.heads(d.known[what]), v = shows[what] ?? '', kind = what[0];
       if (heads.isEmpty) {
@@ -612,8 +621,9 @@ class Years {
   }
 
   Future<void> backUp(Device d) async {
-    // Now and then through another device.
-    final to = chance(.12) ? pick(devices) : d, l = d.library, bytes = l.file(now, const {});
+    // Now and then through another device. `OWN=1`: never, as it should be
+    // (docs/SYNC.md says what can't be told when it happens before they meet).
+    final to = chance(Platform.environment['OWN'] == '1' ? 0 : .12) ? pick(devices) : d, l = d.library, bytes = l.file(now, const {});
     final got = await Ark.look(bytes), know = copyOf(l.known);
     // What was deleted there before its first backup, nobody can tell either.
     final first = to.ark.vault.local('source ${got.source}') == null;
