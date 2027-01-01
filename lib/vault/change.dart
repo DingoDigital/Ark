@@ -69,7 +69,7 @@ const _rules = {
 
 /// Details nobody should be asked about: the later one is simply taken.
 /// Formatting never argues: it's carried over to whichever words win (rich.dart).
-const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized', 'count', 'section', 'sticky', 'under'};
+const _quiet = {'created', 'modified', 'style', 'version', 'rich', 'before', 'tint', 'moved', 'resized', 'count', 'section', 'sticky', 'under', 'twin'};
 
 /// Where a note belongs isn't argued about either; its highlight stays put.
 bool _calm(String kind, String field) => _quiet.contains(field) || kind == 'note' && const {'mark', 'place', 'block'}.contains(field) || kind == 'answer' && field == 'place';
@@ -180,13 +180,19 @@ class Record {
 
   /// All that was said of [field] by changes that hadn't heard of each other.
   List<Held> apart(String field) => [...?_fields[field]];
-  bool split(String field) => (_fields[field]?.length ?? 0) > 1;
 
   /// Whether [field] ever was [value].
   bool had(String field, Object? value) => _past.any((c) => c.fields.containsKey(field) && canonical(c.fields[field]) == canonical(value));
 
-  /// Everything that whoever wrote [c] had known [field] to be.
-  Iterable<Object?> knownTo(Change c, String field) => [for (final o in _past) if (!identical(o, c) && o.fields.containsKey(field) && c.covers(o)) o.fields[field]];
+  /// Everything that whoever wrote [c] had known [field] to be. What the same
+  /// device wrote before counts only if it was built on nothing [c] hadn't
+  /// heard of: a page that was open all along didn't see what came in under it.
+  Iterable<Object?> knownTo(Change c, String field) => [for (final o in _past) if (!identical(o, c) && o.fields.containsKey(field) && c.covers(o) && _sawAll(c, o)) o.fields[field]];
+  static bool _sawAll(Change c, Change o) => o.seen.entries.every((s) => s.key == c.device || (c.seen[s.key] ?? 0) >= s.value);
+
+  /// What the writer of [c] had put down with something from elsewhere in it,
+  /// that [c] then wrote over without having seen that.
+  List<Held> under(Change c, String field) => [for (final o in _past) if (o.device == c.device && o.seq < c.seq && o.fields.containsKey(field) && !_sawAll(c, o)) (value: o.fields[field], from: o)];
 
   /// The change that set what [field] shows now.
   Change? whoSet(String field) => _shown(field)?.from;
@@ -340,6 +346,9 @@ class Records {
 
   Iterable<Record> get all => _records.values;
   Iterable<Record> of(String kind) => (_kinds[kind] ?? const <Record>[]).where((r) => !r.gone);
+
+  /// Those that are gone as well.
+  Iterable<Record> everyone(String kind) => _kinds[kind] ?? const [];
   Record? operator [](String key) => _records[key];
   List<Conflict> get conflicts => [for (final r in all) ...r.conflicts];
 
@@ -389,12 +398,47 @@ class Records {
   /// A clock can have been wrong, so nothing counts as later than what the same
   /// device wrote after it: else all of that would be missing too.
   Records asOf(DateTime when) {
-    final to = when.millisecondsSinceEpoch, out = <Change>[];
-    for (final all in _history.values) {
-      final last = all.lastIndexWhere((c) => c.at <= to);
-      out.addAll(all.take(last + 1));
+    final to = when.millisecondsSinceEpoch, upTo = <String, int>{}, next = <Change>[];
+    void until(String device, int n) {
+      final from = upTo[device] ?? 0;
+      if (n <= from) return;
+      upTo[device] = n;
+      next.addAll(_history[device]!.sublist(from, n));
+    }
+
+    for (final MapEntry(key: device, value: all) in _history.entries) {
+      until(device, (_steady(all).where((i) => all[i].at <= to).lastOrNull ?? -1) + 1);
+    }
+    // What these had seen was there too, whatever its clock said.
+    final out = <Change>[];
+    while (next.isNotEmpty) {
+      final c = next.removeLast();
+      out.add(c);
+      for (final s in c.seen.entries) {
+        if (_history.containsKey(s.key)) until(s.key, s.value);
+      }
     }
     return Records()..add(out);
+  }
+
+  /// The places in [all] of the changes whose times go up together: the most
+  /// there are. One made while the clock was wrong isn't among them.
+  static List<int> _steady(List<Change> all) {
+    final ends = <int>[], before = List.filled(all.length, -1);
+    for (var i = 0; i < all.length; i++) {
+      var a = 0, b = ends.length;
+      while (a < b) {
+        final m = (a + b) >> 1;
+        all[ends[m]].at <= all[i].at ? a = m + 1 : b = m;
+      }
+      if (a > 0) before[i] = ends[a - 1];
+      a == ends.length ? ends.add(i) : ends[a] = i;
+    }
+    final out = <int>[];
+    for (var i = ends.lastOrNull ?? -1; i >= 0; i = before[i]) {
+      out.add(i);
+    }
+    return out.reversed.toList();
   }
 
   Record _fresh(Change c) {

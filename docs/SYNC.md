@@ -44,24 +44,35 @@ part tells "later" from "at the same time" without trusting clocks.
 - Where a note is, is one thing: its verse and highlight follow its place (`Record._along`).
 - Bookmarks and what else can't be merged: only the main device's count
   (`Rule.primary`), unless he picks another on the Questions page.
+- What two devices did apart and would lose one of, without it being worth a question, is mended
+  (`lib/mend.dart`, each device works out the same): a tag renamed or deleted here and put on
+  something there comes back for that; the same words highlighted twice become one (the other says which took its place, `twin`, and its notes go along); a picture or
+  free words put in a study while another device wrote in it go into the words that won.
 
 ## Backups as a source (`intake.dart`)
 Each JW Library is a writer of its own. Its new backup is compared with its
 own last one, by date: there then and gone now = deleted; never there = says
-nothing. 10 or more gone, and over a fifth of everything: asks first.
+nothing. 10 or more gone and over a fifth of everything, or 25 or more: asks first.
 What Ark last made for it is remembered. If the next backup holds things only
 that file could have brought, it was restored, and that JW Library is known
 to have seen all of it. When unsure: no. The worst that does is ask, or keep what was deleted.
 A backup, its file and the memory of it are saved in one go, and one backup at a time.
 One dated over a month ahead (a wrong clock) doesn't make the later ones "older".
+A note whose own date went back in the same JW Library is of an older backup put back there: its
+old words aren't new ones. A backup with notes from before the last one that weren't in it, and
+that Ark never saw, is of another JW Library with the same name (two iPhones are both "iPhone"):
+nothing missing in it counts as deleted.
+Read from the folder on a PC with a picture no backup has: everything is taken in, but a file can
+only be made after a full backup, else it would set newer things back.
 A note that Ark knows elsewhere only through another JW Library stays put in the file until the
 Ark it was moved in has been heard of.
 
 **Years of use** (`test/years.dart`): three Arks, three JW Libraries, a bad line, wrong clocks,
 backups through the wrong device, files restored late or never, all at random but repeatable, next to
 an outside record of every version that knows nothing of how Ark works. After every step Ark must
-show the newest and have lost nothing. `SEEDS=100-120 DAYS=60 flutter test test/years_test.dart`.
-Run it after any change to `lib/vault` or `lib/jw`.
+show the newest and have lost nothing. `SEEDS=100-120 DAYS=60 flutter test test/years_test.dart`;
+`OWN=1` leaves out the backups through the wrong device. `FROM=1 TO=100 flutter test test/mixed_up_test.dart`
+mixes undo, tags, bookmarks and restores. Run both after any change to `lib/vault` or `lib/jw`.
 
 ## The mailbox (`relay/`, Cloudflare Worker `ark-relay`)
 - Address and password are derived from the key; the Worker keeps only a
@@ -143,6 +154,14 @@ words in it, and would write another change under the same number.
 - 0.13.0 and older know none of this: they pass the new letters over (and say two
   devices don't agree), can't spoil them, and read them after an update.
 
+## When it can't be saved
+What's done shows at once (`Ark._onWay`). If the disk refuses, it stays shown, is said over every
+page (`lib/wrong.dart`, `Ark.unsaved`), and is tried again every 10 seconds, with the next save and
+on closing, oldest first and never over something newer. On Windows the window closes only the
+second time. What came from other devices waits likewise (`Vault._owed`). Half a piece that couldn't be
+taken away is taken away before anything else is written. What goes wrong is said with `plainly`,
+never with the computer's own words.
+
 ## Limits, known
 - The whole history is kept. 20,000 notes are 3 MB and open in 0.3 s, so
   there's room; tidying can come later.
@@ -151,6 +170,9 @@ words in it, and would write another change under the same number.
 - Of each JW Library the last backup is kept as it came, and the one before.
 - JW Library's backups themselves aren't synced, only what's in them. A file to restore is
   made on the Ark device that took in that JW Library's backup.
-- One JW Library should go through one Ark device.
+- One JW Library should go through one Ark device. Through a second one that hasn't heard of the first
+  yet, a tag put on again can stay off, and what a restored file lacked can count as deleted (it's
+  in the bin). In the years of use that's about 1 in 100 runs of 60 days.
+- What was deleted in a JW Library before its first backup came in, nobody can tell: it stays (1 or 2 in 100 such runs).
 - Own files never go to the mailbox. A recording's title does; its sound has a box of its own (below).
 - A key can't be changed yet. If it leaked: start over with a new one.

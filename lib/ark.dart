@@ -570,7 +570,7 @@ class Ark extends ChangeNotifier {
   /// so a change from elsewhere meanwhile is a question, not lost.
   Future<void> saveNote(String id, {String? title, String? text, String? rich, String? before, bool forget = false, int? colour, String? mark, Put? put, Set<String> add = const {}, Set<String> drop = const {}, Map<String, int>? knowing}) async {
     // A form still open can hold a highlight that's gone by now.
-    if (records['mark/$mark']?.gone ?? false) mark = null;
+    if (records['mark/$mark']?.gone ?? false) mark = standing(records, mark);
     final now = Backup.stamp(vault.now()), fresh = records['note/$id'] == null;
     final fields = <String, Object?>{
       if (fresh) ...{'title': '', 'text': '', 'created': now},
@@ -889,7 +889,10 @@ class Ark extends ChangeNotifier {
   Future<void> pickBookmark(Record r, Change? other) => save([
         (kind: 'bookmark', id: r.id, fields: other == null
             ? {...r.values, 'gone': r['gone'] == true}
-            : {'gone': false, for (final f in const ['place', 'title', 'snippet', 'block']) f: null, ..._said(r, other), 'chosen': true}),
+            : switch (_said(r, other)) {
+                // An Ark up to 0.15.1 wrote down only what changed: the rest is as it was here.
+                final said => {'gone': false, for (final f in const ['place', 'title', 'snippet', 'block']) f: said.containsKey('place') || said['gone'] == true ? null : r[f], ...said, 'chosen': true},
+              }),
       ]);
 
   /// The publication a place is in, as JW Library files its bookmarks.

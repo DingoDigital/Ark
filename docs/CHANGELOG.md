@@ -284,3 +284,6 @@
    The place of a note ends in "…" and never shrinks.
 110. [x] "polish the Give Talk feature": times as (6:45), (6 mins 45 secs), 6m45s and more; own times per point; goes on where it stopped; clock,
    page, lines, moving by itself, buzz, sides, keys (`lib/talk.dart`, `lib/times.dart`).
+111. [x] 2027-01-01 (0.15.2). "do your suggested deep dive": years of use, and nothing lost or moved (`docs/STATE.md`, `docs/SYNC.md`).
+112. [x] 2027-01-01 (0.15.2). "do another one on a topic you come up with": what Ark does and says when something goes wrong
+   (`lib/wrong.dart`, `test/wrong_test.dart`, `test/full_disk_test.dart`).

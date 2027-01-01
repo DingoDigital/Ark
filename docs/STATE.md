@@ -20,6 +20,16 @@ in debug) is the layout itself.
 **0.15.1** (CHANGELOG 98 to 110). TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
 (the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
+## The two deep dives of 2027-01-01, in short (0.15.2)
+**Years of use, and nothing lost or moved.** Goal: every note, highlight, tag, bookmark and answer ends up once, newest, in place.
+A simulator with an outside record (`test/years.dart`) found faults in most early runs; now 218 of 220 runs of 60 days are
+clean (about 13,000 days, 4,300 files for JW Library; the two are a known limit), four whole years too, and 190 of 190 mixed-up runs. Two readers
+with fresh eyes; the second found faults in the mending itself. About 40 faults fixed, each with a test (`test/safe_test.dart`, `test/safe_again_test.dart`, `test/vault/sync_test.dart`, `test/jw/backup_test.dart`).
+Left: one JW Library through two Arks that haven't met (`docs/SYNC.md`, "Limits"); a tag deleted in the very moment another device
+mends it comes back with a question; an Ark still on 0.15.1 can split a note in two that the new one wouldn't.
+**What Ark does when something goes wrong.** A save that failed was shown but lost on closing; now it's tried until it's there, and said.
+A device that won't give or keep the key no longer shuts Ark for good. Plain words everywhere (`docs/SYNC.md`, "When it can't be saved").
+
 Waits for him:
 0. On the phone: is scrolling in the box of that older Watchtower smooth now (77)?
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?

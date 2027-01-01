@@ -74,7 +74,9 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   // itself only "iPhone", and there can be two. Then it has notes that were
   // there before the last backup, yet weren't in it and that Ark never saw.
   final then = last == null ? null : DateTime.fromMillisecondsSinceEpoch(last['made']! as int).subtract(const Duration(days: 1));
-  final other = then != null && holding.entries.any((e) => e.key.startsWith('note/') && !before.containsKey(e.key) && vault.records[e.key] == null && (DateTime.tryParse('${e.value['created']}')?.isBefore(then) ?? false));
+  // Or it once came from here, was missing the last time, and is there again.
+  bool strange(String k) => vault.records[k] == null || !vault.records[k]!.gone && vault.records[k]!.writers.containsKey('${vault.device}.$source');
+  final other = then != null && holding.entries.any((e) => e.key.startsWith('note/') && !before.containsKey(e.key) && strange(e.key) && (DateTime.tryParse('${e.value['created']}')?.isBefore(then) ?? false));
   final missing = other ? const <String>[] : [for (final k in before.keys) if (!holding.containsKey(k) && !k.startsWith('place/')) k];
   // With a note its tags go too. They aren't said to be taken off: if the note
   // stays after all, because it was written in elsewhere, it keeps them.

@@ -113,6 +113,12 @@ The rest is in `METHOD.md`, "Talking with Luca".
 - Lock audit gains in with ceiling tests (reads/writes per server call,
   no frames requested at rest per screen, widgets rebuilt per change), so
   a regression fails the build.
+- Data that can't be replaced: let made-up people use it for years. A simulator with an outside record
+  that shares no code with the app, one number per run, compared after every step, found in hours what
+  Luca would have found in months. Everything random comes from that number (new ids too), or a fault can't
+  be looked at again. (Ark, `test/years.dart`.)
+- Shown at once, saved a moment later: ask what happens if the saving fails and the page is closed.
+  (Ark showed it, and lost it on closing.)
 
 ## Web and outside data
 - A free lookup can go empty without an error. (Tonight: Apple's iTunes search

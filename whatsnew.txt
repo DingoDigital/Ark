@@ -1,13 +1,9 @@
-Read for the midweek meeting: Ark takes the week's chapters from the workbook and spreads them over the days before your meeting. Choose it in the daily reading, under "What do you want to read?". Your own plan waits until you go back to it.
-A reminder for the daily reading, at the time you choose. It stays quiet on days when it's done. Each device has its own.
-On a computer, words you mark by dragging listen to the keyboard straight away: Ctrl+B, Ctrl+C and the rest.
-Bold, underline, colour and size no longer creep in from the line above. What you turn off on a new line stays off.
-Bullets change with their depth: a dot, a ring, a square. Backspace takes away the bullet first and leaves the line.
-From the whole screen, the back arrow brings you back to the note between the verses, still being written. The cross closes it.
-Notes beside the text: the cursor lands where you click, also in very long ones; they stop scrolling near their end; and hiding the notes closes and saves the one that's open.
-The Bible in three ways: straight to the text, page by page, or full screen. Chapters show their highlight colours, like the books. The button beside the search changes all of it.
-Recordings can go to the cloud, each one only when you say so (the three dots beside it), and play on your other devices.
-Give the talk: times like (6:45) and (6 mins 45 secs) are understood, you can set a time for each point, it goes on where you stopped, and there are many more options.
-Linking: what you read lately is grouped by publication, your own files are found too, and a sentence you remember opens right at its paragraph.
-The format bar is only there while you write.
-Ignore for a spelling mistake, old magazines that open again, and no more message at every save.
+Your notes and highlights are safer. Ark went through years of made-up use with three devices and their JW Libraries, and every way something could still vanish, move or come back was closed.
+Writing on two devices at once: a picture, a table or loose words in a study are no longer lost when the other device wrote there too.
+The same words highlighted on two devices become one highlight.
+A tag put on a note while another device renamed or deleted that tag stays on the note.
+If an older backup is put back in JW Library, your newer words in Ark stay. If many things are missing in a backup, Ark asks first.
+Bookmarks always keep their own verse.
+If something can't be saved, such as when the device is full, Ark says so, keeps it, and tries again until it's saved.
+What goes wrong is said in plain words.
+Best to update all your devices.
