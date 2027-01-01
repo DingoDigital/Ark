@@ -262,3 +262,6 @@
 100. [ ] "Lets get an iPhone build going ... as smooth as possible, ask the hub for tips ... then let's get it on testflight":
    its native part, a try in a simulator with pictures, the parts signed as Apple wants (`docs/IPHONE.md`). TestFlight waits for the
    four secrets, the app in App Store Connect and "push".
+101. [x] 2027-01-01 (0.15.1). "sometimes when i drag to highlight some text, hotkeys dont work" and "text formatting like bold or
+   underline feels too sticky": dragging gives the editor the keyboard; the look of letters never comes from the line above;
+   Copy with the right button leaves the words marked (`packages/flutter_quill/ARK.md`, `test/desk_write_test.dart`).

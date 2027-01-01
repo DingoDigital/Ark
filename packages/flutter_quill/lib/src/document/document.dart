@@ -205,29 +205,14 @@ class Document {
       return (res.node as Line).collectStyle(res.offset, len);
     }
     //
+    // Ark: at the start of a line its own first letter says how it looks, and an
+    // empty line looks like nothing yet: never like the line above.
     if (res.offset == 0) {
-      final current = (res.node as Line).collectStyle(0, 0);
-      //
-      while ((res.node as Line).length == 1 && index > 0) {
-        res = queryChild(--index);
-      }
-      // Get inline attributes from previous line (link does not cross line breaks)
-      final prev = (res.node as Line).collectStyle(res.offset, 0);
-      final attributes = <String, Attribute>{};
-      for (final attr in prev.attributes.values) {
-        if (attr.scope == AttributeScope.inline &&
-            attr.key != Attribute.link.key) {
-          attributes[attr.key] = attr;
-        }
-      }
-      // Combine with block attributes from current line (exclude headers which apply only to the active line)
-      for (final attr in current.attributes.values) {
-        if (attr.scope == AttributeScope.block &&
-            attr.key != Attribute.header.key) {
-          attributes[attr.key] = attr;
-        }
-      }
-      return Style.attr(attributes);
+      final own = (res.node as Line).collectStyle(0, 0);
+      return own.removeAll({
+        for (final a in own.values)
+          if (a.key == Attribute.link.key) a,
+      });
     }
     //
     final style = (res.node as Line).collectStyle(res.offset - 1, 0);

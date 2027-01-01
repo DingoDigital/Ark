@@ -17,7 +17,7 @@ Left, and why: the first opening of Library and Bible takes one long picture (on
 nothing for one press; the caret on a line with a card is drawn at its right edge; a first picture of a large note (~200 ms
 in debug) is the layout itself.
 
-**Next: 0.15.1**, on the working branch, waits for "push" (CHANGELOG 98 to 100): the midweek meeting plan, the reminder, and the
+**Next: 0.15.1**, on the working branch, waits for "push" (CHANGELOG 98 to 101): the midweek meeting plan, the reminder, writing at a desk, and the
 iPhone's part (`docs/IPHONE.md`). Build 50 on the branch is good for all four: Android, Windows, iPhone, iPad (start pictures looked at).
 The push needs `[ios]` in its commit message for TestFlight. He's asked about France (the encryption form).
 

@@ -114,11 +114,16 @@ class QuillEditorDeleteTextAction<T extends DirectionalTextEditingIntent>
           }
         }
       }
-      postStyle = target;
+      // Ark: only how the letters look; and an emptied line has it already, with
+      // what was turned on or off by hand (QuillController.replaceText).
+      postStyle = target.removeAll({
+        for (final a in target.values)
+          if (!Attribute.inlineKeys.contains(a.key) || a.key == Attribute.link.key) a,
+      });
     }
     //
     final result = execute();
-    if (postStyle != null) {
+    if (postStyle != null && !state.controller.onEmptyLine) {
       state.controller.forceToggledStyle(postStyle);
     }
     return result;

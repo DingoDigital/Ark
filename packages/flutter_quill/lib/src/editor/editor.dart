@@ -577,6 +577,16 @@ class _QuillEditorSelectionGestureDetectorBuilder
     }
   }
 
+  // Ark: words marked by dragging have the keyboard too. Without it, Ctrl+B and
+  // Ctrl+C went to whatever had it before.
+  @override
+  void onDragSelectionStart(DragStartDetails details) {
+    super.onDragSelectionStart(details);
+    if (delegate.selectionEnabled && renderEditor?._hasFocus == false) {
+      _state._requestKeyboard();
+    }
+  }
+
   /// onSingleTapUp for mouse right click
   @override
   void onSecondarySingleTapUp(TapUpDetails details) {

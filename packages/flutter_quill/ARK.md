@@ -6,8 +6,14 @@ page, which the original can't do and offers no way to add.
 
 What's Ark's own is in `lib/src/editor/widgets/flow.dart`. The rest is as it
 came, except for lines marked `// Ark:`. Without a `FlowScope` around the
-editor only one thing is different: words that replace everything ("Select all", then
+editor these things are different: words that replace everything ("Select all", then
 typing) no longer get lost (`replaceText`, `test/words_test.dart`).
+
+And at a desk (`test/desk_write_test.dart`):
+- Dragging over words gives the editor the keyboard; Copy in the menu leaves them marked.
+- Bold, colour and the like never come from the line above. Enter takes along what
+  the buttons show, an emptied line keeps it, and nothing else does (`collectStyle`,
+  `PreserveInlineStylesRule`, `keep` in the controller).
 
 To take a newer version: copy its `lib`, then bring over `flow.dart` and the
 marked lines (`grep -rn "// Ark:" lib`).

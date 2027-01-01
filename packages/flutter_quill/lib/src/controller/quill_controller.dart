@@ -289,6 +289,11 @@ class QuillController extends ChangeNotifier {
       return;
     }
 
+    // Ark: how the next letter would have looked, as the buttons show it.
+    final before = data == '\n' || data == ''
+        ? _inline(getSelectionStyle())
+        : null;
+
     Delta? delta;
     Style? style;
     if (len > 0 || data is! String || data.isNotEmpty) {
@@ -341,7 +346,13 @@ class QuillController extends ChangeNotifier {
             baseOffset: textSelection.baseOffset + positionDelta,
             extentOffset: textSelection.extentOffset + positionDelta,
           ),
-          insertNewline: data == '\n',
+          // Ark: goes on after Enter, and on a line that was just emptied.
+          keep:
+              data == '\n' && keepStyleOnNewLine ||
+                  data == '' &&
+                      _emptyAt(textSelection.baseOffset + positionDelta)
+              ? before
+              : null,
         );
       }
     }
@@ -482,9 +493,20 @@ class QuillController extends ChangeNotifier {
     super.dispose();
   }
 
+  /// Ark: whether the cursor is on a line without anything in it.
+  bool get onEmptyLine => selection.isCollapsed && _emptyAt(selection.start);
+  bool _emptyAt(int offset) => document.queryChild(offset).node?.length == 1;
+
+  // Ark: what goes from one letter to the next; a link doesn't.
+  static Style _inline(Style s) => s.removeAll({
+    for (final a in s.values)
+      if (!Attribute.inlineKeys.contains(a.key) || a.key == Attribute.link.key)
+        a,
+  });
+
   void _updateSelection(
     TextSelection textSelection, {
-    bool insertNewline = false,
+    Style? keep,
   }) {
     // Ark: the cursor steps over what isn't in the line.
     _selection = aim?.call(_selection, textSelection) ?? textSelection;
@@ -493,19 +515,7 @@ class QuillController extends ChangeNotifier {
       baseOffset: math.min(selection.baseOffset, end),
       extentOffset: math.min(selection.extentOffset, end),
     );
-    if (keepStyleOnNewLine) {
-      if (insertNewline && selection.start > 0) {
-        final style = document.collectStyle(selection.start - 1, 0);
-        final ignoredStyles = style.attributes.values.where(
-          (s) => !s.isInline || s.key == Attribute.link.key,
-        );
-        toggledStyle = style.removeAll(ignoredStyles.toSet());
-      } else {
-        toggledStyle = const Style();
-      }
-    } else {
-      toggledStyle = const Style();
-    }
+    toggledStyle = keep ?? const Style();
     onSelectionChanged?.call(textSelection);
   }
 

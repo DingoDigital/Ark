@@ -116,6 +116,9 @@ class QuillRawEditorState extends EditorState
       bringIntoView(textEditingValue.selection.extent);
       hideToolbar();
 
+      // Ark: with a mouse what's marked stays marked, as everywhere at a desk.
+      if (isDesktop) return;
+
       // Collapse the selection and hide the toolbar and handles.
       userUpdateTextEditingValue(
         TextEditingValue(

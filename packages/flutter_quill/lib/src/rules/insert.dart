@@ -580,23 +580,13 @@ class PreserveInlineStylesRule extends InsertRule {
       } else {
         final prevData = prev!.data as String;
         if (prevData.endsWith('\n')) {
-          /// If current line is empty get attributes from a prior line
           final currData = currLine.data is String
               ? currLine.data as String
               : null;
           if (currData?.startsWith('\n') == true) {
-            if (prevData.trimRight().isEmpty) {
-              final back = DeltaIterator(
-                documentDelta,
-              ).skip(index - prevData.length);
-
-              /// Prevent link attribute from propagating over line break
-              if (back != null &&
-                  back.data is String &&
-                  back.attributes?.containsKey(Attribute.link.key) != true) {
-                prev = back;
-              }
-            }
+            // Ark: nothing comes over from the line above. What goes on after
+            // Enter is in the controller's toggledStyle.
+            return null;
           } else {
             prev = currLine;
             excludeLink = true;
