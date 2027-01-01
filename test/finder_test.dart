@@ -219,6 +219,9 @@ void main() {
       await t.tapAt(word(t, 'SOME words', 'words'));
       await settle(t);
       await t.tap(find.text('Put it here'));
+      // First its highlight is stored; the note itself saves a moment after.
+      await settle(t, until: () => ark.records.of('mark').length == 2);
+      await t.pump(const Duration(seconds: 2));
       await settle(t, until: () => ark.study.notes.single.at?.document != null);
       final n = ark.study.notes.single, m = ark.records['mark/${n.mark}']!;
       expect((n.at!.symbol, n.paragraph != null, n.colour, n.text), ('w', true, 3, 'Alpha'));
@@ -228,6 +231,8 @@ void main() {
 
       await move();
       await t.tap(find.text('On its own'));
+      await settle(t);
+      await t.pump(const Duration(seconds: 2));
       await settle(t, until: () => ark.study.notes.single.at == null);
       expect((ark.study.notes.single.at, ark.study.notes.single.mark, ark.study.notes.single.colour), (null, null, 3));
       expect(ark.records.of('mark').where((m) => !m.gone), hasLength(2));
