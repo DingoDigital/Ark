@@ -175,6 +175,22 @@ class Record {
   /// Whether it was put where it is now in Ark, and not by a JW Library.
   bool get placedInArk => this['moved'] == true || !(_shown('place')?.from.device.contains('.') ?? true);
 
+  /// Whether its words were set in Ark, and not by a JW Library.
+  bool get cutInArk => this['resized'] == true || !(_shown('words')?.from.device.contains('.') ?? true);
+
+  /// All that was said of [field] by changes that hadn't heard of each other.
+  List<Held> apart(String field) => [...?_fields[field]];
+  bool split(String field) => (_fields[field]?.length ?? 0) > 1;
+
+  /// Whether [field] ever was [value].
+  bool had(String field, Object? value) => _past.any((c) => c.fields.containsKey(field) && canonical(c.fields[field]) == canonical(value));
+
+  /// Everything that whoever wrote [c] had known [field] to be.
+  Iterable<Object?> knownTo(Change c, String field) => [for (final o in _past) if (!identical(o, c) && o.fields.containsKey(field) && c.covers(o)) o.fields[field]];
+
+  /// The change that set what [field] shows now.
+  Change? whoSet(String field) => _shown(field)?.from;
+
   /// What a change says of [field], to tell if it was known before.
   String _word(Change c, String field) => canonical(kind == 'note' && field == 'place' ? [c.fields['place'], c.fields['block']] : c.fields[field]);
 
@@ -370,7 +386,16 @@ class Records {
   }
 
   /// Everything as it was at [when], going by the clocks of the devices.
-  Records asOf(DateTime when) => Records()..add(since(const {}).where((c) => c.at <= when.millisecondsSinceEpoch));
+  /// A clock can have been wrong, so nothing counts as later than what the same
+  /// device wrote after it: else all of that would be missing too.
+  Records asOf(DateTime when) {
+    final to = when.millisecondsSinceEpoch, out = <Change>[];
+    for (final all in _history.values) {
+      final last = all.lastIndexWhere((c) => c.at <= to);
+      out.addAll(all.take(last + 1));
+    }
+    return Records()..add(out);
+  }
 
   Record _fresh(Change c) {
     final r = Record(c.kind, c.id);

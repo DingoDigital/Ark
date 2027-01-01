@@ -260,9 +260,15 @@ class Vault {
 
   Future<void> _commit() async {
     if (_tail case final c?) {
-      await _append({'c': [c]});
+      await _pay([c]);
       _tail = null;
     }
+  }
+
+  /// Writes down what came in when there was no room, and [more] after it.
+  Future<void> _pay([List<Change> more = const []]) async {
+    await _append({'c': [..._owed, ...more]});
+    _owed.clear();
   }
 
   /// Nothing may still change from here on.
@@ -276,6 +282,8 @@ class Vault {
         final seen = {...(knowing ?? records.seen)}..remove(device), was = _tail;
         final on = was != null && was.key == '${e.kind}/${e.id}' && canonical(was.seen) == canonical(seen);
         if (!on) await _commit();
+        // It builds on these, so they're on the disk first.
+        if (_owed.isNotEmpty) await _pay();
         final c = Change.fromJson(jsonDecode(jsonEncode(Change(device: device, seq: on ? was.seq : records.count(device) + 1, at: now().millisecondsSinceEpoch, kind: e.kind, id: e.id, fields: {if (on) ...was.fields, ..._staying(e)}, seen: seen, primary: isPrimary))) as Map<String, Object?>);
         await _keepTail(c);
         on ? records.retake(c) : records.add([c]);

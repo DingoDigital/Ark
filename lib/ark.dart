@@ -17,6 +17,7 @@ import 'audio.dart' show megabytes;
 import 'clouds.dart';
 import 'awake.dart';
 import 'evening.dart';
+import 'mend.dart';
 import 'jw/backup.dart';
 import 'jw/lists.dart';
 import 'jw/folder.dart';
@@ -376,8 +377,9 @@ class Ark extends ChangeNotifier {
     try {
       folder ??= (await getApplicationSupportDirectory()).path;
       await Directory(folder!).create(recursive: true);
-      final there = await _file.exists();
       final saved = await keys.read();
+      if (saved != null) await _putBack();
+      final there = await _file.exists();
       if (saved == null) return _to(there ? Stage.needsKey : Stage.fresh);
       final k = jsonDecode(saved) as Map<String, Object?>, secret = Secret(base64Decode(k['secret']! as String));
       // The key without its file: a new beginning, so a new name too. Two
@@ -391,6 +393,18 @@ class Ark extends ChangeNotifier {
     } catch (e) {
       _fail('Ark couldn\'t open its storage. Close it and open it again; nothing was deleted. ($e)');
     }
+  }
+
+  /// Stopped just as a backup was being put in place ([openCopy]): what was
+  /// here before is still beside it, and comes back.
+  Future<void> _putBack() async {
+    if (await _file.exists() || !await File('${_file.path}.part').exists()) return;
+    final name = '${_file.uri.pathSegments.last}.aside-', all = <(int, File)>[
+      await for (final f in Directory(folder!).list())
+        if (f is File && f.uri.pathSegments.last.startsWith(name))
+          if (int.tryParse(f.uri.pathSegments.last.substring(name.length)) case final int at) (at, f),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
+    if (all.isNotEmpty) await all.first.$2.rename(_file.path);
   }
 
   void _to(Stage s) {
@@ -738,6 +752,12 @@ class Ark extends ChangeNotifier {
   /// Two devices gave one note other words: both stay, as two notes. Every
   /// device works out the very same ones, so it's no matter who's first.
   Future<void> keepBoth() async {
+    final mended = mending(records);
+    if (mended.isNotEmpty) {
+      await vault.write(mended);
+      _changed();
+      _syncSoon();
+    }
     final both = <Record, List<Conflict>>{};
     for (final c in records.conflicts) {
       if (const {'note', 'page'}.contains(c.record.kind) && const {'title', 'text'}.contains(c.field)) (both[c.record] ??= []).add(c);
@@ -752,13 +772,20 @@ class Ark extends ChangeNotifier {
         }
         edits.add((kind: r.kind, id: r.id, fields: {c.field: r[c.field]}));
       }
+      // Each keeps the looks, pictures and all that came with its own words.
+      final looks = r.apart('rich');
+      Object? look(Change? c) => looks.where((h) => identical(h.from, c)).firstOrNull?.value;
+      if (looks.length > 1) {
+        if (look(r.whoSet('text')) case final Object mine) edits.add((kind: r.kind, id: r.id, fields: {'rich': mine}));
+      }
       for (final o in others.values) {
         final title = o['title']?.value ?? r['title'], text = o['text']?.value ?? r['text'], id = _derived('${r.key}|${canonical(title)}|${canonical(text)}');
         if (records['${r.kind}/$id'] != null) continue;
         final mark = records['mark/${r['mark']}'], when = o.values.first.from.at;
         edits.add((kind: r.kind, id: id, fields: {
           'title': title, 'text': text, 'created': r['created'], 'modified': Backup.stamp(DateTime.fromMillisecondsSinceEpoch(when)), //
-          for (final f in const ['rich', 'place', 'block', 'section', 'under', 'sticky', 'tint']) f: ?r[f],
+          'rich': ?(looks.length > 1 ? look(o['text']?.from) : null) ?? r['rich'],
+          for (final f in const ['place', 'block', 'section', 'under', 'sticky', 'tint']) f: ?r[f],
           if (mark != null && !mark.gone) 'tint': mark['colour'],
         }));
         for (final t in tags) {
@@ -787,11 +814,17 @@ class Ark extends ChangeNotifier {
 
   static bool _apart(Record r, Change c) => (c.fields['gone'] == true) != (r['gone'] == true || r.names.isEmpty) || c.fields.entries.any((e) => const {'place', 'block'}.contains(e.key) && canonical(e.value) != canonical(r[e.key]));
 
+  /// All of it as that device had it: [c] may only say what changed.
+  static Map<String, Object?> _said(Record r, Change c) => {
+        for (final s in r.suggestions)
+          if (s.device == c.device && s.seq <= c.seq) ...s.fields,
+      };
+
   /// [other] null keeps what the main device has.
   Future<void> pickBookmark(Record r, Change? other) => save([
         (kind: 'bookmark', id: r.id, fields: other == null
             ? {...r.values, 'gone': r['gone'] == true}
-            : {'gone': false, for (final f in const ['place', 'title', 'snippet', 'block']) f: other.fields[f] ?? (other.fields.containsKey('gone') ? null : r[f]), ...other.fields, 'chosen': true}),
+            : {'gone': false, for (final f in const ['place', 'title', 'snippet', 'block']) f: null, ..._said(r, other), 'chosen': true}),
       ]);
 
   /// The publication a place is in, as JW Library files its bookmarks.
@@ -1030,7 +1063,8 @@ class Ark extends ChangeNotifier {
         final done = await takeIn(vault, source: id, made: now, holding: t.holding, sure: sure, also: () async {
           if (s == null) return const {};
           final whole = await _fresher(await vault.file(s.raw), t.database, now).onError((_, _) => null);
-          if (whole == null) return const {};
+          // A file made from the old one would put old things back there.
+          if (whole == null) return {'sources': {..._sources, id: {..._sources[id]! as Map<String, Object?>, 'behind': true}}};
           await _keepMedia(whole);
           return {
             'sources': {..._sources, id: {'name': s.name, 'made': now.millisecondsSinceEpoch, 'taken': now.millisecondsSinceEpoch, 'raw': await vault.keepFile(whole), 'ours': true, 'was': s.raw}},
@@ -1044,6 +1078,9 @@ class Ark extends ChangeNotifier {
   Future<({String name, Uint8List bytes, Future<void> Function() given})> make(Source s) async {
     await _answers;
     await vault.settled();
+    if (_sources[s.id] case {'behind': true}) {
+      throw const BackupError('Since its last backup, this JW Library got a picture or a file that only a full backup brings along. Make a backup in JW Library and open it in Ark, then a file can be made.');
+    }
     final raw = await vault.file(s.raw), now = DateTime.now(), knowing = records.seen;
     final needs = {for (final h in await _lacks(raw, records)) h: ?await media(h)};
     final (bytes, holding) = await _merge(raw, records, now, needs);

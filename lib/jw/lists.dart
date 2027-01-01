@@ -168,6 +168,28 @@ Map<String, Uint8List> writeLists(CommonDatabase db, Records records, Holding ha
         return insert('IndependentMedia', {'OriginalFilename': r['name'] ?? path, 'FilePath': path, 'MimeType': r['type'] ?? 'application/octet-stream', 'Hash': hash});
       }();
 
+  Map<String, Object?> row(Object? m, Set<String> not) => {for (final e in (m! as Map).cast<String, Object?>().entries) if (!not.contains(e.key)) e.key: e.value};
+  void marks(int item, List<Object?> all) {
+    for (final m in all) {
+      final mark = insert('PlaylistItemMarker', {'PlaylistItemId': item, ...row(m, const {'verses', 'paragraphs'})});
+      for (final v in (m! as Map)['verses'] as List) {
+        insert('PlaylistItemMarkerBibleVerseMap', {'PlaylistItemMarkerId': mark, ...row(v, const {})});
+      }
+      for (final p in (m as Map)['paragraphs'] as List) {
+        insert('PlaylistItemMarkerParagraphMap', {'PlaylistItemMarkerId': mark, ...row(p, const {})});
+      }
+    }
+  }
+
+  void unmark(int item) {
+    for (final m in _all(db, 'PlaylistItemMarker', 'where PlaylistItemId = ?', [item])) {
+      for (final t in const ['PlaylistItemMarkerBibleVerseMap', 'PlaylistItemMarkerParagraphMap']) {
+        if (_all(db, t).isNotEmpty) db.execute('delete from "$t" where PlaylistItemMarkerId = ?', [m['PlaylistItemMarkerId']]);
+      }
+      db.execute('delete from PlaylistItemMarker where PlaylistItemMarkerId = ?', [m['PlaylistItemMarkerId']]);
+    }
+  }
+
   int make(Record r) {
     final own = {...(r['item']! as Map).cast<String, Object?>()};
     // A number JW Library explains in a table of its own.
@@ -178,22 +200,13 @@ Map<String, Uint8List> writeLists(CommonDatabase db, Records records, Holding ha
       own['ThumbnailFilePath'] = paths[h];
     }
     final id = insert('PlaylistItem', own);
-    Map<String, Object?> row(Object? m, Set<String> not) => {for (final e in (m! as Map).cast<String, Object?>().entries) if (!not.contains(e.key)) e.key: e.value};
     for (final f in r['files']! as List) {
       insert('PlaylistItemIndependentMediaMap', {'PlaylistItemId': id, 'IndependentMediaId': file((f as Map)['hash'] as String), ...row(f, const {'hash'})});
     }
     for (final l in r['at']! as List) {
       insert('PlaylistItemLocationMap', {'PlaylistItemId': id, 'LocationId': place((l as Map)['place'] as String), ...row(l, const {'place'})});
     }
-    for (final m in r['marks']! as List) {
-      final mark = insert('PlaylistItemMarker', {'PlaylistItemId': id, ...row(m, const {'verses', 'paragraphs'})});
-      for (final v in (m as Map)['verses'] as List) {
-        insert('PlaylistItemMarkerBibleVerseMap', {'PlaylistItemMarkerId': mark, ...row(v, const {})});
-      }
-      for (final p in m['paragraphs'] as List) {
-        insert('PlaylistItemMarkerParagraphMap', {'PlaylistItemMarkerId': mark, ...row(p, const {})});
-      }
-    }
+    marks(id, r['marks']! as List);
     return id;
   }
 
@@ -226,15 +239,18 @@ Map<String, Uint8List> writeLists(CommonDatabase db, Records records, Holding ha
       }
     }
   }
+  // Places marked inside an item, changed on another device.
+  for (final e in rows.entries) {
+    final r = records['listed/${e.key}'], was = had['listed/${e.key}'];
+    if (r == null || r.gone || was == null || gone.contains(e.value) || r['marks'] is! List || canonical(r['marks']) == canonical(was['marks'])) continue;
+    unmark(e.value);
+    marks(e.value, r['marks']! as List);
+  }
   // An item goes for good once no playlist has it. Its picture stays in the file.
   for (final item in gone) {
     if (_all(db, 'TagMap', 'where PlaylistItemId = ?', [item]).isNotEmpty) continue;
-    for (final m in _all(db, 'PlaylistItemMarker', 'where PlaylistItemId = ?', [item])) {
-      for (final t in const ['PlaylistItemMarkerBibleVerseMap', 'PlaylistItemMarkerParagraphMap']) {
-        if (_all(db, t).isNotEmpty) db.execute('delete from "$t" where PlaylistItemMarkerId = ?', [m['PlaylistItemMarkerId']]);
-      }
-    }
-    for (final t in const ['PlaylistItemMarker', 'PlaylistItemIndependentMediaMap', 'PlaylistItemLocationMap', 'PlaylistItem']) {
+    unmark(item);
+    for (final t in const ['PlaylistItemIndependentMediaMap', 'PlaylistItemLocationMap', 'PlaylistItem']) {
       if (_all(db, t).isNotEmpty) db.execute('delete from "$t" where PlaylistItemId = ?', [item]);
     }
   }
@@ -256,7 +272,7 @@ String? listsWrong(Holding had, Holding holds, Records records, Set<String> medi
     if (canonical(now['order']) != canonical(e.value)) return 'a playlist in another order';
     for (final id in e.value) {
       final key = 'listed/${e.key}|$id', r = records[key];
-      if (holds[key] == null || same(holds[key]) != same(had[key] ?? r?.values)) return 'a changed playlist item';
+      if (holds[key] == null || same(holds[key]) != same(had[key] == null ? r?.values : {...had[key]!, if (!(r?.gone ?? true) && r!['marks'] is List) 'marks': r['marks']})) return 'a changed playlist item';
     }
   }
   return holds.keys.any((k) => k.startsWith('list/') && !want.containsKey(k.substring(5))) ? 'a playlist that was deleted' : null;

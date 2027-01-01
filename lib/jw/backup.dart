@@ -281,7 +281,7 @@ class Backup {
       } else {
         // Its place never moves. A colour chosen in Ark goes in, and other
         // words only where a new highlight in Ark took some of them.
-        if (r['resized'] == true && canonical(there['mark/${r.id}']!['words']) != canonical(r['words'])) {
+        if (r.cutInArk && canonical(there['mark/${r.id}']!['words']) != canonical(r['words'])) {
           db.execute('delete from BlockRange where UserMarkId = ?', [id]);
           _ranges(db, id, r);
         }
@@ -403,6 +403,9 @@ class Backup {
         _ => !r.gone && isOwnPlace(r['place']),
       };
 
+  /// Half an emoji can't be kept in a database: it becomes a \uFFFD there.
+  static Object? _whole(Object? v) => v is String ? utf8.decode(utf8.encode(v)) : v;
+
   static Iterable<Record> _chosen(Records records) => records.all.where((r) => r.kind == 'bookmark' && r['chosen'] == true && !isOwnPlace(r.id));
 
   /// A chosen bookmark as it should be in the file; null is none.
@@ -492,7 +495,7 @@ class Backup {
         if (r.kind == 'note' && (f == 'place' || f == 'block') && !r.placedInArk && had.containsKey(r.key)) continue;
         if (f == 'mark' && tint != null) continue; // proven above
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
-        if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
+        if (canonical(_whole(r[f] ?? '')) != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
       }
     }
     for (final r in _chosen(records)) {
@@ -512,7 +515,7 @@ class Backup {
       }
       if (e.key.startsWith('mark/') || e.key.startsWith('note/')) {
         for (final f in const ['place', 'block', 'words', 'created']) {
-          if (f == 'words' && r?['resized'] == true) continue; // proven above, on purpose
+          if (f == 'words' && (r?.cutInArk ?? false)) continue; // proven above, on purpose
           if (e.key.startsWith('note/') && (f == 'place' || f == 'block') && (r?.placedInArk ?? false)) continue; // proven above, on purpose
           if (f == 'block' && e.value[f] == null && r != null && _onFirst(r)) continue; // proven above, on purpose
           if (canonical(e.value[f]) != canonical(now[f])) doubt('something moved');
