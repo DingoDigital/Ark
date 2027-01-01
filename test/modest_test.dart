@@ -11,14 +11,19 @@ import 'package:ark/reader/shelf.dart';
 import 'package:ark/search.dart' show wordsIn;
 import 'package:flutter_test/flutter_test.dart';
 
+final said = () {
+  final v = Random(7);
+  return [for (var i = 0; i < 2500; i++) String.fromCharCodes([for (var n = 3 + v.nextInt(7); n > 0; n--) 97 + v.nextInt(26)])];
+}();
+
 /// A made-up issue as big as a real one: 18 articles of 30 paragraphs.
 Uint8List issue(int seed) {
-  final r = Random(seed), z = Archive(), said = [for (var i = 0; i < 2500; i++) String.fromCharCodes([for (var n = 3 + r.nextInt(7); n > 0; n--) 97 + r.nextInt(26)])];
+  final r = Random(seed), z = Archive();
   void add(String n, String s) => z.addFile(ArchiveFile.bytes(n, utf8.encode(s)));
   z.addFile(ArchiveFile.bytes('OEBPS/images/1_E_cvr.jpg', [for (var i = 0; i < 60000; i++) r.nextInt(256)]));
   add('OEBPS/toc.xhtml', '<body><nav><ol>${[for (var a = 0; a < 18; a++) '<li><a href="${100 + a}.xhtml">Article $a</a></li>'].join()}</ol></nav></body>');
   for (var a = 0; a < 18; a++) {
-    add('OEBPS/${100 + a}.xhtml', '<html><body><div class="bodyTxt">${[for (var p = 1; p <= 30; p++) '<p data-pid="$p">${[for (var w = 0; w < 65; w++) said[r.nextInt(2500)]].join(' ')}</p>'].join()}</div></body></html>');
+    add('OEBPS/${100 + a}.xhtml', '<html><body><div class="bodyTxt">${[for (var p = 1; p <= 30; p++) '<p data-pid="$p">${[for (var w = 0; w < 65; w++) said[(2500 * pow(r.nextDouble(), 4)).floor()]].join(' ')}</p>'].join()}</div></body></html>');
   }
   return ZipEncoder().encodeBytes(z);
 }
@@ -86,16 +91,27 @@ void main() {
     await until(() => !e.busy && all.now == 0);
     say('everything at once: ${all.most} requests at once');
 
-    final one = File('${dir.path}/publications/words').parent, words = Directory('${one.path}/words').listSync().whereType<File>().first;
-    final text = words.readAsBytesSync();
-    for (var i = 0; i < 2000; i++) {
-      File('${one.path}/words/g-${19000000 + i}.gz').writeAsBytesSync(text);
+    final one = File('${dir.path}/publications/words').parent, words = Directory('${one.path}/words');
+    // Two hundred that differ, as an older Ark kept them.
+    String para = '';
+    for (var i = 0; i < 200; i++) {
+      final r = Random(100 + i), all = [for (var a = 0; a < 18; a++) [a, 'x', [for (var p = 1; p <= 30; p++) [p, [for (var w = 0; w < 65; w++) said[(2500 * pow(r.nextDouble(), 4)).floor()]].join(' ')]]]];
+      File('${words.path}/g-${19000000 + i}.gz').writeAsBytesSync(gzip.encode(utf8.encode(jsonEncode(all))));
+      if (i == 50) para = (((all[3][2] as List)[5]) as List)[1] as String;
     }
-    for (final q in ['the quick brown fox', 'zzzq yyyq xxxq wwwq']) {
+    final mixed = para.split(' ').take(8).toList();
+    say('beside ${await words.list().where((f) => f.path.endsWith('.pairs')).first.then((f) => f.statSync().size)} bytes each');
+    c = cpu();
+    await s.shelf.told(para.split(' ').take(7).join(' ')).drain<void>();
+    say('a sentence the old way in 240: cpu ${cpu() - c} ms');
+    c = cpu();
+    await s.shelf.catchUp();
+    say('getting 200 ready once: cpu ${cpu() - c} ms');
+    for (final q in [para.split(' ').take(7).join(' '), ([...mixed]..shuffle(Random(1))).join(' '), 'the quick brown fox']) {
       c = cpu();
       w.reset();
       await s.shelf.told(q).drain<void>();
-      say('a sentence in 2040 publications: cpu ${cpu() - c} ms, ${w.elapsedMilliseconds} ms');
+      say('a sentence in 240 publications: cpu ${cpu() - c} ms, ${w.elapsedMilliseconds} ms');
     }
     for (var i = 0; i < 300; i++) {
       final at = Directory('${one.path}/g-${19000000 + i}')..createSync();
@@ -179,7 +195,7 @@ void main() {
   });
 
   test('a sentence is found just as before, without reading what cannot have it', () {
-    final r = Random(5), few = ['love', 'faith', 'the', 'of', 'and', 'was', 'kingdom', 'hope', 'in', 'to', 'he', 'Jehovah’s', 'anxious', 'peace', 'not', 'be'];
+    final r = Random(5), few = ['love', 'faith', 'the', 'of', 'and', 'was', 'kingdom', 'hope', 'in', 'to', 'he', 'Jehovah’s', 'anxious', 'peace', 'not', 'be', 'Midʹi·an’s', 'Élan', 'don’t', 'self-control', '(1)', '“So', 'É', 'λόγος', 'Café.’', "Paul's", 'of—the'];
     String some(int n) => [for (var i = 0; i < n; i++) few[r.nextInt(few.length)]].join(' ');
     var left = 0;
     for (var i = 0; i < 4000; i++) {
@@ -187,10 +203,14 @@ void main() {
       if (r.nextBool()) from[r.nextInt(from.length)] = few[r.nextInt(few.length)];
       var typed = from.join(' ');
       if (r.nextBool()) typed = typed.substring(0, max(5, typed.length - r.nextInt(3)));
-      final asked = [for (final w in wordsIn(typed)) w.word], may = Pairs.may(Pairs.of(texts), asked), has = texts.any((t) => tells(asked, t).score > 0);
-      if (has) expect(may, isTrue, reason: '$asked in $texts');
-      if (!may) left++;
+      final asked = [for (final w in wordsIn(typed)) w.word], may = Pairs.most(Pairs.of(texts), asked), has = texts.map((t) => tells(asked, t).score).reduce(max);
+      expect(may, greaterThanOrEqualTo(has), reason: '$asked in $texts');
+      if (may == 0) left++;
+      final quick = Quick(asked);
+      for (final t in texts) {
+        expect(quick.tells(t), tells(asked, t).score > 0, reason: '$asked in $t');
+      }
     }
-    expect(left, greaterThan(300));
+    expect(left, greaterThan(200));
   });
 }

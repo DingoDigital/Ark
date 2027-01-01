@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -13,7 +14,7 @@ import 'jwpub.dart';
 import 'own.dart';
 import 'pdf.dart';
 import 'quote.dart';
-import '../search.dart' show Index, Pile, wordsIn;
+import '../search.dart' show Index, Pile, codeOf, codesIn, wordsIn;
 import 'seek.dart';
 
 part 'told.dart';

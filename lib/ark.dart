@@ -1802,7 +1802,9 @@ class Ark extends ChangeNotifier {
   Future<String?> fetchBible([String? code]) async {
     final which = code ?? bibleCode;
     // As many as are asked for, one after the other.
-    return _fetches[which] ??= (_lastFetch = _lastFetch.then((_) => _closed ? null : _fetchBible(which))).whenComplete(() => _fetches.remove(which));
+    return _fetches[which] ??= (_lastFetch = _lastFetch.then((_) => _closed ? null : _fetchBible(which))).whenComplete(() {
+      _fetches.remove(which);
+    });
   }
 
   final _fetches = <String, Future<String?>>{};

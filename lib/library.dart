@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart' hide Tab;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart' show PlatformException;
 
@@ -403,6 +403,27 @@ Future<void> openOwn(BuildContext context, Ark ark, Future<(String, Uint8List)?>
   }
   if (!context.mounted) return;
   key == null ? say(context, wrong ?? 'That file couldn\'t be added.') : Go.of(context).publication(key);
+}
+
+/// Adds one after the other, so only one is ever in memory, and says how it went.
+Future<void> addMany(BuildContext context, Ark ark, List<Future<(String, Uint8List)> Function()> all) async {
+  final not = <String>[];
+  var wrong = '';
+  for (final get in all) {
+    var name = '';
+    try {
+      final got = await get();
+      name = got.$1;
+      Covers.on(ark.shelf).forget(await ark.addOwn(rightName(name, got.$2), got.$2));
+    } catch (e) {
+      not.add(name);
+      wrong = e is ShelfError ? e.message : 'It couldn\'t be added.';
+    }
+  }
+  if (!context.mounted) return;
+  final n = all.length - not.length;
+  if (n > 0) Go.of(context).tab(Tab.library);
+  say(context, ['$n ${n == 1 ? 'file' : 'files'} added to the Library.', if (not.length == 1) '"${not.single}" wasn\'t: $wrong', if (not.length > 1) '${not.length} weren\'t. The last of them: $wrong'].join(' '));
 }
 
 Future<void> dropFile(BuildContext context, Ark ark, OwnFile f) async {

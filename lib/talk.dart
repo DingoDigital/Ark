@@ -97,6 +97,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   // The clock runs through the bar only: the words stay as they are, also under
   // a finger.
   final _beat = ValueNotifier(0);
+  int _shown = -1;
   Future<void>? _doing;
   int _at = 0;
 
@@ -293,7 +294,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
       _count();
       _warn();
-      _beat.value++;
+      // The clock shows whole seconds: no more drawing than that.
+      if (_shown != (_shown = _gone.floor())) _beat.value++;
       if (DateTime.now().difference(_noted).inSeconds >= 10) _note();
     });
   }

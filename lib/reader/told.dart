@@ -32,12 +32,55 @@ typedef Told = ({Para para, double score, Set<String> words});
   return good ? (score: run / n * 2 + part, words: found) : none;
 }
 
+/// Whether [tells] finds [asked] in a text, seen many times faster.
+class Quick {
+  Quick(List<String> asked)
+      : n = asked.length,
+        _all = [for (final w in asked) codeOf(w)],
+        _begin = asked.last.length,
+        _before = Int32List(asked.length + 1),
+        _now = Int32List(asked.length + 1);
+  final int n, _begin;
+  final List<int> _all;
+  Int32List _before, _now;
+  static var _codes = Uint32List(4096);
+
+  bool tells(String text) {
+    if (_codes.length < text.length * 2 + 4) _codes = Uint32List(text.length * 2 + 4);
+    final many = codesIn(text, _codes, _begin), last = n - 1, half = _begin > 2;
+    var run = 0, has = 0, any = false;
+    _before.fillRange(0, n + 1, 0);
+    _now.fillRange(0, n + 1, 0);
+    for (var k = 0; k < many; k += 2) {
+      final w = _codes[k];
+      var hit = false;
+      for (var i = 0; i < n; i++) {
+        if (_all[i] != w && !(half && i == last && _all[i] == _codes[k + 1])) {
+          _now[i + 1] = 0;
+          continue;
+        }
+        hit = true;
+        has |= 1 << i;
+        if ((_now[i + 1] = _before[i] + 1) > run) run = _now[i + 1];
+      }
+      if (!hit && !any) continue;
+      any = hit;
+      final b = _before;
+      _before = _now;
+      _now = b;
+    }
+    var found = 0;
+    for (var i = 0; i < n; i++) {
+      found += has >> i & 1;
+    }
+    return n < 5 ? found == n && run >= min(2, n) : found / n >= .75 && run >= 3 || run >= 6;
+  }
+}
+
 /// Finding a place by what it says. The words of each publication that was
 /// looked into are kept beside the rest, small, so next time it takes no
 /// connection. Those of one's own files only ever stay in memory.
 extension Telling on Shelf {
-  static final _marks = RegExp('[\'’ʹ·\u00ad\u200b\u2060]');
-
   /// Fewer words than this are looked for by their titles only.
   static const fewest = 3;
   File _words(String key) => File('$folder/words/${key.replaceFirst('|', '-')}.gz');
@@ -164,7 +207,21 @@ extension Telling on Shelf {
         await lookInto(key);
       } catch (_) {} // damaged, or no connection
     }
+    // What an older Ark looked into, without what makes the search quick.
+    final bare = [for (final (_, path) in await _kept()) if (!await _pairs(path).exists()) path];
+    for (var i = 0; i < bare.length && !_shut; i += 20) {
+      await hands.take(() => _pair(bare.sublist(i, min(bare.length, i + 20))));
+    }
   }
+
+  static Future<void> _pair(List<String> paths) => Isolate.run(() {
+        for (final path in paths) {
+          try {
+            final all = jsonDecode(utf8.decode(gzip.decode(File(path).readAsBytesSync()))) as List;
+            _pairs(path).writeAsBytesSync(Pairs.of([for (final d in all) for (final b in (d as List)[2] as List) (b as List)[1] as String]));
+          } catch (_) {} // damaged, or no room: it goes without
+        }
+      });
 
   /// Nothing to read there, on jw.org or here: it isn't asked for again.
   Future<void> nothingIn(String key) => _keep(_words(key), gzip.encode(utf8.encode('[]')));
@@ -195,64 +252,69 @@ extension Telling on Shelf {
       for (final e in _ownWords.entries) if (own.containsKey(e.key) && (where == null || where(e.key))) ...e.value,
       for (final p in (await passages()).items) if (where == null || where(p.publication)) p,
     ];
-    final files = [for (final (key, path) in await _kept()) if (where == null || where(key)) path]..sort();
-    final seen = <String>{};
-    var all = <Told>[];
-    // Two at once, and only for what was asked last: not for every letter.
     final no = where == null ? ++_telling : 0;
-    for (var i = 0; i == 0 || i < files.length; i += 600) {
-      if (where == null) {
-        await _turn;
-        if (no != _telling) return;
+    // For what was asked last, and not for every letter of it.
+    if (where == null) {
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      if (no != _telling) return;
+      await _turn;
+      if (no != _telling) return;
+    }
+    final turn = Completer<void>();
+    if (where == null) _turn = turn.future;
+    try {
+      // The most promising first, each with the best it can be.
+      final files = await _promising([for (final (key, path) in await _kept()) if (where == null || where(key)) path]..sort(), asked), seen = <String>{};
+      var all = <Told>[];
+      for (var i = 0; i == 0 || i < files.length; i += 60) {
+        if (where == null && no != _telling) return;
+        // Nothing that's left can be better than what's shown at the top: the
+        // whole sentence stands somewhere, or enough comes near it.
+        if (i > 0 && (all.isNotEmpty && all.first.score >= 3 && files[i].$2 < 3 || all.length >= 12 && all[11].score >= files[i].$2 || all.length >= most && i >= 300)) break;
+        List<String> some(int from) => [for (final f in files.skip(i + from).take(30)) f.$1];
+        for (final more in await Future.wait([_beside(some(0), i == 0 ? recent : const [], asked, most), if (files.length > i + 30) _beside(some(30), const [], asked, most)])) {
+          all = [...all, for (final t in more) if (seen.add('${t.para.publication} ${t.para.document} ${t.para.paragraph ?? t.para.text}')) t];
+        }
+        yield all = (all..sort((a, b) => b.score.compareTo(a.score))).take(most).toList();
       }
-      final now = Future.wait([for (var j = i; j == 0 || j < min(files.length, i + 600); j += 300) _beside(files.sublist(j, min(files.length, j + 300)), j == 0 ? recent : const [], asked, most)]);
-      if (where == null) _turn = now.then((_) {}, onError: (_) {});
-      for (final more in await now) {
-        all = [...all, for (final t in more) if (seen.add('${t.para.publication} ${t.para.document} ${t.para.paragraph ?? t.para.text}')) t];
-      }
-      yield all = (all..sort((a, b) => b.score.compareTo(a.score))).take(most).toList();
+    } finally {
+      turn.complete();
     }
   }
 
+  /// Nearly all publications can't have it, and that's seen without unpacking them.
+  static Future<List<(String, double)>> _promising(List<String> files, List<String> asked) => Isolate.run(() {
+        final out = <(String, double)>[];
+        for (final path in files) {
+          var best = 4.0; // not known: an older Ark looked into it
+          try {
+            final known = _pairs(path).readAsBytesSync();
+            if (Pairs.whole(known)) best = Pairs.most(known, asked);
+          } catch (_) {}
+          if (best > 0) out.add((path, best));
+        }
+        return out..sort((a, b) => b.$2 != a.$2 ? b.$2.compareTo(a.$2) : a.$1.compareTo(b.$1));
+      });
+
   // On its own, so that nothing else goes to the other thread.
   static Future<List<Told>> _beside(List<String> files, List<Para> recent, List<String> asked, int most) => Isolate.run(() {
-        final out = <Told>[], seen = <String>{};
-        // Most of them can be left out at a glance: the longest words aren't in it.
-        final long = ([...asked.take(asked.length - 1)]..sort((a, b) => b.length.compareTo(a.length))).take(4).toList();
+        final out = <Told>[], seen = <String>{}, quick = Quick(asked);
         void look(Para p) {
           final t = tells(asked, p.text);
           if (t.score > 0 && seen.add('${p.publication} ${p.document} ${p.paragraph} ${p.paragraph == null ? p.text : ''}')) out.add((para: p, score: t.score, words: t.words));
         }
 
-        bool likely(String text) {
-          final l = text.toLowerCase().replaceAll(_marks, '');
-          return long.where(l.contains).length * 2 >= long.length;
-        }
-
         for (final p in recent) {
-          if (likely(p.text)) look(p);
+          if (quick.tells(p.text)) look(p);
         }
         for (final path in files) {
           try {
-            // Nearly all of them can't have it, and say so without being unpacked.
-            final pairs = _pairs(path), known = pairs.existsSync() ? pairs.readAsBytesSync() : null;
-            if (known != null && Pairs.whole(known)) {
-              if (!Pairs.may(known, asked)) continue;
-            } else {
-              // From an Ark that didn't make them yet, and only this once.
-              final all = [for (final d in jsonDecode(utf8.decode(gzip.decode(File(path).readAsBytesSync()))) as List) for (final b in (d as List)[2] as List) (b as List)[1] as String];
-              try {
-                pairs.writeAsBytesSync(Pairs.of(all));
-              } catch (_) {} // no room: it goes without
-            }
-            final text = utf8.decode(gzip.decode(File(path).readAsBytesSync()));
-            if (!likely(text)) continue;
             final key = _keyOf(path);
-            for (final d in jsonDecode(text) as List) {
+            for (final d in jsonDecode(utf8.decode(gzip.decode(File(path).readAsBytesSync()))) as List) {
               final [document as int, title as String, all as List] = d as List;
               for (final b in all) {
                 final [pid as int?, said as String] = b as List;
-                if (likely(said)) look((publication: key, document: document, title: title, paragraph: pid, text: said));
+                if (quick.tells(said)) look((publication: key, document: document, title: title, paragraph: pid, text: said));
               }
             }
           } catch (_) {} // damaged: it's looked into again some day
@@ -280,35 +342,39 @@ extension Telling on Shelf {
 /// bytes: whether a sentence can be in it is seen without reading it. It may
 /// say yes wrongly, never no.
 abstract final class Pairs {
-  static int _mix(String a, String b) {
-    var h = 0x811c9dc5;
-    for (final s in [a, ' ', b]) {
-      for (var i = 0; i < s.length; i++) {
-        h = ((h ^ s.codeUnitAt(i)) * 0x01000193) & 0xffffffff;
-      }
+  static int _mix(int kind, int a, [int b = 0, int c = 0]) {
+    var h = kind * 0x9e3779b1 & 0xffffffff;
+    for (final x in [a, b, c]) {
+      h = ((h ^ x) * 0x2c1b3c6d) & 0xffffffff;
+      h ^= h >> 15;
     }
-    h ^= h >> 15;
-    h = (h * 0x2c1b3c6d) & 0xffffffff;
-    return h ^ h >> 13;
+    return h;
   }
 
   // The last word may be half typed, so the one that follows counts by how it begins.
-  static String _start(String w) => w.length > 3 ? w.substring(0, 3) : w;
+  static const _begin = 3;
+  static int _word(int w) => _mix(1, w);
+  static int _starts(int s) => _mix(2, s);
+  static int _two(int a, int s) => _mix(3, a, s);
+  static int _three(int a, int b, int s) => _mix(4, a, b, s);
 
   static Uint8List of(Iterable<String> texts) {
     final all = <int>{};
+    var codes = Uint32List(4096);
     for (final t in texts) {
-      var before = '';
-      for (final w in wordsIn(t)) {
+      if (codes.length < t.length * 2 + 4) codes = Uint32List(t.length * 2 + 4);
+      final many = codesIn(t, codes, _begin);
+      for (var k = 0; k < many; k += 2) {
+        final w = codes[k], begins = codes[k + 1];
         all
-          ..add(_mix(w.word, ''))
-          ..add(_mix('', _start(w.word)));
-        if (before.isNotEmpty) all.add(_mix(before, _start(w.word)));
-        before = w.word;
+          ..add(_word(w))
+          ..add(_starts(begins));
+        if (k > 1) all.add(_two(codes[k - 2], begins));
+        if (k > 3) all.add(_three(codes[k - 4], codes[k - 2], begins));
       }
     }
     var size = 64;
-    while (size < all.length) {
+    while (size * 8 < all.length * 6) {
       size *= 2;
     }
     final out = Uint8List(size);
@@ -323,18 +389,21 @@ abstract final class Pairs {
   static List<int> _at(int h, int size) => [h & size * 8 - 1, (h * 0x9e3779b1 >> 7) & size * 8 - 1];
   static bool whole(Uint8List b) => b.length >= 64 && b.length & b.length - 1 == 0;
 
-  /// See [tells]: what has to be there for it to find [asked].
-  static bool may(Uint8List b, List<String> asked) {
+  /// The best score [tells] can give for anything in it, or 0.
+  static double most(Uint8List b, List<String> asked) {
     bool has(int h) => _at(h, b.length).every((n) => b[n >> 3] & 1 << (n & 7) != 0);
-    final n = asked.length;
+    final n = asked.length, code = [for (final w in asked) codeOf(w)], begins = [for (final w in asked) codeOf(w, _begin)];
     // A last word of a letter or two is only ever whole.
-    final words = [for (final (i, w) in asked.indexed) has(i == n - 1 && w.length > 2 ? _mix('', _start(w)) : _mix(w, ''))];
-    final pairs = [for (var i = 1; i < n; i++) words[i - 1] && words[i] && has(_mix(asked[i - 1], _start(asked[i])))];
-    if (n < 5) return words.every((x) => x) && (n < 2 || pairs.any((x) => x));
-    var run = 1, best = 1;
-    for (final p in pairs) {
-      best = max(best, run = p ? run + 1 : 1);
+    final words = [for (final (i, w) in asked.indexed) has(i == n - 1 && w.length > 2 ? _starts(begins[i]) : _word(code[i]))], part = words.where((x) => x).length / n;
+    if (part < .75 && n < 6 || n < 5 && part < 1) return 0;
+    // How many in a row: two and two together, or three and three in a longer one.
+    final by = n < 5 ? 1 : 2;
+    var run = 1, now = by;
+    for (var i = by; i < n; i++) {
+      final on = words[i] && words[i - 1] && words[i - by] && has(by == 1 ? _two(code[i - 1], begins[i]) : _three(code[i - 2], code[i - 1], begins[i]));
+      run = max(run, now = on ? now + 1 : by);
     }
-    return best >= 6 || best >= 3 && words.where((x) => x).length >= n * .75;
+    final good = n < 5 ? run >= min(2, n) : part >= .75 && run >= 3 || run >= 6;
+    return good ? run / n * 2 + part : 0;
   }
 }

@@ -72,6 +72,58 @@ Iterable<({int start, int end, String word})> wordsIn(String text) sync* {
   }
 }
 
+/// The words of [text] as numbers, without making anything of them: for going
+/// through a whole library. Of each two: the word, and how it begins, its first
+/// [begin] letters or all of a shorter one. Gives back how many it put in [out],
+/// which has to be longer than [text].
+int codesIn(String text, Uint32List out, int begin) {
+  var i = 0, n = 0;
+  final long = text.length;
+  while (i < long) {
+    final from = i;
+    var h = 0x811c9dc5, start = h, c = 0;
+    while (i < long) {
+      c = text.codeUnitAt(i);
+      if (c >= 65 && c <= 90) {
+        c |= 32;
+      } else if (!(c >= 97 && c <= 122 || c >= 48 && c <= 57)) {
+        break;
+      }
+      h = ((h ^ c) * 0x01000193) & 0xffffffff;
+      i++;
+      if (i - from <= begin) start = h;
+    }
+    if (i < long && (c >= 128 || c == 0x27)) {
+      // An accent, another alphabet, an apostrophe: the careful way, for this
+      // stretch of it up to the next plain space.
+      var to = i;
+      while (to < long && text.codeUnitAt(to) != 32) {
+        to++;
+      }
+      for (final w in wordsIn(text.substring(from, to))) {
+        out[n++] = codeOf(w.word);
+        out[n++] = codeOf(w.word, begin);
+      }
+      i = to;
+    } else if (i > from) {
+      out[n++] = h;
+      out[n++] = start;
+    } else {
+      i++;
+    }
+  }
+  return n;
+}
+
+/// The number [codesIn] gives a word, or its first [begin] letters.
+int codeOf(String word, [int? begin]) {
+  var h = 0x811c9dc5;
+  for (var i = 0; i < word.length && (begin == null || i < begin); i++) {
+    h = ((h ^ word.codeUnitAt(i)) * 0x01000193) & 0xffffffff;
+  }
+  return h;
+}
+
 String _same(String w) {
   var plain = true;
   for (var i = 0; i < w.length; i++) {

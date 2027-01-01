@@ -183,7 +183,9 @@ class Clouds extends ChangeNotifier {
   Future<String?> fetch(Recorded c, {bool now = false}) {
     if (now) _hands.hurry(c.id);
     if (_coming[c.id] == null && !ark.vault.holds(c.file) && has(c.id)) _step(c.id, false, 0);
-    return _coming[c.id] ??= _hands.take<String?>(() async => _closed ? null : await _fetch(c), key: c.id, first: now).whenComplete(() => _coming.remove(c.id));
+    return _coming[c.id] ??= _hands.take<String?>(() async => _closed ? null : await _fetch(c), key: c.id, first: now).whenComplete(() {
+      _coming.remove(c.id); // not given back: it would wait for itself
+    });
   }
 
   final _hands = Hands(), _coming = <String, Future<String?>>{};

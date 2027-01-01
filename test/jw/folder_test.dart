@@ -168,6 +168,27 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('it is only read whole when something was written there', (t) async {
+    final jw = running(), ark = await open(t, surface, samples: false);
+    final f = JwFolder(ark, packages: jw.packages, possible: true, host: 'x', wait: quick);
+    await t.runAsync(() async {
+      for (var i = 0; i < 5; i++) {
+        await f.look();
+      }
+      expect(f.reads, 1);
+      note(jw.db, 'NEW');
+      await f.look();
+      expect((f.reads, (f.news?.added ?? 0) > 0), (2, true));
+      await f.look();
+      expect((f.reads, (f.news?.added ?? 0) > 0), (2, true), reason: 'still told');
+      // Over a place in the small file that was there before.
+      jw.db.execute("update Note set Title = 'Other' where Guid = 'NEW'");
+      await f.look();
+      expect(f.reads, 3);
+    });
+    f.dispose();
+  });
+
   testWidgets('much gone at once is asked about first', (t) async {
     final jw = running(), ark = await open(t, surface, samples: false);
     final f = JwFolder(ark, packages: jw.packages, possible: true, host: 'x', wait: quick);

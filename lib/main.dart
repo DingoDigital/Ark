@@ -44,7 +44,7 @@ Future<void> _place() async {
   w.shown();
   // When it's left or its size changes; now and then for one that only moved.
   _Placed(w);
-  Timer.periodic(const Duration(minutes: 1), (_) => w.keep());
+  Timer.periodic(const Duration(minutes: 5), (_) => w.keep());
 }
 
 class _Placed with WidgetsBindingObserver {
@@ -79,19 +79,22 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _minutes = Timer.periodic(const Duration(minutes: 1), (_) {
-      widget.ark.evening.look();
-      widget.ark.newDay();
-    });
+    _watch();
     widget.ark.evening.begin();
   }
 
-  late final Timer _minutes;
+  Timer? _minutes;
+
+  /// Only while Ark can be seen: what it changes is on the screen.
+  void _watch() => _minutes ??= Timer.periodic(const Duration(minutes: 1), (_) {
+        widget.ark.evening.look();
+        widget.ark.newDay();
+      });
   late final _both = Listenable.merge([widget.ark, widget.ark.evening]);
 
   @override
   void dispose() {
-    _minutes.cancel();
+    _minutes?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -114,8 +117,13 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) widget.ark.evening.begin();
+    if (state == AppLifecycleState.resumed) {
+      _watch();
+      widget.ark.evening.begin();
+    }
     if (state == AppLifecycleState.hidden) {
+      _minutes?.cancel();
+      _minutes = null;
       _left = DateTime.now();
       widget.ark.leaving();
       widget.ark.reminder.leaving();

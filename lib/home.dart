@@ -65,8 +65,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     ark.learnMeetings().ignore();
   });
 
-  late final _minutely = Timer.periodic(const Duration(minutes: 1), (_) => ark.folderOfJw.due().ignore());
-  late final _front = AppLifecycleListener(onResume: () {
+  Timer? _minutely;
+  void _watch() => _minutely ??= ark.folderOfJw.possible ? Timer.periodic(const Duration(minutes: 1), (_) => ark.folderOfJw.due().ignore()) : null;
+  late final _front = AppLifecycleListener(onHide: () {
+    _minutely?.cancel();
+    _minutely = null;
+  }, onResume: () {
+    _watch();
     ark.folderOfJw.due(front: true).ignore();
     ark.updates.back().ignore();
     ark.learnMeetings().ignore();
@@ -120,8 +125,12 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   /// Files dropped anywhere on the window, one after the other.
   Future<void> _dropped(DropDoneDetails d) async {
     if (ark.locked || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    // Many at once are all added, without a page opening for each.
+    final own = [for (final f in d.files) if (ownKinds.hasMatch(f.name.toLowerCase())) f];
+    if (own.length > 1) await addMany(_body.currentContext!, ark, [for (final f in own) () async => (f.name, await f.readAsBytes())]);
     for (final f in d.files) {
       if (!mounted) return;
+      if (own.length > 1 && own.contains(f)) continue;
       final name = f.name.toLowerCase();
       if (name.endsWith('.jwlibrary')) {
         final bytes = await f.readAsBytes();
@@ -142,7 +151,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       ..removeEarlyKeyEventHandler(_early)
       ..removeLateKeyEventHandler(_late);
     ark.reminder.end();
-    _minutely.cancel();
+    _minutely?.cancel();
     _front.dispose();
     _hourly.cancel();
     _covers.cancel();
@@ -162,7 +171,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     _hourly;
-    _minutely;
+    _watch();
     _front;
     FocusManager.instance
       ..addEarlyKeyEventHandler(_early)

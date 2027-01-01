@@ -89,6 +89,19 @@ Future<Taken?> readFolder(String path, {String? known, Duration wait = const Dur
       throw const BackupError('JW Library is writing at the moment. Ark tries again later.');
     });
 
+/// A glance at the database at [path]: different whenever anything was written
+/// there. What's new stands in the small file beside it first; the large one
+/// counts its own changes at its start.
+Future<String> glance(String path) => Isolate.run(() async {
+      final db = File(path), wal = File('$path-wal'), from = await db.open();
+      try {
+        final head = await from.read(100), beside = await wal.exists() ? await wal.readAsBytes() : Uint8List(0);
+        return [await from.length(), (await db.lastModified()).microsecondsSinceEpoch, base64Url.encode(head), base64Url.encode(const DartSha256().hashSync(beside).bytes)].join(' ');
+      } finally {
+        await from.close();
+      }
+    });
+
 /// Looks into JW Library's folder now and then, and says if there's something
 /// new. Nothing comes in until it's asked for.
 class JwFolder extends ChangeNotifier {
@@ -101,9 +114,16 @@ class JwFolder extends ChangeNotifier {
   final String packages, host;
   final Duration wait;
 
+  // How it was when it was last read whole, and when that was.
+  String? _glanced;
+  DateTime? _read;
+
   Difference? news;
   Taken? _taken;
   DateTime? looked;
+
+  /// How often it was read whole.
+  int reads = 0;
   bool busy = false;
 
   /// From the press on Take in until it's all there.
@@ -136,6 +156,16 @@ class JwFolder extends ChangeNotifier {
     try {
       final f = await Isolate.run(_finder(packages));
       if (f.isEmpty) throw const BackupError('JW Library wasn\'t found on this PC.');
+      // Reading all of it, twice, every quarter of an hour is a lot for nothing.
+      final now = await glance(f.first).then<String?>((g) => '${f.first} $g').onError((_, _) => null);
+      if (!again && now != null && now == _glanced && DateTime.now().difference(_read!).inHours < 24) {
+        looked = DateTime.now();
+        busy = false;
+        if (ark.stage == Stage.open) notifyListeners();
+        return;
+      }
+      _glanced = null;
+      reads++;
       final known = ark.vault.local('jw folder seen') as String?, got = await readFolder(f.first, known: again ? null : _taken?.mark ?? known, wait: wait);
       wrong = '';
       if (got != null) {
@@ -144,6 +174,8 @@ class JwFolder extends ChangeNotifier {
         news = d.none ? null : d;
         if (d.none) await ark.vault.write(const [], local: {'jw folder seen': got.mark});
       }
+      _glanced = now; // from before it was read: what came since counts as new
+      _read = DateTime.now();
     } on BackupError catch (e) {
       wrong = e.message;
     } catch (_) {

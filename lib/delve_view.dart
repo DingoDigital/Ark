@@ -44,7 +44,8 @@ class _DelveListState extends State<DelveList> {
               if (d.here != null && d.left(s) == 0)
                 Padding(padding: const EdgeInsets.all(10), child: Icon(Icons.check_circle_rounded, size: 22, color: look.accent, semanticLabel: 'Here'))
               else if (d.going(s))
-                const Padding(padding: EdgeInsets.all(11), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.6)))
+                // How far it is. One that turns would draw for as long as it takes.
+                Padding(padding: const EdgeInsets.all(11), child: SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2.6, backgroundColor: look.some, value: 1 - d.left(s) / s.all.length, semanticsLabel: 'On its way')))
               else
                 Pill('Get', icon: Icons.download_rounded, onTap: d.here == null ? null : () => d.start(s)),
             ]),
