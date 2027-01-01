@@ -23,6 +23,7 @@ import 'daily_page.dart';
 import 'desktop.dart';
 import 'follow.dart';
 import 'window.dart';
+import 'flight.dart';
 import 'go.dart';
 import 'jw/place.dart' show hasName;
 import 'library.dart';
@@ -503,7 +504,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final page = Listener(onPointerDown: (e) => e.buttons == kBackMouseButton ? _back() : null, child: _whole());
+    final page = Listener(
+      onPointerDown: (e) {
+        lastDown = e.position;
+        if (e.buttons == kBackMouseButton) _back();
+      },
+      child: _whole(),
+    );
     return Platform.isWindows ? DropTarget(onDragDone: _dropped, child: page) : page;
   }
 

@@ -304,3 +304,6 @@
 122. "work down the planner": [~] read beside write (`lib/twin.dart`). "why is there two ways to access library": Ark's own bar leads each half, no second switch.
 123. [~] Catch a thought: share words, links and pictures to Ark, hold its icon, Ctrl+Alt+A on Windows; all in the Inbox (`lib/catching.dart`).
 124. [~] "a seamless way to be editing a note while being able to navigate elsewhere": Take it along, the editor in a small window over every page (`lib/along.dart`).
+125. [~] "add more animations… like the highlight being drawn": another colour flows over a highlight and one that's taken off is wiped away (`Strokes`), a tick is written (`Tick`), a bookmark drops in (`Drop`), a verse flies into the study beside or over the page (`lib/flight.dart`).
+126. [~] No Scripture bubble under + in the format bar: the link button does both (words or a bubble).
+127. [~] Sticky notes open to read, with the same switch as studies; a reference opens, a tick ticks, neither starts the writing.

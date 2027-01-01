@@ -495,7 +495,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           final deep = (c.attrs['indent']?.value as int?) ?? 0;
           return Padding(
             padding: EdgeInsets.only(left: size * deep),
-            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, onTick: c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
+            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, id: node.documentOffset, onTick: c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
           );
         },
         // The menu's own place is gone by the time one of these is done.
@@ -1910,7 +1910,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late final String _id = widget.page?.id ?? widget.id ?? Ark.newId();
   late final _title = TextEditingController(text: widget.page?.title)..addListener(_typed);
   final _titleFocus = FocusNode(), _titleKey = GlobalKey();
-  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && !widget.sticky && widget.cursor == null, home: _id, onPicture: widget.sticky ? null : _picture)
+  late final Sheet _sheet = Sheet(widget.page?.rich ?? (widget.sticky ? Rich([RichLine([], const {'list': 'unchecked'})]) : Rich.plain('')), reading: widget.page != null && widget.cursor == null, home: _id, onPicture: widget.sticky ? null : _picture)
     ..onChange = _typed;
   late String _hadTitle = widget.page?.title.trim() ?? '', _section = widget.page?.section ?? widget.folder, _hadSection = widget.page?.section ?? widget.folder;
   late Set<String> _tags = {...?widget.page?.tags}, _hadTags = {...?widget.page?.tags};
@@ -2229,24 +2229,52 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         ),
       );
 
+  /// Ticks a line off while it's read.
+  void _tick(int i) {
+    final l = _sheet.rich.lines.elementAtOrNull(i), lines = [for (final n in _sheet.control.document.root.children) ...switch (n) { final QuillLine l => [l], final QuillBlock b => b.children.whereType<QuillLine>(), _ => const <QuillLine>[] }], at = lines.elementAtOrNull(i);
+    if (l == null || at == null || at.style.attributes['list']?.value != l.block['list']) return;
+    _sheet.control.formatText(at.documentOffset, 0, l.block['list'] == 'checked' ? Attribute.unchecked : Attribute.checked);
+    saveNow();
+  }
+
+  Widget _switch() => ReadOrWrite(reading: _sheet.reading.value, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write());
+
   Widget _sticky(BuildContext context) {
-    final look = Look.of(context), words = noteWords(ark.noteFace, ark.noteLetters * .95, look);
+    final reading = _sheet.reading.value, look = Look.of(context), words = noteWords(ark.noteFace, ark.noteLetters * .95, look);
     return Panel(
       colour: Color.alphaBlend(look.paper(_colour), look.card),
       padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _titleField(noteTitle(ark.noteFace, ark.noteLetters, look), false),
-        const SizedBox(height: 8),
-        Flexible(child: SingleChildScrollView(child: SheetField(ark: ark, sheet: _sheet, style: words, minHeight: 90))),
+        Row(children: [
+          Transform.translate(offset: const Offset(-6, 0), child: _switch()),
+          const Spacer(),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
+        ]),
+        const SizedBox(height: 10),
+        Flexible(
+          child: SingleChildScrollView(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapUp: reading ? (d) => _write(d.globalPosition) : null,
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                _titleField(noteTitle(ark.noteFace, ark.noteLetters, look), reading),
+                const SizedBox(height: 8),
+                if (reading)
+                  ConstrainedBox(constraints: const BoxConstraints(minHeight: 90), child: ListenableBuilder(listenable: _sheet.quiet, builder: (context, _) => RichView(_sheet.rich, style: words, home: _id, onTick: _tick)))
+                else
+                  SheetField(ark: ark, sheet: _sheet, style: words, minHeight: 90),
+              ]),
+            ),
+          ),
+        ),
         const SizedBox(height: 10),
         ..._pinned(),
         Row(children: [
           Expanded(child: SaveState(saved: saved, ark: ark, colour: look.ink.withValues(alpha: .75))),
-          Lists(sheet: _sheet),
+          if (!reading) Lists(sheet: _sheet),
           PaletteButton(chosen: _colour, none: true, compact: true, onPick: (c) => _set(() => _colour = c)),
           IconButton(visualDensity: VisualDensity.compact, tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
           IconButton(visualDensity: VisualDensity.compact, tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
-          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
         ]),
       ]),
     );
@@ -2279,7 +2307,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     _sheet.under = below ? Tools.height : 40;
     final wide = MediaQuery.sizeOf(context).width >= 700, side = wide ? 28.0 : 18.0;
     final words = TextStyle(fontFamily: ark.noteFace, fontSize: size, height: ark.spacing, color: look.ink, letterSpacing: 0);
-    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.bubble_chart_outlined, 'Scripture', () => putLink(context, _sheet)), (Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.mic_rounded, 'Record', _record), (Icons.graphic_eq_rounded, 'Recording', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
+    final tools = Tools(sheet: _sheet, full: true, most: ark.sheet, ark: below ? ark : null, adds: [(Icons.push_pin_outlined, 'Sticky note', _pin), (Icons.edit_note_rounded, 'Note', _note), (Icons.mic_rounded, 'Record', _record), (Icons.graphic_eq_rounded, 'Recording', _clip), (Icons.image_outlined, 'Picture', _pickPicture), (Icons.table_chart_outlined, 'Table', _table)]);
     final up = ark.study.page(widget.page?.under ?? widget.under);
     final still = !Platform.isWindows;
     final page = DragTarget<Small>(onWillAcceptWithDetails: (_) => reading, onAcceptWithDetails: (d) => _added(d.data), builder: (context, _, _) => Scaffold(
@@ -2288,7 +2316,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
         titleSpacing: widget.onDone == null ? 0 : 16,
         title: Align(alignment: Alignment.centerLeft, child: Pill(_section.isEmpty ? 'Folder' : folderName(_section), icon: _section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded, onTap: _folder)),
         actions: [
-          ReadOrWrite(reading: reading, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write()),
+          _switch(),
           Tops([
             const BesideButton(Half.reads),
             AlongButton(_along),
@@ -2329,7 +2357,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                                   _titleField(words.copyWith(fontSize: size * 1.6, height: 1.25, fontWeight: FontWeight.w700), reading),
                                   const SizedBox(height: 12),
-                                  if (reading) ListenableBuilder(listenable: _sheet.quiet, builder: (context, _) => RichView(_sheet.rich, style: words, home: _id)) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
+                                  if (reading) ListenableBuilder(listenable: _sheet.quiet, builder: (context, _) => RichView(_sheet.rich, style: words, home: _id, onTick: _tick)) else SheetField(ark: ark, sheet: _sheet, style: words, hint: 'Write. A verse such as Romans 12:2 can be tapped later.', autofocus: widget.page == null, minHeight: widget.page == null ? 200 : 0),
                                   ListenableBuilder(listenable: Listenable.merge([_title, _sheet.quiet]), builder: (context, _) => Cites('${_title.text}\n${_sheet.rich.written}')),
                                   ListenableBuilder(listenable: Listenable.merge([ark, _sheet.quiet]), builder: (context, _) => _others(look)),
                                 ]),

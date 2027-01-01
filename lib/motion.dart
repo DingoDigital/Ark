@@ -371,3 +371,118 @@ class RenderOpening extends RenderProxyBox {
     super.dispose();
   }
 }
+
+/// A round box to tick: the circle fills from the middle and the tick is
+/// written in it. At rest it's only a sign, so a long list costs nothing.
+class Tick extends StatefulWidget {
+  const Tick(this.on, {super.key, required this.id, required this.size, required this.colour, this.empty, this.label});
+  final bool on;
+
+  /// What it's the tick of.
+  final Object? id;
+  final double size;
+  final Color colour;
+
+  /// The circle's colour while there's nothing in it.
+  final Color? empty;
+  final String? label;
+
+  /// Does [f] for a finger. What's ticked is often drawn by another one of these
+  /// then, which knows by its [id] that it was this one.
+  static void by(VoidCallback f, Object? id) {
+    _tapped = (id, DateTime.now());
+    f();
+  }
+
+  static (Object?, DateTime)? _tapped;
+
+  @override
+  State<Tick> createState() => _TickState();
+}
+
+class _TickState extends State<Tick> with SingleTickerProviderStateMixin {
+  AnimationController? _c;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_seen) _look();
+    _seen = true;
+  }
+
+  bool _seen = false;
+  void _look() {
+    final at = Tick._tapped;
+    if (at == null || at.$1 != widget.id || DateTime.now().difference(at.$2).inMilliseconds > 250) return;
+    Tick._tapped = null;
+    _play();
+  }
+
+  @override
+  void didUpdateWidget(Tick old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) _c?.value = widget.on ? 1 : 0;
+    if (old.on != widget.on || old.id != widget.id) _look();
+  }
+
+  void _play() {
+    if (still(context)) return;
+    final c = _c ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 340), reverseDuration: const Duration(milliseconds: 180))..addStatusListener((s) => s.isAnimating || !mounted ? null : setState(() {}));
+    (widget.on ? c.forward(from: 0) : c.reverse(from: 1)).ignore();
+  }
+
+  @override
+  void dispose() {
+    _c?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _c, w = widget;
+    if (c == null || !c.isAnimating) return Icon(w.on ? Icons.check_circle_rounded : Icons.circle_outlined, size: w.size, color: w.on ? w.colour : w.empty ?? w.colour, semanticLabel: w.label);
+    return Semantics(label: w.label, child: RepaintBoundary(child: CustomPaint(size: Size.square(w.size), painter: _Ticked(c, w.colour, w.empty ?? w.colour))));
+  }
+}
+
+/// The same shapes as the two signs, in between.
+class _Ticked extends CustomPainter {
+  _Ticked(this.t, this.colour, this.empty) : super(repaint: t);
+  final Animation<double> t;
+  final Color colour, empty;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final u = size.width / 24, mid = size.center(Offset.zero), full = Curves.easeOut.transform((t.value / .5).clamp(0, 1)), pen = Curves.easeInOut.transform(((t.value - .35) / .65).clamp(0, 1));
+    canvas.drawCircle(mid, 9 * u, Paint()..color = Color.lerp(empty, colour, full)!..style = PaintingStyle.stroke..strokeWidth = 2 * u);
+    canvas.saveLayer(Offset.zero & size, Paint());
+    canvas.drawCircle(mid, 10 * u * full, Paint()..color = colour);
+    final tick = Path()..moveTo(6.5 * u, 12.5 * u)..lineTo(10 * u, 15.9 * u)..lineTo(17.5 * u, 8.5 * u);
+    for (final m in tick.computeMetrics()) {
+      if (pen > 0) canvas.drawPath(m.extractPath(0, m.length * pen), Paint()..blendMode = BlendMode.clear..style = PaintingStyle.stroke..strokeWidth = 2 * u..strokeCap = StrokeCap.round..strokeJoin = StrokeJoin.round);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_Ticked old) => old.t != t || old.colour != colour || old.empty != empty;
+}
+
+/// A bookmark: put in, the ribbon drops into the page from above and settles.
+/// Taken off, it's pulled out again.
+class Drop extends StatelessWidget {
+  const Drop(this.on, {super.key});
+  final bool on;
+  @override
+  Widget build(BuildContext context) => ClipRect(
+        child: Stack(children: [
+          const Icon(Icons.bookmark_border_rounded),
+          TweenAnimationBuilder(
+            tween: Tween(end: on ? 0.0 : -1.0),
+            duration: takes(context, on ? 420 : 200),
+            curve: on ? Curves.easeOutBack : Curves.easeIn,
+            builder: (_, v, child) => v <= -1 ? const SizedBox.shrink() : FractionalTranslation(translation: Offset(0, min(v, 0) + max(v, 0)), child: child),
+            child: const Icon(Icons.bookmark_rounded),
+          ),
+        ]),
+      );
+}

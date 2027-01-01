@@ -458,3 +458,10 @@ He may ask for as much as he likes; nothing is refused, and he needn't know what
 - Dragged by its strip, sized by the corner at the top left (kept as `along`), made small with the arrow: a pill, with the editor alive behind it. Chosen in a list or link meanwhile, it comes to the front (`Go.front`) and isn't opened twice.
 - `Afloat` tells an editor it's one of these. With the keyboard of a phone up it leaves out its bar and tags (`Afloat.snug`).
 - The mark bar's bubble goes straight into it, as with two halves (`putBeside`).
+
+## What moves
+Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to half a second, drawn by a painter so nothing else is built again, and nothing of it with Movement off (`still`).
+- `Strokes` (reading.dart): new, another colour and gone are the same pen going along the words.
+- `Tick` (motion.dart): at rest it's an icon. What's ticked is often drawn by another element afterwards, so `Tick.by(f, id)` says which one it was.
+- `fly` (flight.dart): from where the finger came down (`lastDown`) to the bubble in the study, which stays unseen until it lands (`Lands`).
+- See it in frames: `moves` in `test/shots.dart`.

@@ -279,7 +279,7 @@ void main() {
     await t.tap(find.text('Test it').hitTestable());
     await settle(t, until: () => find.textContaining('Read and checked').evaluate().isNotEmpty);
     expect(find.textContaining('Read and checked'), findsOneWidget, reason: t.widgetList<SelectableText>(find.byType(SelectableText)).map((s) => s.data).join());
-    expect(Press.values, hasLength(11));
+    expect(Press.values, hasLength(12));
     expect(t.takeException(), isNull);
   });
 }

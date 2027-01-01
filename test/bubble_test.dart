@@ -84,12 +84,7 @@ void main() {
       final c = t.widget<QuillEditor>(find.byType(QuillEditor)).controller;
       c.updateSelection(const TextSelection.collapsed(offset: 12), ChangeSource.local);
       await t.pump();
-      await t.tap(find.byTooltip('Put something in').hitTestable());
-      await settle(t);
-      final item = find.text('Scripture').last;
-      await t.ensureVisible(item);
-      await settle(t);
-      await t.tap(item);
+      await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
       await settle(t);
       await t.tap(find.text('As a bubble').hitTestable());
       await settle(t);

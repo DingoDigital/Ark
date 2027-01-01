@@ -6,6 +6,7 @@ import 'package:flutter_quill/flutter_quill.dart' show ChangeSource, Embed, Quil
 
 import 'ark.dart';
 import 'finder.dart' show editRef;
+import 'flight.dart';
 import 'go.dart';
 import 'inside.dart';
 import 'jw/place.dart' show isOwnPlace;
@@ -85,7 +86,7 @@ class BubbleView extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context), go = Go.maybeOf(context), pub = b.to is PubCite, tall = size * 1.9;
     final name = switch (b.to) { final PubCite c when isOwnPlace(c.publication) => c.shown, _ => b.name };
-    return Padding(
+    return Lands(b, child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
       child: Semantics(
         button: true,
@@ -117,7 +118,7 @@ class BubbleView extends StatelessWidget {
         ),
         ),
       ),
-    );
+    ));
   }
 }
 

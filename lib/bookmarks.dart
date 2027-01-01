@@ -115,7 +115,7 @@ class BookmarkButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final on = ark.study.bookmarks.any((b) => _same(b.at, here.place!));
-    return IconButton(tooltip: 'Bookmarks', icon: Swap(from: .5, child: Icon(on ? Icons.bookmark_rounded : Icons.bookmark_border_rounded, key: ValueKey(on))), onPressed: () => lift<void>(context: context, width: 560, builder: (_) => Go.pass(context, _Ten(ark: ark, here: here, verses: verses))));
+    return IconButton(tooltip: 'Bookmarks', icon: Drop(on), onPressed: () => lift<void>(context: context, width: 560, builder: (_) => Go.pass(context, _Ten(ark: ark, here: here, verses: verses))));
   }
 }
 

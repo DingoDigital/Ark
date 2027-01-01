@@ -1,5 +1,6 @@
 import 'package:ark/bubble.dart';
 import 'package:ark/reading.dart' show Bullet;
+import 'package:ark/motion.dart' show Tick;
 import 'package:ark/rich.dart';
 import 'package:ark/writing.dart' show PageEditor;
 import 'package:flutter/material.dart';
@@ -115,6 +116,17 @@ void main() {
       // In the note itself: the box comes over it.
       await t.tapAt(t.getTopLeft(line) + const Offset(4, 8));
       await settle(t);
+      // It's opened to read: a reference opens at once, a tick is a tick, and neither
+      // starts the writing.
+      expect(find.byType(QuillEditor), findsNothing);
+      await t.tapOnText(find.textRange.ofSubstring('Romans 12:2').last);
+      await settle(t);
+      expect(said, findsWidgets);
+      expect(find.byType(QuillEditor), findsNothing);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      await t.tap(find.byTooltip('Write').hitTestable());
+      await settle(t);
       final c = writer(t), box = t.getRect(find.byType(QuillEditor));
       await t.tapAt(box.topLeft + const Offset(130, 12));
       await settle(t);
@@ -137,6 +149,16 @@ void main() {
       await settle(t);
       expect(ark.study.page('n')!.rich.lines.first.block['list'], 'bullet');
       expect(find.byType(Bullet).hitTestable(), findsOneWidget);
+
+      final two = Rich([RichLine([const Piece('Call them', {})], const {'list': 'unchecked'}), RichLine([const Piece('Read it', {})], const {'list': 'unchecked'})]);
+      await t.runAsync(() => ark.savePage('n', text: two.text, rich: two.kept));
+      await settle(t);
+      await t.tap(find.text('Remember').hitTestable().first);
+      await settle(t);
+      await t.tap(find.descendant(of: find.byType(PageEditor), matching: find.byType(Tick)).last);
+      await settle(t, until: () => ark.study.page('n')!.rich.lines.last.block['list'] == 'checked');
+      expect(find.byType(QuillEditor), findsNothing);
+      expect(ark.study.page('n')!.rich.lines.map((l) => l.block['list']), ['unchecked', 'checked']);
       expect(t.takeException(), isNull);
     });
   }

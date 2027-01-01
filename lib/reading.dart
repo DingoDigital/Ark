@@ -219,7 +219,8 @@ class MarkedTextState extends State<MarkedText> with SingleTickerProviderStateMi
 typedef Stroke = ({int from, int to, int colour, int? was, bool fresh, bool gone});
 
 /// Soft strokes behind words, round where a highlight starts and ends. A new
-/// one is drawn from its first word to its last, like a real marker.
+/// one is drawn from its first word to its last, like a real marker; another
+/// colour goes over it the same way, and one that's taken off is wiped away.
 class Strokes extends CustomPainter {
   Strokes(this.drawn, this.span, this.marks, this.look, this.scale, this.way, this.move) : super(repaint: move);
 
@@ -237,7 +238,6 @@ class Strokes extends CustomPainter {
     final p = drawn(), t = Curves.easeInOut.transform(move.value);
     if (p == null) return;
     for (final m in marks) {
-      if (m.gone && t == 1) continue;
       final lines = <Rect>[];
       for (final b in p.getBoxesForSelection(TextSelection(baseOffset: m.from, extentOffset: m.to))) {
         final r = b.toRect();
@@ -248,19 +248,30 @@ class Strokes extends CustomPainter {
           lines.add(r);
         }
       }
-      var colour = look.mark(m.colour);
-      if (m.was != null) colour = Color.lerp(look.mark(m.was!), colour, t)!;
-      if (m.gone) colour = colour.withValues(alpha: colour.a * (1 - t));
-      final paint = Paint()..color = colour;
-      var ink = m.fresh ? lines.fold(0.0, (n, r) => n + r.width) * t : double.infinity;
-      for (final (i, r) in lines.indexed) {
-        if (ink <= 0) break;
-        final h = r.height * .06, first = i == 0, last = i == lines.length - 1 || ink < r.width;
-        final box = Rect.fromLTRB(r.left - (first ? 3 : 1), r.top + h, r.left + min(r.width, ink) + (last ? 3 : 1), r.bottom - h);
+      // How far along its words the pen is.
+      final all = lines.fold(0.0, (n, r) => n + r.width), pen = t == 1 ? double.infinity : all * t;
+      if (m.gone) {
+        _ink(canvas, lines, pen, double.infinity, look.mark(m.colour));
+      } else {
+        if (m.was != null) _ink(canvas, lines, pen, double.infinity, look.mark(m.was!));
+        _ink(canvas, lines, 0, m.fresh || m.was != null ? pen : double.infinity, look.mark(m.colour));
+      }
+    }
+  }
+
+  /// The part of a stroke between two places along it.
+  static void _ink(Canvas canvas, List<Rect> lines, double from, double to, Color colour) {
+    final paint = Paint()..color = colour;
+    for (final (i, r) in lines.indexed) {
+      if (to <= 0) break;
+      if (from < r.width) {
+        final h = r.height * .06, first = i == 0 || from > 0, last = i == lines.length - 1 || to < r.width;
+        final box = Rect.fromLTRB(r.left + max(0, from) - (first ? 3 : 1), r.top + h, r.left + min(r.width, to) + (last ? 3 : 1), r.bottom - h);
         Radius c(bool on) => Radius.circular(on ? 7 : 2);
         canvas.drawRRect(RRect.fromRectAndCorners(box, topLeft: c(first), bottomLeft: c(first), topRight: c(last), bottomRight: c(last)), paint);
-        ink -= r.width;
       }
+      from -= r.width;
+      to -= r.width;
     }
   }
 
@@ -306,8 +317,11 @@ class Regular extends StatelessWidget {
 /// What stands before a line of a list, read or written: a dot, a number or a
 /// circle to tick. Deeper numbers are letters, and then i, ii, iii.
 class ListSign extends StatelessWidget {
-  const ListSign(this.list, {super.key, this.number = 1, this.deep = 0, required this.style, this.onTick});
+  const ListSign(this.list, {super.key, this.number = 1, this.deep = 0, required this.style, this.id, this.onTick});
   final Object? list;
+
+  /// Which line this is, for its tick.
+  final Object? id;
   final int number, deep;
   final TextStyle style;
   final VoidCallback? onTick;
@@ -336,8 +350,8 @@ class ListSign extends StatelessWidget {
       return SizedBox(width: room, child: list == 'bullet' ? Bullet(deep, style.copyWith(color: look.accent, fontWeight: FontWeight.w700)) : Text(_said, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)));
     }
     // In the middle of the first line, as large as the words are shown.
-    final large = MediaQuery.textScalerOf(context).scale(size), sign = Padding(padding: EdgeInsets.only(top: (large * (style.height ?? 1.4) - size) / 2), child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: Icon(done ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: done ? 'Done' : 'To do')));
-    return SizedBox(width: room, child: onTick == null ? sign : InkResponse(onTap: onTick, radius: 18, child: sign));
+    final large = MediaQuery.textScalerOf(context).scale(size), sign = Padding(padding: EdgeInsets.only(top: (large * (style.height ?? 1.4) - size) / 2), child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: Tick(done, id: id, size: size, colour: look.accent, label: done ? 'Done' : 'To do')));
+    return SizedBox(width: room, child: onTick == null ? sign : InkResponse(onTap: () => Tick.by(onTick!, id), radius: 18, child: sign));
   }
 
   String get _said => numbered(number, deep);
@@ -384,12 +398,15 @@ class _Bullet extends CustomPainter {
 
 /// A formatted note, to read. Scriptures in it open the floating verse box.
 class RichView extends StatefulWidget {
-  const RichView(this.rich, {super.key, required this.style, this.home = ''});
+  const RichView(this.rich, {super.key, required this.style, this.home = '', this.onTick});
   final Rich rich;
 
   /// The study it is, if it's one.
   final String home;
   final TextStyle style;
+
+  /// Ticks a line off, or not any more, without the writing starting.
+  final ValueChanged<int>? onTick;
   @override
   State<RichView> createState() => _RichViewState();
 }
@@ -432,7 +449,7 @@ class _RichViewState extends State<RichView> {
     _seen.clear();
     _bubbles = 0;
     final lines = [
-      for (final l in widget.rich.lines)
+      for (final (i, l) in widget.rich.lines.indexed)
         () {
           final head = l.block['header'], list = l.block['list'], done = list == 'checked';
           final deep = (l.block['indent'] as int?) ?? 0, number = numbers.next(l.block);
@@ -458,7 +475,7 @@ class _RichViewState extends State<RichView> {
           return Padding(
             padding: EdgeInsets.only(left: indent),
             child: hung(
-              ListSign(list, number: number, deep: deep, style: style),
+              ListSign(list, number: number, deep: deep, style: style, id: (widget.home, i), onTick: widget.onTick == null || list != 'checked' && list != 'unchecked' ? null : () => widget.onTick!(i)),
               words,
             ),
           );

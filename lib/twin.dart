@@ -6,7 +6,8 @@ import 'ark.dart';
 
 import 'look.dart';
 import 'motion.dart';
-import 'rich.dart' show Part;
+import 'flight.dart';
+import 'rich.dart' show Bubble, Part;
 
 /// What the second half of the window is for.
 enum Half { reads, writes }
@@ -217,7 +218,10 @@ bool writesNear(BuildContext context) => Twins.now(context) || besideStudies.key
 bool putBeside(BuildContext context, Part p) {
   final two = Twins.now(context);
   for (final MapEntry(key: s, value: put) in besideStudies.entries.toList().reversed) {
-    if (s.mounted && (two || Afloat.on(s.context)) && (ModalRoute.of(s.context)?.isCurrent ?? false) && TickerMode.valuesOf(s.context).enabled) return put(p);
+    if (s.mounted && (two || Afloat.on(s.context)) && (ModalRoute.of(s.context)?.isCurrent ?? false) && TickerMode.valuesOf(s.context).enabled) {
+      if (p is Bubble) fly(context, p, s.context);
+      return put(p);
+    }
   }
   return false;
 }

@@ -545,11 +545,11 @@ class StickyText extends StatelessWidget {
             checked: list == 'checked',
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => _tick(i),
+              onTap: () => Tick.by(() => _tick(i), (page.id, i)),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Padding(padding: const EdgeInsets.only(right: 9, top: 1), child: Icon(list == 'checked' ? Icons.check_circle_rounded : Icons.circle_outlined, size: 20, color: list == 'checked' ? look.accent : look.ink.withValues(alpha: .6))),
+                  Padding(padding: const EdgeInsets.only(right: 9, top: 1), child: Tick(list == 'checked', id: (page.id, i), size: 20, colour: look.accent, empty: look.ink.withValues(alpha: .6))),
                   Expanded(child: Cited(l.words, style: list == 'checked' ? words.copyWith(decoration: TextDecoration.lineThrough, color: look.ink.withValues(alpha: .6)) : words)),
                 ]),
               ),

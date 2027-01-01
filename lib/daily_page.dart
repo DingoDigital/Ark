@@ -312,8 +312,8 @@ class _Chapter extends StatelessWidget {
             label: name,
             child: InkResponse(
               radius: 22,
-              onTap: () => ark.markRead([chapter], on: !read),
-              child: SizedBox(width: 42, height: 42, child: Swap(child: Icon(read ? Icons.check_circle_rounded : Icons.circle_outlined, key: ValueKey(read), size: 23, color: read ? _sun[1] : look.quiet))),
+              onTap: () => Tick.by(() => ark.markRead([chapter], on: !read), ('read', chapter)),
+              child: SizedBox(width: 42, height: 42, child: Center(child: Tick(read, id: ('read', chapter), size: 23, colour: _sun[1], empty: look.quiet))),
             ),
           ),
           Flexible(child: InkWell(

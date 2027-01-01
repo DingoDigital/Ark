@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
+import 'package:ark/along.dart';
 import 'package:ark/catching.dart';
 import 'package:ark/title_bar.dart';
 import 'package:ark/answer.dart';
@@ -16,10 +17,11 @@ import 'package:ark/ark.dart';
 import 'package:ark/go.dart';
 import 'package:ark/book_map.dart';
 import 'package:ark/bible_looks.dart';
-import 'package:ark/chapter.dart' show BibleButton;
+import 'package:ark/chapter.dart' show BibleButton, ChapterPage;
 import 'package:ark/finder.dart';
 import 'package:ark/library.dart' show ArticlePage;
 import 'package:ark/mark_bar.dart';
+import 'package:ark/motion.dart' show Tick;
 import 'package:ark/page_view.dart';
 import 'package:ark/options.dart';
 import 'package:ark/parts.dart' show Line;
@@ -90,8 +92,8 @@ void main() {
   });
   tearDown(() => debugDisableShadows = true);
 
-  Future<void> shot(WidgetTester t, String name) async {
-    await settle(t);
+  Future<void> shot(WidgetTester t, String name, {bool now = false}) async {
+    if (!now) await settle(t);
     final layer = t.binding.renderViews.first.debugLayer! as OffsetLayer;
     await t.runAsync(() async {
       final i = await layer.toImage(Offset.zero & (t.view.physicalSize));
@@ -772,6 +774,57 @@ void main() {
         await shot(t, '$name-97d-pill');
         await t.tap(find.byTooltip('Close').hitTestable().last);
         await settle(t);
+      });
+      await part('sticky', () async {
+        await go('Notes');
+        await shot(t, '$name-08-notes');
+        Go.of(t.element(find.byType(NotesPage).first)).sticky(ark.study.page('st'));
+        await shot(t, '$name-08d-sticky');
+        await t.tap(find.byTooltip('Write').hitTestable().last);
+        await shot(t, '$name-08f-sticky');
+      });
+      // What moves, caught in between.
+      await part('moves', () async {
+        Future<void> film(String n, List<int> at) async {
+          for (final (i, ms) in at.indexed) {
+            await t.pump(Duration(milliseconds: ms));
+            await shot(t, '$name-98$n$i', now: true);
+          }
+          await settle(t);
+        }
+
+        await t.runAsync(() async {
+          final r = Rich.ops([{'insert': 'Look at how the farmer waits.\nRead the verse'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, {'insert': 'Write it down'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}]);
+          await ark.savePage('mo', title: 'On patience', text: r.text, rich: r.kept);
+        });
+        await go('Bible');
+        if (find.text('Ge').hitTestable().evaluate().isNotEmpty) await t.tap(find.text('Ge').hitTestable().first);
+        await settle(t);
+        Go.of(t.element(find.byType(ChapterPage).first)).along!(Along('mo', isNote: false));
+        await settle(t);
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await shot(t, '$name-98');
+        await t.tap(find.byType(Tick).hitTestable().first);
+        await t.pump();
+        await film('a', [60, 100, 90]);
+        final m = ark.study.marks.firstWhere((m) => m.book == 1 && m.chapter == 3);
+        await t.runAsync(() => ark.recolour(m.id, 2));
+        await t.pump();
+        await film('b', [150, 100]);
+        await t.runAsync(() => ark.unmark(m.id));
+        await t.pump();
+        await film('c', [150, 100]);
+        final verse = find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('verse 1')), at = t.getRect(verse.first);
+        final g = await t.startGesture(at.topLeft + const Offset(40, 14), kind: PointerDeviceKind.mouse);
+        await t.pump(const Duration(milliseconds: 20));
+        await g.moveTo(at.topLeft + const Offset(160, 14));
+        await t.pump();
+        await g.up();
+        await settle(t);
+        await t.tap(find.byTooltip('Put it in a study as a bubble').hitTestable());
+        await t.pump();
+        await film('d', [16, 130, 80, 80, 90]);
+        await shot(t, '$name-98e');
       });
       await part('catch', () async {
         ark.catching.open(Caught(words: 'A page about something\nhttps://example.org/a', pictures: [dot, dot]));

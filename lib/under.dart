@@ -24,6 +24,7 @@ import 'spell.dart';
 import 'writing.dart' show Sheet;
 
 typedef QuillLine = q.Line;
+typedef QuillBlock = q.Block;
 
 enum Under { scripture, spelling, grammar }
 

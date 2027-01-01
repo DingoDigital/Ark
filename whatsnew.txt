@@ -1,6 +1,9 @@
 Read and write side by side: the button with two halves, in a chapter, a publication or a study. Put a verse into your study with a tap, or drag it there.
 Catch a thought: share words, a link or pictures to Ark, hold Ark's icon, or press Ctrl+Alt+A on Windows. It all waits in your Inbox, even with the lock on.
 Take a note or study along: a button puts it in a small window that stays with you through the Bible, publications and everything else. Tap the arrow and it is only a small pill until you need it.
+Sticky notes open to read now, with the same switch to writing as studies. Scriptures in them open at a tap, and points can be ticked off without writing.
+More that moves like the marker does: a new colour flows over a highlight, taking one off wipes it away, ticks are written, bookmarks drop in, and a verse flies into your study.
+In the format bar the link button is the one place for scriptures and publications, as words or as a bubble.
 Recordings write themselves down: words as they're said, who says them, all on your device. Turn it on once in Audio; it works for recordings you have, too.
 In a recording: tap a word to hear it, search what's said, fix a word, name the voices, pass over silence, cut a piece out, make a study of it.
 Record right in a study: + and then Record. It stands there from the first second.
