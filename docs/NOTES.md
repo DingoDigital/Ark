@@ -481,3 +481,9 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 ## Preparing a meeting
 - `Part.of` takes the article apart: in the workbook every heading with a number, in a study article every question with its paragraphs, and the box at the end. Songs and the words at the start and the end aren't parts.
 - What he types are JW Library's own boxes (`AnswerBox`) and ordinary notes at the paragraph, so it all goes back to JW Library. Ticks are `setting/prep:<document>` (a field for each part, and `all`), the days `setting/meeting days` (`mid`, `end`); without a day set, the one of the reading plan counts.
+
+## A locked folder
+- `folder/<path>` has `locked`, so it's locked on every device (a folder in it too). Which are open now is only known here (`Ark._opened`), and ends when another folder or tab is opened, or after "lock after" away.
+- `Study.pages` never holds what's in one, open or not: lists, search, Home and taking everything out need no check of their own. `Study.kept` is what's in an open one, `Study.closed` in a closed one. `Study.page(id)` only knows the first two, so **null can mean locked**: ask `ark.hides(record)` before treating it as gone or new (a link, a pin, `go.page`).
+- `Shut` covers an editor whose folder closed, with what was typed still under it.
+- It hides, it doesn't encrypt apart: everything in Ark is encrypted on the disk with the same key already.

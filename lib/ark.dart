@@ -353,7 +353,7 @@ class Ark extends ChangeNotifier {
     _stuck.isEmpty ? unsaved.value = '' : scheduleMicrotask(() => saveStuck().ignore());
   }
 
-  Study get study => _study ??= Study.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), own: {for (final f in own) for (final p in f.parts) p.document: p.title});
+  Study get study => _study ??= Study.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), own: {for (final f in own) for (final p in f.parts) p.document: p.title}, locked: (s) => lockOver(s) != null, shut: (s) => shutOver(s) != null);
 
   /// Daily reading: the plan and what was read (daily.dart).
   Daily get daily {
@@ -429,7 +429,7 @@ class Ark extends ChangeNotifier {
   }
 
   List<Conflict>? _questions;
-  List<Conflict> get questions => _questions ??= records.conflicts;
+  List<Conflict> get questions => _questions ??= [for (final c in records.conflicts) if (!hides(c.record)) c];
 
   void _changed() {
     _study = _daily = _questions = null;
@@ -986,11 +986,42 @@ class Ark extends ChangeNotifier {
 
   /// Every folder by its path, also empty ones, in order.
   List<String> get folders {
-    final all = <String>{for (final r in records.of('folder')) r.id, for (final p in study.pages) if (p.section.isNotEmpty) p.section};
+    final all = <String>{for (final r in records.of('folder')) r.id, for (final p in study.every) if (p.section.isNotEmpty) p.section};
     for (final f in [...all]) {
       if (f.contains('/')) all.add(f.split('/').first);
     }
     return all.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  // A locked folder: what's in it is in no list, search or Home, and the folder
+  // asks for a finger each time. The lock goes to the other devices.
+
+  final _opened = <String>{};
+  bool lockedFolder(String path) => switch (records['folder/$path']) { final Record r => !r.gone && r['locked'] == true, _ => false };
+
+  /// The locked folder [section] is in, or is.
+  String? lockOver(String section) => section.isEmpty ? null : lockedFolder(section) ? section : section.contains('/') && lockedFolder(section.split('/').first) ? section.split('/').first : null;
+
+  /// The same, but only if it's closed.
+  String? shutOver(String section) => switch (lockOver(section)) { final String f when !_opened.contains(f) => f, _ => null };
+
+  /// Whether [r] may not be shown or named now.
+  bool hides(Record r) => r.kind == 'page' && shutOver('${r['section'] ?? ''}') != null;
+  Future<void> lockFolder(String path, bool on) async {
+    // He's in it: it closes when it's left.
+    on ? _opened.add(path) : _opened.remove(path);
+    await save([(kind: 'folder', id: path, fields: {'on': true, 'gone': false, 'locked': on})]);
+  }
+
+  void openFolder(String path) {
+    if (_opened.add(path)) _changed();
+  }
+
+  /// All of them, but for the one he's in.
+  void closeFolders({String but = ''}) {
+    final keep = lockOver(but), n = _opened.length;
+    _opened.removeWhere((f) => f != keep);
+    if (_opened.length != n) _changed();
   }
 
   static String tidyFolder(String s) => s.split('/').map((p) => p.trim()).where((p) => p.isNotEmpty).take(2).join('/');
@@ -1009,9 +1040,9 @@ class Ark extends ChangeNotifier {
       for (final f in folders)
         if (inside(f)) ...[
           (kind: 'folder', id: f, fields: {'on': true, 'gone': true}),
-          if (tidyFolder(to(f)) case final n when n.isNotEmpty) (kind: 'folder', id: n, fields: {'on': true, 'gone': false}),
+          if (tidyFolder(to(f)) case final n when n.isNotEmpty) (kind: 'folder', id: n, fields: {'on': true, 'gone': false, if (to(f).isNotEmpty && lockedFolder(f)) 'locked': true}),
         ],
-      for (final p in study.pages)
+      for (final p in study.every)
         if (inside(p.section)) (kind: 'page', id: p.id, fields: {'section': tidyFolder(to(p.section))}),
     ]);
   }
@@ -1918,7 +1949,9 @@ class Ark extends ChangeNotifier {
   /// Seconds away before it locks.
   int get lockAfter => choice('lock after', 60);
   void lockNow() {
-    if (_vault == null || !lock || locked) return;
+    if (_vault == null) return;
+    closeFolders();
+    if (!lock || locked) return;
     locked = true;
     notifyListeners();
   }

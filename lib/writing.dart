@@ -33,6 +33,7 @@ import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
 import 'scripture.dart';
+import 'shut.dart';
 import 'spell.dart';
 import 'under.dart';
 import 'study.dart';
@@ -2331,7 +2332,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   }
 
   @override
-  Widget build(BuildContext context) => Refers(sheet: _sheet, child: Builder(builder: _built));
+  Widget build(BuildContext context) => Shut(ark: ark, section: () => _section, small: widget.sticky, onDone: widget.onDone, child: Refers(sheet: _sheet, child: Builder(builder: _built)));
 
   Widget _built(BuildContext context) {
     if (widget.sticky) return _sticky(context);

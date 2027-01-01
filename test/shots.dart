@@ -4,6 +4,7 @@ import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
 import 'package:ark/prepare.dart';
+import 'package:ark/welcome.dart' show ownerSays;
 import 'package:ark/along.dart';
 import 'package:ark/catching.dart';
 import 'package:ark/title_bar.dart';
@@ -820,6 +821,23 @@ void main() {
         await shot(t, '$name-99g-asks');
         await t.tap(find.textContaining('Waiting').hitTestable().last);
         await shot(t, '$name-99h-asked');
+      });
+      await part('shut', () async {
+        ownerSays = (_) async => true;
+        await t.runAsync(() async {
+          await ark.save([(kind: 'page', id: 'k1', fields: {'title': 'For the elders', 'text': 'Made-up words that are nobody else\'s.', 'section': 'Private', 'gone': false}), (kind: 'page', id: 'k2', fields: {'title': 'Thoughts', 'text': 'More made-up words.', 'section': 'Private', 'gone': false})]);
+          await ark.lockFolder('Private', true);
+          ark.closeFolders();
+        });
+        await go('Notes');
+        await shot(t, '$name-99m-notes');
+        await t.tap(find.text('Private').last);
+        await shot(t, '$name-99n-open');
+        await t.tap(find.textContaining('For the elders', findRichText: true).first);
+        await settle(t);
+        ark.closeFolders();
+        await shot(t, '$name-99o-covered');
+        ownerSays = null;
       });
       await part('meeting', () async {
         await t.runAsync(() async {

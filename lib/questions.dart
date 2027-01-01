@@ -389,7 +389,7 @@ class Bin extends StatelessWidget {
                 : Narrow(children: [
                     for (final (:record, when: day) in all)
                       Line(
-                        title: '${record['title'] ?? ''}'.isNotEmpty ? '${record['title']}' : '${record['text'] ?? 'No title'}'.split('\n').first,
+                        title: ark.hides(record) ? 'In a locked folder' : '${record['title'] ?? ''}'.isNotEmpty ? '${record['title']}' : '${record['text'] ?? 'No title'}'.split('\n').first,
                         under: '${switch (record.kind) { 'page' => record['sticky'] == true ? 'Sticky note' : 'Study', 'audio' => 'Recording', _ => 'Note' }}, deleted ${dayName(day, DateTime.now())}',
                         end: Wrap(crossAxisAlignment: WrapCrossAlignment.center, children: [
                           if (record.kind == 'audio')

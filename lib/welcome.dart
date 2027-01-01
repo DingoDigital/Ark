@@ -269,7 +269,12 @@ class _KeyPageState extends State<KeyPage> {
 }
 
 /// Asks for this device's own fingerprint, face or PIN.
+/// What a test answers in place of a finger.
+@visibleForTesting
+Future<bool> Function(String why)? ownerSays;
+
 Future<bool> confirmOwner(String why) async {
+  if (ownerSays case final says?) return says(why);
   try {
     return await LocalAuthentication().authenticate(localizedReason: why, persistAcrossBackgrounding: true);
   } catch (_) {

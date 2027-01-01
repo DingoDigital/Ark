@@ -55,8 +55,9 @@ class PinView extends StatelessWidget {
       builder: (context, _) {
         final ark = go.ark, s = _Slip(ark, pin.id);
         final was = ark.records['note/${pin.id}'], kind = was == null ? 'page' : 'note', gone = (was ?? ark.records['page/${pin.id}'])?.gone ?? false, what = was == null ? 'sticky note' : 'note';
-        if (!s.there && !writing) return const SizedBox.shrink();
-        final name = s.there ? s.name : gone ? 'A deleted $what. Tap to bring it back' : 'This $what isn\'t on this device yet', c = s.there ? s.colour : 0;
+        final shut = !gone && was == null && switch (ark.records['page/${pin.id}']) { final r? => ark.hides(r), _ => false };
+        if (!s.there && !writing && !shut) return const SizedBox.shrink();
+        final name = s.there ? s.name : shut ? 'In a locked folder' : gone ? 'A deleted $what. Tap to bring it back' : 'This $what isn\'t on this device yet', c = s.there ? s.colour : 0;
         return Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
           child: Opacity(
@@ -70,10 +71,10 @@ class PinView extends StatelessWidget {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size * .55), side: BorderSide(color: _edge(look, c), width: 1.2)),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
-                  onTap: s.there ? () => s.open(context, ark) : gone ? () => ark.restore(kind, pin.id) : () => say(context, '$name.'),
+                  onTap: s.there ? () => s.open(context, ark) : gone ? () => ark.restore(kind, pin.id) : shut ? () => go.page(null, id: pin.id) : () => say(context, '$name.'),
                   child: IntrinsicHeight(
                     child: Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                      ColoredBox(color: _tab(look, c), child: SizedBox(width: size * 1.55, child: Icon(s.there ? s.icon : Icons.delete_outline_rounded, size: size * .95, color: _onTab(look, c)))),
+                      ColoredBox(color: _tab(look, c), child: SizedBox(width: size * 1.55, child: Icon(s.there ? s.icon : shut ? Icons.lock_rounded : Icons.delete_outline_rounded, size: size * .95, color: _onTab(look, c)))),
                       Flexible(
                         child: ConstrainedBox(
                           constraints: BoxConstraints(minHeight: size * 1.9),

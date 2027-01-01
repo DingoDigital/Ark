@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -6,6 +7,7 @@ import 'along.dart';
 import 'ark.dart';
 import 'find_page.dart' show Among, FindPage, spotsOf;
 import 'bubble.dart' show noteName;
+import 'catching.dart' show inbox;
 import 'options.dart';
 import 'search.dart' show Aim, Hit, spotName;
 import 'go.dart' as go;
@@ -18,8 +20,10 @@ import 'questions.dart' show Bin;
 import 'reader/bible.dart' show Verse;
 import 'reading.dart';
 import 'rich.dart';
+import 'shut.dart';
 import 'study.dart';
 import 'twin.dart';
+import 'welcome.dart' show confirmOwner;
 import 'writing.dart';
 
 enum Kind { all, pages, notes }
@@ -42,6 +46,13 @@ class NotesPageState extends State<NotesPage> {
 
   /// The folder that's open, and whether the deleted ones are.
   String? _folder;
+
+  /// Into it, after it's opened if it's locked.
+  Future<void> _enter(String f, {VoidCallback? then}) async {
+    if (!await openShut(context, ark, f) || !mounted) return;
+    _show(Kind.pages, folder: f);
+    then?.call();
+  }
   bool _bin = false;
   ({String kind, String id, Note? note, Leaf? page})? _open;
 
@@ -67,11 +78,10 @@ class NotesPageState extends State<NotesPage> {
         _tags = {tag};
       });
 
-  void inFolder(String folder) => setState(() {
+  void inFolder(String folder) => _enter(folder, then: () => setState(() {
         _words.clear();
         _tags = {};
-        _show(Kind.pages, folder: folder);
-      });
+      }));
 
   void search() => WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   void clear() => setState(() {
@@ -124,6 +134,7 @@ class NotesPageState extends State<NotesPage> {
       : PageEditor(key: _key(o.id), ark: ark, page: o.page, id: o.id, folder: _folder ?? '', onDone: () => setState(() => _open = null), onWhole: (now, id, cursor) => _whole(id, PageEditor(ark: ark, page: now, id: id, folder: _folder ?? '', cursor: cursor), isNote: false));
 
   bool _wide = false, _side = false;
+  String? _was;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
@@ -133,7 +144,12 @@ class NotesPageState extends State<NotesPage> {
           to: ark,
           builder: (context, _) {
             final o = _open;
-            if (_folder != null && !ark.folders.contains(_folder)) _folder = null;
+            if (_folder != null && (!ark.folders.contains(_folder) || ark.shutOver(_folder!) != null)) _folder = null;
+            // Left: it closes.
+            if (_was != _folder) {
+              _was = _folder;
+              scheduleMicrotask(() => mounted && _was == _folder ? ark.closeFolders(but: _folder ?? '') : null);
+            }
             // Turned upright while one is open: it's still open, by itself. It's
             // the very same editor, so not a letter or the cursor is lost.
             if (!_wide) return o == null ? _list(context) : _pane(o);
@@ -150,7 +166,7 @@ class NotesPageState extends State<NotesPage> {
         );
       });
 
-  int _in(String folder) => ark.study.pages.where((p) => p.section == folder || p.section.startsWith('$folder/')).length;
+  int _in(String folder) => ark.study.every.where((p) => p.section == folder || p.section.startsWith('$folder/')).length;
 
   Future<void> _newFolder([String under = '']) async {
     final name = await askWords(context, under.isEmpty ? 'New folder' : 'New folder in $under', hint: under.isEmpty ? 'Talks' : 'Public talks', yes: 'Make it');
@@ -160,7 +176,28 @@ class NotesPageState extends State<NotesPage> {
     if (mounted) _show(_kind == Kind.pages ? Kind.pages : Kind.all, folder: path);
   }
 
+  Future<void> _lock(String f, bool on) async {
+    // Only on once it's certain it can be opened again.
+    if (!await confirmOwner(on ? 'Lock ${folderName(f)} with this' : 'Stop locking ${folderName(f)}')) {
+      if (mounted) say(context, 'Nothing changed. This device needs a PIN, fingerprint or face set up first.');
+      return;
+    }
+    // He's in it with this, so it isn't asked again at once.
+    if (mounted && on) setState(() => _folder = f);
+    await ark.lockFolder(f, on);
+    if (mounted) say(context, on ? 'Locked, on all your devices. What\'s in it only shows in here, and it closes when you leave.' : 'It opens like any other folder again.');
+  }
+
+  /// A closed one inside [f] is opened first: what's in it would be moved.
+  Future<bool> _openAll(String f) async {
+    for (final g in [...ark.folders.where((g) => g == f || g.startsWith('$f/'))]) {
+      if (!mounted || !await openShut(context, ark, g)) return false;
+    }
+    return mounted;
+  }
+
   Future<void> _rename(String f) async {
+    if (!await _openAll(f) || !mounted) return;
     final up = f.contains('/') ? '${f.split('/').first}/' : '', name = await askWords(context, 'Rename folder', had: f.split('/').last, yes: 'Rename');
     if (name == null) return;
     final to = Ark.tidyFolder('$up${name.replaceAll('/', ' ')}');
@@ -170,8 +207,10 @@ class NotesPageState extends State<NotesPage> {
   }
 
   Future<void> _drop(String f) async {
+    if (!await _openAll(f) || !mounted) return;
+    final locked = ark.folders.any((g) => (g == f || g.startsWith('$f/')) && ark.lockedFolder(g));
     final up = f.contains('/') ? f.split('/').first : null, n = _in(f);
-    if (n > 0 && !await ask(context, 'Delete the folder "${f.split('/').last}"?', '${n == 1 ? 'What\'s in it stays, and goes' : 'The $n things in it stay, and go'} ${up == null ? 'to All' : 'to $up'}.', yes: 'Delete folder')) return;
+    if (n > 0 && !await ask(context, 'Delete the folder "${f.split('/').last}"?', '${n == 1 ? 'What\'s in it stays, and goes' : 'The $n things in it stay, and go'} ${up == null ? 'to All' : 'to $up'}.${locked ? ' It\'s no longer locked there.' : ''}', yes: 'Delete folder')) return;
     await ark.dropFolder(f);
     if (mounted) setState(() => _folder = up);
   }
@@ -210,7 +249,7 @@ class NotesPageState extends State<NotesPage> {
           row(Icons.sticky_note_2_outlined, 'JW notes', study.notes.length, plain && _kind == Kind.notes, () => _show(Kind.notes)),
           row(Icons.history_edu_rounded, 'Studies', study.pages.length, plain && _kind == Kind.pages, () => _show(Kind.pages)),
           Padding(padding: const EdgeInsets.fromLTRB(10, 18, 0, 4), child: Row(children: [Expanded(child: Text('Folders', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: look.quiet))), IconButton(tooltip: 'New folder', visualDensity: VisualDensity.compact, icon: const Icon(Icons.create_new_folder_outlined, size: 20), onPressed: _newFolder)])),
-          for (final f in folders) Held(title: () => folderName(f), all: () => _folderOptions(f, open: true), child: row(f == _folder ? Icons.folder_open_rounded : Icons.folder_outlined, f.split('/').last, _in(f), f == _folder, () => _show(Kind.pages, folder: f), left: f.contains('/') ? 18 : 0)),
+          for (final f in folders) Held(title: () => folderName(f), all: () => _folderOptions(f, open: true), child: row(ark.shutOver(f) != null ? Icons.lock_outline_rounded : f == _folder ? Icons.folder_open_rounded : Icons.folder_outlined, f.split('/').last, ark.shutOver(f) != null ? null : _in(f), f == _folder, () => _enter(f), left: f.contains('/') ? 18 : 0)),
           if (folders.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 10), child: Text('Keep studies together, such as Talks.', style: TextStyle(fontSize: 13, height: 1.4, color: look.quiet))),
           const SizedBox(height: 16),
           row(Icons.delete_outline_rounded, 'Recently deleted', ark.bin.length, _bin, () => _show(Kind.all, bin: true)),
@@ -219,14 +258,15 @@ class NotesPageState extends State<NotesPage> {
     );
   }
 
-  List<Object?> _folderOptions(String f, {bool open = false}) => [
-        if (open) Opt(Icons.folder_open_rounded, 'Open', () => _show(Kind.pages, folder: f)),
+  List<Object?> _folderOptions(String f, {bool open = false}) => ark.shutOver(f) != null ? [Opt(Icons.lock_open_rounded, 'Open', () => _enter(f))] : [
+        if (open) Opt(Icons.folder_open_rounded, 'Open', () => _enter(f)),
         if (open) Opt(Icons.history_edu_rounded, 'New study in it', () {
           _show(Kind.pages, folder: f);
           this.open(isNote: false);
         }),
         if (!f.contains('/')) Opt(Icons.create_new_folder_outlined, 'New folder in it', () => _newFolder(f)),
         Opt(Icons.title_rounded, 'Rename', () => _rename(f)),
+        if (f != inbox && (ark.lockedFolder(f) || ark.lockOver(f) == null)) ark.lockedFolder(f) ? Opt(Icons.lock_open_rounded, 'Stop locking it', () => _lock(f, false)) : Opt(Icons.lock_outline_rounded, 'Lock this folder', () => _lock(f, true)),
         null,
         Opt(Icons.delete_outline_rounded, 'Delete folder', () => _drop(f), grave: true),
       ];
@@ -250,14 +290,14 @@ class NotesPageState extends State<NotesPage> {
         width: width,
         child: Held(title: () => folderName(f), all: () => _folderOptions(f, open: true), child: Panel(
           padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
-          onTap: () => _show(Kind.pages, folder: f),
+          onTap: () => _enter(f),
           child: Row(children: [
-            const Sign(Icons.folder_rounded, tone: 3, size: 34),
+            Sign(ark.lockOver(f) == null ? Icons.folder_rounded : Icons.lock_rounded, tone: 3, size: 34),
             const SizedBox(width: 11),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(f.split('/').last, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: look.ink)),
-                Text('${_in(f)} inside', style: TextStyle(fontSize: 13, color: look.quiet)),
+                Text(ark.shutOver(f) != null ? 'Locked' : '${_in(f)} inside', style: TextStyle(fontSize: 13, color: look.quiet)),
               ]),
             ),
           ]),
@@ -291,19 +331,22 @@ class NotesPageState extends State<NotesPage> {
     final now = DateTime.now(), asked = words.trim().isNotEmpty, everywhere = _kind == Kind.all && folder == null && _tags.isEmpty && _colour == null;
     if (asked && !study.searchable) study.prepare().then((_) => mounted ? setState(() {}) : null).ignore();
     if (asked && everywhere && ark.bible != null && !ark.bible!.searchable) ark.bible!.prepare().then((_) => mounted ? setState(() {}) : null).ignore();
+    // A locked one isn't in the search: it's looked through here, letter by letter.
+    final hidden = folder != null && ark.lockOver(folder) != null, typedIn = words.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
     final pages = [
       if ((_kind == Kind.all || _kind == Kind.pages) && _colour == null)
-        for (final p in study.pages)
+        for (final p in hidden ? study.kept : study.pages)
           // What's in another study shows there, and here only when it's looked for.
           if ((words.isNotEmpty || _tags.isNotEmpty || study.above(p) == null) && _tags.every(p.tags.contains) && (folder == null || p.section == folder || (asked && p.section.startsWith('$folder/')))) p,
     ];
+    if (hidden && asked) pages.removeWhere((p) => !typedIn.every('${p.title}\n${laidIn(p)}'.toLowerCase().contains));
     final notes = folder == null && (_kind == Kind.all || _kind == Kind.notes) ? study.notes.where((n) => (_colour == null || n.colour == _colour) && _tags.every(n.tags.contains)).toList() : const <Note>[];
     final cited = everywhere && asked ? spotsOf(ark, words.trim()) : const <Aim>[];
     final verses = ark.bible != null && everywhere && words.trim().length > 2 && cited.isEmpty ? ark.bible!.search(words) : const <Hit<Verse>>[];
     // Looked for: the nearest first. Else by day.
     final here = asked ? <Object>{...pages, ...notes} : const <Object>{};
     final all = <(DateTime, Object)>[
-      if (asked) for (final h in study.find(words, where: here.contains)) (now, h.item)
+      if (asked && !hidden) for (final h in study.find(words, where: here.contains)) (now, h.item)
       else ...[for (final p in pages) (p.changed, p), for (final n in notes) (n.changed, n)]..sort((a, b) => b.$1.compareTo(a.$1)),
     ];
     final typed = words.trim().toLowerCase();

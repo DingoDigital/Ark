@@ -146,7 +146,7 @@ class _Seen {
 }
 
 class Study {
-  Study({required List<Note> notes, required this.marks, this.pages = const [], this.bookmarks = const [], this.answers = const {}, this.titles = const {}, this.elsewhere = const {}, this.inDocuments = const {}}) : notes = _newest(notes);
+  Study({required List<Note> notes, required this.marks, this.pages = const [], this.kept = const [], this.closed = const [], this.bookmarks = const [], this.answers = const {}, this.titles = const {}, this.elsewhere = const {}, this.inDocuments = const {}}) : notes = _newest(notes);
 
   static List<Note> _newest(List<Note> all) {
     for (var i = 1; i < all.length; i++) {
@@ -159,6 +159,11 @@ class Study {
   final List<Note> notes;
   final List<Mark> marks;
   final List<Leaf> pages;
+
+  /// What's in a locked folder: in no list, only in the folder itself. [kept]
+  /// is open now, [closed] isn't, and is only known to be there.
+  final List<Leaf> kept, closed;
+  Iterable<Leaf> get every => pages.followedBy(kept).followedBy(closed);
 
   /// What's marked as a question in any of them.
   late final asks = Ask.of(this);
@@ -194,7 +199,7 @@ class Study {
     return Place(symbol: bits.first, issue: int.tryParse(bits.elementAtOrNull(1) ?? '') ?? 0, language: language, document: document);
   }
 
-  factory Study.from(Records records, {Map<int, String> own = const {}}) {
+  factory Study.from(Records records, {Map<int, String> own = const {}, bool Function(String section)? locked, bool Function(String section)? shut}) {
     final names = <String, String>{
       for (final r in records.of('setting'))
         if (r.id.startsWith('from:')) r.id.substring(5): '${r['name']}',
@@ -278,6 +283,9 @@ class Study {
       return _sorted = out;
     }
 
+    final leaves = [for (final r in records.of('page')) _once(_leaves, r, (r.turn, (tags[r.id] ?? const []).join('\n')), () => Leaf(id: r.id, under: r['under'] as String?, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027)))]
+      ..sort((a, b) => b.changed.compareTo(a.changed));
+    bool hidden(Leaf p) => p.section.isNotEmpty && (locked?.call(p.section) ?? false);
     return Study(
       marks: marks,
       elsewhere: elsewhere,
@@ -285,8 +293,9 @@ class Study {
       answers: answers,
       titles: titles,
       notes: _part('notes', [records.stamp('note'), records.stamp('mark'), around], notes),
-      pages: [for (final r in records.of('page')) _once(_leaves, r, (r.turn, (tags[r.id] ?? const []).join('\n')), () => Leaf(id: r.id, under: r['under'] as String?, title: drawn('${r['title'] ?? ''}'), text: drawn('${r['text'] ?? ''}'), section: '${r['section'] ?? ''}', sticky: r['sticky'] == true, colour: r['tint'] as int? ?? 0, kept: r['rich'] as String?, tags: (tags[r.id] ?? [])..sort(), changed: DateTime.tryParse('${r['modified']}') ?? DateTime(2027)))]
-        ..sort((a, b) => b.changed.compareTo(a.changed)),
+      pages: [for (final p in leaves) if (!hidden(p)) p],
+      kept: [for (final p in leaves) if (hidden(p) && !(shut?.call(p.section) ?? false)) p],
+      closed: [for (final p in leaves) if (hidden(p) && (shut?.call(p.section) ?? false)) p],
       bookmarks: [
         for (final r in records.of('bookmark'))
           if (_place(r['place']) case final Place at)
@@ -295,7 +304,7 @@ class Study {
     );
   }
 
-  late final Map<String, Leaf> _pages = {for (final p in pages) p.id: p};
+  late final Map<String, Leaf> _pages = {for (final p in pages.followedBy(kept)) p.id: p};
   Leaf? page(String? id) => _pages[id];
 
   /// The study [p] is in. A deleted one holds nothing, and two that were put
@@ -310,7 +319,7 @@ class Study {
 
   late final Map<String, List<Leaf>> _within = () {
     final out = <String, List<Leaf>>{};
-    for (final p in pages) {
+    for (final p in pages.followedBy(kept)) {
       if (above(p) case final Leaf up) (out[up.id] ??= []).add(p);
     }
     return out;

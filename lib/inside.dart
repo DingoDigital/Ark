@@ -551,7 +551,7 @@ class ScrollLink extends StatelessWidget {
     return ListenableBuilder(
       listenable: go.ark,
       builder: (context, _) {
-        final ark = go.ark, p = ark.study.page(id), gone = ark.records['page/$id']?.gone ?? false, n = p == null ? 0 : ark.study.within(id).length;
+        final ark = go.ark, p = ark.study.page(id), gone = ark.records['page/$id']?.gone ?? false, n = p == null ? 0 : ark.study.within(id).length, shut = !gone && switch (ark.records['page/$id']) { final r? => ark.hides(r), _ => false };
         return Material(
           color: look.soft,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: look.line)),
@@ -561,15 +561,15 @@ class ScrollLink extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
               child: Row(children: [
-                Icon(gone ? Icons.delete_outline_rounded : Icons.history_edu_rounded, size: 21, color: gone ? look.quiet : look.accent),
+                Icon(shut ? Icons.lock_rounded : gone ? Icons.delete_outline_rounded : Icons.history_edu_rounded, size: 21, color: gone ? look.quiet : look.accent),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(gone ? 'A deleted study' : p?.name ?? 'An empty study', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
-                    Text(gone ? 'Tap to bring it back' : p == null ? 'Tap to write in it' : [if (p.title.isNotEmpty && p.plain.trim().isNotEmpty) glance(p.plain), if (n > 0) n == 1 ? '1 study in it' : '$n studies in it'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet)),
+                    Text(shut ? 'In a locked folder' : gone ? 'A deleted study' : p?.name ?? 'An empty study', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 16, fontWeight: FontWeight.w800, color: look.ink)),
+                    Text(shut ? 'Tap to open it' : gone ? 'Tap to bring it back' : p == null ? 'Tap to write in it' : [if (p.title.isNotEmpty && p.plain.trim().isNotEmpty) glance(p.plain), if (n > 0) n == 1 ? '1 study in it' : '$n studies in it'].join('  '), maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: 13, color: look.quiet)),
                   ]),
                 ),
-                if (onDrop != null && (gone || p == null)) IconButton(tooltip: 'Take this line out', icon: const Icon(Icons.close_rounded, size: 18), onPressed: onDrop) else Icon(Icons.chevron_right_rounded, color: look.quiet),
+                if (onDrop != null && !shut && (gone || p == null)) IconButton(tooltip: 'Take this line out', icon: const Icon(Icons.close_rounded, size: 18), onPressed: onDrop) else Icon(Icons.chevron_right_rounded, color: look.quiet),
               ]),
             ),
           ),

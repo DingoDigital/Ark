@@ -23,6 +23,7 @@ import 'cover.dart';
 import 'daily_page.dart';
 import 'desktop.dart';
 import 'follow.dart';
+import 'shut.dart';
 import 'window.dart';
 import 'flight.dart';
 import 'go.dart';
@@ -387,6 +388,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       _settings.currentState?.home();
     }
     if (t != _tab && !still(context)) _come.forward(from: 0);
+    // A locked folder closes when its tab is left.
+    if (t != _tab) ark.closeFolders(but: ark.study.page(_along?.id)?.section ?? '');
     setState(() {
       _tab = t;
       _seen.add(t);
@@ -436,7 +439,16 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     return true;
   }
 
-  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) => _isAlong(p?.id) ? null : p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
+  void _page(Leaf? p, {String folder = '', String? id, String under = ''}) {
+    // In a locked folder: it's opened first, never begun anew over what's there.
+    if (ark.records['page/${p?.id ?? id}'] case final r? when ark.hides(r)) {
+      openShut(_navs[_tab]!.currentContext!, ark, '${r['section']}').then((open) => open && mounted ? _page(ark.study.page(r.id), folder: folder, id: id, under: under) : null).ignore();
+      return;
+    }
+    _itsPage(p, folder: folder, id: id, under: under);
+  }
+
+  void _itsPage(Leaf? p, {String folder = '', String? id, String under = ''}) => _isAlong(p?.id) ? null : p?.sticky ?? false ? _sticky(p) : _edit(PageEditor(ark: ark, page: p, folder: folder, id: id, under: under));
   void _sticky(Leaf? p, {String folder = '', String? id, VoidCallback? onKept}) => openSticky(_navs[_tab]!.currentContext!, ark, page: p, folder: folder, id: id, onKept: onKept);
 
   /// The floating boxes, the one in front last. [what] is a [Cite] or a [PubCite].

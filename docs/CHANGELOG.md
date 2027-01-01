@@ -312,3 +312,4 @@
 130. [~] Planner `recovery-sheet`: the recovery key as a page to print or save, with a code; a phone that joins, or lost its key, scans it (`lib/out/sheet.dart`).
 131. [~] Planner `look-up`: a line can be a question; all of them on Home and in one list, with their answers (`lib/asked.dart`).
 132. [~] Planner `meeting-prep`: a week's parts with their text, his notes and boxes, ticked when prepared; large letters at the meeting; first on Home on the day (`lib/prepare.dart`).
+133. [~] Planner `locked-folder`: one folder that asks for a finger each time, kept out of every list, search and Home, closed when it's left (`lib/shut.dart`).

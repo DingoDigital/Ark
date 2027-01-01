@@ -117,6 +117,7 @@ class _TakeOutPageState extends State<TakeOutPage> {
               row(Icons.description_outlined, 'Each note and study becomes a web page, in folders like yours: ${holds(s.notes.length, 0)}, ${s.pages.length} ${s.pages.length == 1 ? 'study' : 'studies'}. Any browser opens them.'),
               row(Icons.photo_library_outlined, 'Pictures and this device\'s recordings come along as ordinary files. Your answers, highlights and bookmarks as lists.'),
               row(Icons.menu_book_outlined, 'Of a publication only the place is given, not its words. Files of your own stay where they are.'),
+              if (s.kept.isNotEmpty || s.closed.isNotEmpty) row(Icons.lock_rounded, 'What\'s in a locked folder stays out. Unlock the folder first to take it along.'),
               row(Icons.lock_open_rounded, 'These files aren\'t encrypted: whoever has them can read them. Keep them somewhere safe.'),
               const SizedBox(height: 6),
               ValueListenableBuilder(

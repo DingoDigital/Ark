@@ -135,9 +135,9 @@ class Lately extends StatelessWidget {
                 if (dayName(d.when, now) case final n when n != day) Heading(day = n),
                 Line(
                   icon: _icon(d.record),
-                  title: d.record.kind == 'mark' ? _where(d.record) : _name(d.record),
+                  title: ark.hides(d.record) ? 'In a locked folder' : d.record.kind == 'mark' ? _where(d.record) : _name(d.record),
                   under: '${_kind(d.record)} ${d.what}, ${_time(d.when)}, ${ark.nameOf(d.device)}',
-                  onTap: const {'note', 'page', 'answer'}.contains(d.record.kind) ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: d.record))) : null,
+                  onTap: !ark.hides(d.record) && const {'note', 'page', 'answer'}.contains(d.record.kind) ? () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => Versions(ark: ark, of: d.record))) : null,
                   end: d.undo == null ? null : TextButton(onPressed: () => _doIt(context, ark, [d.undo!], 'Undone.'), child: const Text('Undo')),
                 ),
               ],
@@ -270,7 +270,7 @@ class _GoBackState extends State<GoBack> {
           subtitle: Text(under, style: TextStyle(fontSize: 14, color: look.quiet)),
         );
     final lines = <Widget Function()>[
-      for (final e in [...own.where((e) => e.fields['gone'] != true), ...own.where((e) => e.fields['gone'] == true)]) () => tick('${e.kind}/${e.id}', _name(ark.records['${e.kind}/${e.id}']), what(e)),
+      for (final e in [...own.where((e) => e.fields['gone'] != true), ...own.where((e) => e.fields['gone'] == true)]) () => tick('${e.kind}/${e.id}', switch (ark.records['${e.kind}/${e.id}']) { final r? when ark.hides(r) => 'In a locked folder', final r => _name(r) }, what(e)),
       for (final MapEntry(:key, :value) in _others.entries)
         for (final (id, one, more) in [(key, 'was different or is gone', 'were different or are gone'), ('$key since', 'made since. Tick it to delete it', 'made since. Tick to delete them')])
           if (_all.where((e) => _id(e) == id).length case final n when n > 0) () => tick(id, '${value[0].toUpperCase()}${value.substring(1)}', n == 1 ? '1 $one' : '$n $more'),
