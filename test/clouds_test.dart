@@ -58,7 +58,7 @@ void main() {
   late TestStore box;
   late Ark a, b;
   final r = Random(1), talk = Uint8List.fromList([for (var i = 0; i < 2100000; i++) r.nextInt(256)]);
-  Future<Ark> other(String name) async => Ark(folder: '${dir.path}/$name', keys: TestKeys(), native: TestNative(), sound: TestSound())..clouds.open = (_) async => box;
+  Future<Ark> other(String name) async => Ark(folder: '${dir.path}/$name', keys: TestKeys(), native: TestNative(), sound: TestSound(), host: 'http://127.0.0.1:9')..clouds.open = (_) async => box;
   // What the mailbox would do, without one.
   Future<void> level() async {
     await b.vault.receive(a.vault.records.since(b.vault.records.seen));
