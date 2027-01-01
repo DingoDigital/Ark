@@ -333,7 +333,7 @@ class Backup {
           db.execute('update Note set LocationId = ?, UserMarkId = ?, BlockType = ?, BlockIdentifier = ?, LastModified = ? where NoteId = ?', [at == null ? null : place(at), marks[on], block?[0] ?? 0, block?[1], modified, id]);
         }
         // Here it lost its highlight, or has another: Ark's is the one.
-        if (!r.placedInArk && r.names.contains('mark') && on != was['mark'] && _tint(r, records) == null) db.execute('update Note set UserMarkId = ? where NoteId = ?', [marks[on], id]);
+        if (!r.placedInArk && was['place'] == r['place'] && canonical(was['block']) == canonical(_block(r)) && r.names.contains('mark') && on != was['mark'] && _tint(r, records) == null) db.execute('update Note set UserMarkId = ? where NoteId = ?', [marks[on], id]);
         // One that an earlier file left without a verse gets it now.
         if (_onFirst(r) && was['block'] == null && was['place'] == r['place']) db.execute('update Note set BlockType = 2, BlockIdentifier = 1 where NoteId = ?', [id]);
         if (_tint(r, records) != null) db.execute('update Note set UserMarkId = ?, LastModified = ? where NoteId = ?', [tinted(r), modified, id]);
@@ -487,9 +487,12 @@ class Backup {
       if (_onFirst(r) && canonical(now['block']) != '[2,1]') doubt('a note on a chapter');
       for (final f in r.names.where(checked.contains)) {
         if (f == 'block' && _onFirst(r)) continue; // proven above
+        // Another JW Library has it elsewhere, and who moved it hasn't been
+        // heard of yet: here it stays where it was (proven below).
+        if (r.kind == 'note' && (f == 'place' || f == 'block') && !r.placedInArk && had.containsKey(r.key)) continue;
         if (f == 'mark' && tint != null) continue; // proven above
         if (f == 'mark' && (records['mark/${r[f]}']?.gone ?? true)) continue;
-        if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('${r.key} $f ${r[f]} | $now | had ${had[r.key]} | ${r.values} |' 'a changed ${r.kind}');
+        if (canonical(r[f] ?? '') != canonical(now[f] ?? '')) doubt('a changed ${r.kind}');
       }
     }
     for (final r in _chosen(records)) {

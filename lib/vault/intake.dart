@@ -153,12 +153,26 @@ Future<void> handed(Vault vault, {required String source, required Holding holdi
 /// Unsure means no: the worst that does is ask Luca something.
 bool _restored(Holding now, Holding handed, Holding before) {
   var yes = 0, no = 0, away = 0, there = 0, only = false;
-  for (final MapEntry(:key, :value) in handed.entries) {
-    final was = canonical(before[key]), given = canonical(value), has = canonical(now[key]);
-    if (given == was || key.startsWith('place/')) continue;
-    if (has == given) yes++;
-    if (has == was) no++;
-    if (has == given && !before.containsKey(key) && (key.startsWith('note/') || key.startsWith('mark/'))) only = true;
+  for (final MapEntry(:key, value: given) in handed.entries) {
+    if (key.startsWith('place/')) continue;
+    final was = before[key], has = now[key];
+    if (was == null) {
+      // Changed since or not: it's there, and nothing else could have brought it.
+      final own = key.startsWith('note/') || key.startsWith('mark/');
+      if (has == null) {
+        no++;
+      } else if (own || canonical(has) == canonical(given)) {
+        yes++;
+        if (own) only = true;
+      }
+      continue;
+    }
+    if (has == null) continue;
+    for (final f in {...was.keys, ...given.keys}) {
+      if (f == 'modified' || canonical(was[f]) == canonical(given[f])) continue;
+      if (canonical(has[f]) == canonical(given[f])) yes++;
+      if (canonical(has[f]) == canonical(was[f])) no++;
+    }
   }
   for (final key in before.keys) {
     if (!handed.containsKey(key) && !key.startsWith('place/')) now.containsKey(key) ? there++ : away++;

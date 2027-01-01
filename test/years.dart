@@ -31,6 +31,9 @@ class Ver {
 
   /// For a deletion: every version of the thing it was made knowing.
   Set<int>? aware;
+
+  /// What it was really made from, where Ark can't know that.
+  Set<int> really = const {};
 }
 
 typedef Known = Map<String, Set<int>>;
@@ -65,7 +68,7 @@ class Outside {
       ];
 
   /// Known and written over by another of [heads]: no version of its own.
-  bool old(Ver h, List<Ver> heads) => heads.any((o) => o.value != h.value && o.past.any((n) => all[n]!.value == h.value));
+  bool old(Ver h, List<Ver> heads) => heads.any((o) => o.value != h.value && o.past.followedBy(o.really).any((n) => all[n]!.value == h.value));
 
   void tell(Known to, Known from) {
     for (final e in from.entries) {
@@ -207,6 +210,8 @@ class Device {
 
   /// Made for its JW Library, and not yet restored there.
   ({Uint8List file, Known known})? made;
+  Map<String, String> brought = const {};
+  bool fresh = false; // its JW Library was given a file since its last backup
   Duration off = Duration.zero; // how wrong its clock is
 }
 
@@ -220,7 +225,7 @@ class Years {
   final wrong = <String>[];
 
   /// Kept as two although only one was wanted.
-  int twice = 0, asked = 0, needless = 0, came = 0, restored = 0, files = 0, days = 0;
+  int twice = 0, asked = 0, needless = 0, came = 0, restored = 0, files = 0, days = 0, unsure = 0;
   late Directory dir;
   late Box box;
   final devices = <Device>[];
@@ -513,7 +518,10 @@ class Years {
         }
       } else {
         final good = [for (final x in c.choices) if (live.contains('${x.value}')) x.value];
-        await a.settle(c, good.isEmpty ? pick(c.choices).value : pick(good));
+        final choice = good.isEmpty ? pick(c.choices).value : pick(good);
+        await a.settle(c, choice);
+        // Chosen one way here and the other way there: then this choice counts.
+        if (good.isEmpty) out.make(d.known, k, '$choice');
       }
     }
     check(d, when);
@@ -588,7 +596,12 @@ class Years {
     }
     // Through another Ark nobody can tell what was deleted there, nor what it
     // had seen: a question may come of that, but nothing gets lost.
-    if (to != d) {
+    // The same when all that a restored file brought is gone again: then
+    // nothing in the backup tells that it ever was restored.
+    final blind = to == d && d.fresh && d.ark.vault.local('handed ${got.source}') != null && _fewLeft(d);
+    if (blind && d.brought.isNotEmpty) unsure++;
+    if (to == d) d.fresh = false;
+    if (to != d || blind) {
       final shows = d.library.shows(), there = arkShows(to.ark);
       for (final e in know.entries) {
         // Unless it had seen it there before, and now it isn't.
@@ -596,7 +609,7 @@ class Years {
       }
       know.removeWhere((k, v) => (shows[k] ?? '').isEmpty || k[0] == 't' && (to.known[k]?.any((n) => out.all[n]!.value.isEmpty) ?? false));
       for (final k in know.keys) {
-        if (!out.heads(know[k]).every((h) => to.known[k]?.contains(h.n) ?? false)) out.make(to.known, k, shows[k]!, alone: true);
+        if (!out.heads(know[k]).every((h) => to.known[k]?.contains(h.n) ?? false)) out.make(to.known, k, shows[k]!, alone: true).really = {...?know[k]};
       }
       know.clear();
     }
@@ -618,13 +631,22 @@ class Years {
     if (d.made != null && chance(.6)) await restore(d);
   }
 
+  /// Less than half of what it brought is still there: Ark rather thinks it was
+  /// never restored, since thinking it was would delete things.
+  bool _fewLeft(Device d) {
+    final shows = d.library.shows(), all = d.brought.keys.where((k) => k.endsWith(' here')).toList();
+    return all.where(shows.containsKey).length * 2 < all.length || all.isEmpty;
+  }
+
   Future<void> restore(Device d) async {
     final m = d.made!, l = d.library;
     d.made = null;
     // He was told to make a backup first. What's newer than that is replaced.
-    final own = l.own();
+    final own = l.own(), had = l.shows();
     l.restore(m.file);
+    d.brought = {for (final e in l.shows().entries) if (had[e.key] != e.value) e.key: e.value};
     restored++;
+    d.fresh = true;
     l.known
       ..clear()
       ..addAll(copyOf(m.known));

@@ -17,7 +17,7 @@ void main() {
         if (i % 30 == 29 && y.wrong.isEmpty) await y.level();
       }
       // ignore: avoid_print
-      print('YEARS $seed: ${y.days} days, ${y.came} backups, ${y.files} files, ${y.restored} restored, ${y.twice} kept beside, ${y.asked} asked (${y.needless} needlessly), ${y.wrong.length} wrong');
+      print('YEARS $seed: ${y.days} days, ${y.came} backups, ${y.files} files, ${y.restored} restored (${y.unsure} unsure), ${y.twice} kept beside, ${y.asked} asked (${y.needless} needlessly), ${y.wrong.length} wrong');
       await y.end();
       expect(y.wrong, isEmpty);
     }, timeout: const Timeout(Duration(minutes: 5)));
