@@ -34,6 +34,7 @@ import 'spell.dart';
 import 'under.dart';
 import 'study.dart';
 import 'talk.dart';
+import 'wrong.dart';
 import 'vault/change.dart' show canonical;
 
 export 'ark.dart' show publicationNameOf, putName;
@@ -123,7 +124,7 @@ mixin SavesItself<T extends StatefulWidget> on State<T>, WidgetsBindingObserver 
       _tell('Not saved');
       // A full disk or a scanner that holds the file: that passes by itself.
       if (!_gone) _rest = Timer(const Duration(seconds: 10), saveNow);
-      if (!again) _messenger?.showSnackBar(SnackBar(content: Text('This couldn\'t be saved. Copy your words somewhere, then open Ark again. ($e)'), duration: const Duration(seconds: 20)));
+      if (!again) _messenger?.showSnackBar(SnackBar(content: Text('This couldn\'t be saved yet. ${plainly(e)} Your words are here, and Ark keeps trying.'), duration: const Duration(seconds: 20)));
     });
   }
 
@@ -2043,7 +2044,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
       final p = await ark.addPicture(bytes);
       if (mounted) _add(p);
     } catch (e) {
-      if (mounted) say(context, '$e');
+      if (mounted) say(context, plainly(e));
     }
   }
 

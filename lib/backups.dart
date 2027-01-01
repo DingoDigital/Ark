@@ -10,6 +10,7 @@ import 'look.dart';
 import 'motion.dart';
 import 'parts.dart';
 import 'questions.dart';
+import 'wrong.dart';
 import 'vault/intake.dart';
 
 /// Shows from the press on that something's happening, until [work] is done.
@@ -64,7 +65,7 @@ Future<void> takeBackup(BuildContext context, Ark ark, Uint8List bytes) async {
   } on BackupError catch (e) {
     if (context.mounted) say(context, e.message);
   } catch (e) {
-    if (context.mounted) say(context, 'That didn\'t work, and nothing was changed. ($e)');
+    if (context.mounted) say(context, 'That didn\'t work, and nothing was changed. ${plainly(e)}');
   }
 }
 
@@ -102,7 +103,7 @@ class FolderCard extends StatelessWidget {
     } on BackupError catch (e) {
       if (context.mounted) say(context, e.message);
     } catch (e) {
-      if (context.mounted) say(context, 'That didn\'t work, and nothing was changed. ($e)');
+      if (context.mounted) say(context, 'That didn\'t work, and nothing was changed. ${plainly(e)}');
     }
   }
 
@@ -315,7 +316,7 @@ class _BackupsState extends State<Backups> {
     } on PlatformException catch (e) {
       if (mounted) say(context, e.message ?? 'That didn\'t work.');
     } catch (e) {
-      if (mounted) say(context, 'That didn\'t work, and nothing was changed. ($e)');
+      if (mounted) say(context, 'That didn\'t work, and nothing was changed. ${plainly(e)}');
     }
     if (mounted) setState(() => _busy = false);
   }

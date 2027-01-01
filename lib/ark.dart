@@ -18,6 +18,7 @@ import 'clouds.dart';
 import 'awake.dart';
 import 'evening.dart';
 import 'mend.dart';
+import 'wrong.dart';
 import 'jw/backup.dart';
 import 'jw/lists.dart';
 import 'jw/folder.dart';
@@ -271,20 +272,62 @@ class Ark extends ChangeNotifier {
 
   /// What's being written this moment. It shows already: nobody waits for the
   /// disk. One that couldn't be written keeps showing, so the words can still
-  /// be copied; the one who saved it says so.
+  /// be copied; it's tried again until it is, whoever did it ([unsaved]).
   final _onWay = <List<Edit>>[];
-  Future<void> _through(List<Edit> edits, Future<void> Function() write) async {
+  final _stuck = <(List<Edit>, Future<void> Function(List<Edit>))>[];
+  Timer? _retry;
+
+  /// Why something that was done isn't on the disk yet; empty if all is.
+  final unsaved = ValueNotifier('');
+
+  void _stays(Object e) {
+    unsaved.value = plainly(e);
+    _retry?.cancel();
+    if (!_closed) _retry = Timer(const Duration(seconds: 10), () => saveStuck().ignore());
+  }
+
+  /// Tries again what couldn't be saved, in the order it was done.
+  Future<void> saveStuck() async {
+    _retry?.cancel();
+    // Something newer is being written: that one first says if it works now.
+    if (_onWay.any((e) => e.isNotEmpty && !_stuck.any((s) => identical(s.$1, e)))) return _stays(const FileSystemException());
+    try {
+      while (_stuck.isNotEmpty) {
+        final (edits, write) = _stuck.first;
+        if (edits.isNotEmpty) await write([...edits]);
+        _stuck.removeWhere((s) => identical(s.$1, edits));
+        _onWay.removeWhere((e) => identical(e, edits));
+      }
+      unsaved.value = '';
+      _changed();
+      _syncSoon();
+    } catch (e) {
+      _stays(e);
+    }
+  }
+
+  Future<void> _through(List<Edit> edits, Future<void> Function(List<Edit> edits) write) async {
     _onWay.add(edits = [...edits]);
     _study = _daily = null;
     notifyListeners();
-    await write();
-    // One that failed before is made good by this one: what's written sends
-    // everything again that wasn't kept.
-    final now = {for (final e in edits) (e.kind, e.id)}, at = _onWay.indexWhere((e) => identical(e, edits));
+    try {
+      await write([...edits]);
+    } catch (e) {
+      _stuck.add((edits, write));
+      _stays(e);
+      rethrow;
+    }
+    // What failed before and is said anew by this one is made good; the rest
+    // of it is still to be written.
+    final now = {for (final e in edits) for (final f in e.fields.keys) (e.kind, e.id, f)}, at = _onWay.indexWhere((e) => identical(e, edits));
     for (final had in _onWay.take(max(at, 0))) {
-      had.removeWhere((e) => now.contains((e.kind, e.id)));
+      final left = [for (final e in had) if ({for (final f in e.fields.entries) if (!now.contains((e.kind, e.id, f.key))) f.key: f.value} case final f when f.isNotEmpty) (kind: e.kind, id: e.id, fields: f)];
+      had..clear()..addAll(left);
     }
     _onWay.removeWhere((e) => identical(e, edits) || e.isEmpty);
+    _stuck.removeWhere((s) => s.$1.isEmpty);
+    // There's room again, so the others needn't wait.
+    _stuck.isEmpty ? unsaved.value = '' : scheduleMicrotask(() => saveStuck().ignore());
   }
 
   Study get study => _study ??= Study.from(_onWay.isEmpty ? records : records.soon(_onWay.expand((e) => e), vault.device, primary: vault.isPrimary), own: {for (final f in own) for (final p in f.parts) p.document: p.title});
@@ -377,7 +420,14 @@ class Ark extends ChangeNotifier {
     try {
       folder ??= (await getApplicationSupportDirectory()).path;
       await Directory(folder!).create(recursive: true);
-      final saved = await keys.read();
+      final String? saved;
+      lockedOut = false;
+      try {
+        saved = await keys.read();
+      } catch (_) {
+        lockedOut = await _file.exists();
+        return _fail('This device doesn\'t give Ark its key right now. Your notes are all here, and nothing was changed. Try again, or start the device anew.${lockedOut ? ' If that doesn\'t help, your recovery key opens them.' : ''}');
+      }
       if (saved != null) await _putBack();
       final there = await _file.exists();
       if (saved == null) return _to(there ? Stage.needsKey : Stage.fresh);
@@ -391,7 +441,7 @@ class Ark extends ChangeNotifier {
     } on VaultError catch (e) {
       _fail(e.message);
     } catch (e) {
-      _fail('Ark couldn\'t open its storage. Close it and open it again; nothing was deleted. ($e)');
+      _fail('Ark couldn\'t open its storage. Close it and open it again; nothing was deleted. ${plainly(e)}');
     }
   }
 
@@ -407,6 +457,10 @@ class Ark extends ChangeNotifier {
     if (all.isNotEmpty) await all.first.$2.rename(_file.path);
   }
 
+  /// The notes are here, but the device keeps the key to itself.
+  bool lockedOut = false;
+  void typeKey() => _to(Stage.needsKey);
+
   void _to(Stage s) {
     stage = s;
     notifyListeners();
@@ -419,8 +473,17 @@ class Ark extends ChangeNotifier {
 
   Future<void> _open(Secret secret, String? device) async {
     final id = device ?? [for (final b in ids(5)) b.toRadixString(16).padLeft(2, '0')].join();
-    final v = await Vault.open(_file.path, secret, device: id);
-    if (device == null) await keys.write(jsonEncode({'secret': base64Encode(secret.bytes), 'device': id}));
+    final had = await _file.exists(), v = await Vault.open(_file.path, secret, device: id);
+    if (device == null) {
+      try {
+        await keys.write(jsonEncode({'secret': base64Encode(secret.bytes), 'device': id}));
+      } catch (_) {
+        // A new file whose key nobody has could never be opened again.
+        await v.close();
+        if (!had) await _file.delete();
+        throw const VaultError('This device wouldn\'t keep Ark\'s key. Nothing was lost. Start the device anew and try again.');
+      }
+    }
     _vault = v;
     _secret = secret;
     if (records['setting/from:$id'] == null) {
@@ -429,6 +492,8 @@ class Ark extends ChangeNotifier {
     locked = lock;
     _study = _daily = _questions = null;
     _onWay.clear();
+    _stuck.clear();
+    unsaved.value = '';
     _ownChanged();
     _to(Stage.open);
     unawaited(_wordsOpen = words.open(folder!).then((_) {
@@ -479,7 +544,7 @@ class Ark extends ChangeNotifier {
 
   Future<void> save(List<Edit> edits) async {
     if (edits.isEmpty) return;
-    await _through(edits, () => vault.write(edits));
+    await _through(edits, (e) => vault.write(e));
     _changed();
     _syncSoon();
   }
@@ -611,7 +676,7 @@ class Ark extends ChangeNotifier {
     if (edits.isEmpty) return;
     // Words still being written take the place of the last ones (vault.dart).
     final on = edits.length == 1 && _writing && const {'note', 'page', 'answer'}.contains(edits.single.kind) && edits.single.fields['gone'] != true;
-    await _through(edits, () => on ? vault.writeOn(edits.single, knowing: knowing) : vault.write(edits, knowing: knowing));
+    await _through(edits, (e) => on && e.length == 1 ? vault.writeOn(e.single, knowing: knowing) : vault.write(e, knowing: knowing));
     _changed();
     _syncSoon();
     if (knowing != null) await keepBoth();
@@ -1731,7 +1796,9 @@ class Ark extends ChangeNotifier {
 
   Future<void> close() async {
     if (_closed) return;
+    if (_stuck.isNotEmpty) await saveStuck();
     _closed = true;
+    _retry?.cancel();
     _soon?.cancel();
     _came?.cancel();
     clouds.close();

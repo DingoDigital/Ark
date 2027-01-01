@@ -31,6 +31,7 @@ import 'search.dart';
 import 'topics.dart';
 import 'study.dart';
 import 'writing.dart';
+import 'wrong.dart';
 
 /// What was found: how it's written, and its own words if they come along. [to]
 /// is the place itself when it goes in as a bubble.
@@ -430,7 +431,7 @@ class _LinkFinderState extends State<LinkFinder> {
     } on ShelfError catch (e) {
       _wrong = e is NotOffered ? 'jw.org has no file of that one that Ark can read. If you have one, add it in the Library: then it\'s found here too.' : e.message;
     } catch (e) {
-      _wrong = 'That couldn\'t be opened (${e.runtimeType}).';
+      _wrong = 'That couldn\'t be opened. ${plainly(e)}';
     }
     if (!_closed) setState(() => _busy = '');
   }

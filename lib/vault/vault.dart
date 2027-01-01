@@ -208,9 +208,22 @@ class Vault {
     if (piece['c'] case final List<Object?> c) records.add(c.map((j) => Change.fromJson(j! as Map<String, Object?>)));
   }
 
+  // Where the last good piece ends, when half of one after it couldn't be taken
+  // away. Nothing is written after that half: it would spoil all that follows.
+  int? _torn;
+  Future<void> _whole() async {
+    if (_broken) throw const VaultError('Ark\'s storage is closed. Close Ark and open it again.');
+    if (_torn case final end?) {
+      await _file.truncate(end);
+      await _file.setPosition(end);
+      await _file.flush();
+      _torn = null;
+    }
+  }
+
   /// On the disk for certain before anyone is told it's saved.
   Future<void> _append(Map<String, Object?> piece) async {
-    if (_broken) throw const VaultError('The last save failed. Close Ark and open it again.');
+    await _whole();
     final end = await _file.position();
     try {
       final sealed = await seal(gzip.encode(utf8.encode(jsonEncode(piece))), _key, _number(_pieces));
@@ -224,7 +237,7 @@ class Vault {
         await _file.setPosition(end);
         await _file.flush();
       } catch (_) {
-        _broken = true;
+        _torn = end;
       }
       rethrow;
     }
@@ -252,7 +265,7 @@ class Vault {
   }
 
   Future<void> _keepTail(Change c) async {
-    if (_broken) throw const VaultError('The last save failed. Close Ark and open it again.');
+    await _whole();
     final part = File('${_tailFile.path}.part');
     await part.writeAsBytes(await seal(gzip.encode(utf8.encode(jsonEncode({'c': c, ..._mark(format)}))), _key, _tailMark), flush: true);
     await part.rename(_tailFile.path);

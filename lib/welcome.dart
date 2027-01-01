@@ -11,6 +11,7 @@ import 'joining.dart';
 import 'look.dart';
 import 'options.dart';
 import 'parts.dart';
+import 'wrong.dart';
 import 'update.dart' show UpdateCard;
 
 /// The first start, and anything that keeps Ark from opening.
@@ -64,7 +65,7 @@ class _WelcomeState extends State<Welcome> {
     try {
       wrong = await work();
     } catch (e) {
-      wrong = 'That didn\'t work. Nothing was lost. ($e)';
+      wrong = 'That didn\'t work. Nothing was lost. ${plainly(e)}';
     }
     if (mounted) {
       setState(() {
@@ -121,7 +122,11 @@ class _WelcomeState extends State<Welcome> {
                     await ark.start();
                     return null;
                   }), child: const Text('Try again')),
-                if (failed && _spare.isNotEmpty && ark.updates.behind == null) ...[
+                if (failed && ark.lockedOut) ...[
+                  const SizedBox(height: 8),
+                  OutlinedButton(onPressed: _busy ? null : ark.typeKey, child: const Text('Type the recovery key')),
+                ],
+                if (failed && !ark.lockedOut && _spare.isNotEmpty && ark.updates.behind == null) ...[
                   const SizedBox(height: 22),
                   Text('Or open a backup Ark made here. What can\'t be opened now is kept beside it, not deleted. Whatever your other devices have since then comes back by itself.', style: words),
                   const SizedBox(height: 12),

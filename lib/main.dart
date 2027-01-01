@@ -17,6 +17,7 @@ import 'look.dart';
 import 'title_bar.dart';
 import 'window.dart';
 import 'welcome.dart';
+import 'wrong.dart';
 
 void main(List<String> args) {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,6 +73,7 @@ class App extends StatefulWidget {
 
 class _AppState extends State<App> with WidgetsBindingObserver {
   DateTime? _left;
+  bool _told = false;
 
   @override
   void initState() {
@@ -100,6 +102,13 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     try {
       await saveAll().timeout(const Duration(seconds: 4));
     } catch (_) {} // it was said, and there's nothing to wait for
+    if (widget.ark.unsaved.value.isNotEmpty) await widget.ark.saveStuck();
+    // Something isn't on the disk: that's said over the page, and only who
+    // closes the window once more really leaves it.
+    if (widget.ark.unsaved.value.isNotEmpty && !_told) {
+      _told = true;
+      return ui.AppExitResponse.cancel;
+    }
     return ui.AppExitResponse.exit;
   }
 
@@ -135,6 +144,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
             builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves, textScaler: _Scaled(MediaQuery.textScalerOf(context), ark.appSize)), child: TitleBar(ark: ark, child: Stack(children: [
               ExcludeSemantics(excluding: ark.locked, child: ExcludeFocus(excluding: ark.locked, child: child!)),
               if (ark.locked) Positioned.fill(child: Locked(ark: ark)),
+              if (!ark.locked) Positioned.fill(child: Unsaved(ark: ark)),
               Positioned.fill(child: Warm(evening: ark.evening, to: _both)),
             ]))),
             home: switch (ark.stage) {
