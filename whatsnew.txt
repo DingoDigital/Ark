@@ -1,3 +1,9 @@
+Recordings write themselves down: words as they're said, who says them, all on your device. Turn it on once in Audio; it works for recordings you have, too.
+In a recording: tap a word to hear it, search what's said, fix a word, name the voices, pass over silence, cut a piece out, make a study of it.
+Record right in a study: + and then Record. It stands there from the first second.
+Go on with anything while it records: a small window shows how it is. Tap it for the whole screen, drag it out of the way.
+If Ark is closed in the middle of a recording, what was recorded is kept.
+A highlight with a note says so with a pencil.
 Hold a reference, or right-click it, to edit it right where it is: another paragraph, other words, or step up to the issue, the year and every other one. Verses work the same way, up to the chapter and the book.
 Its words can go under a reference without changing the link.
 Romans 12:2b: part a, b or c of a verse is marked and kept in the name.

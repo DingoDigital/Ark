@@ -740,6 +740,7 @@ void main() {
         await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
         await shot(t, '$name-80-finder');
         await t.scrollUntilVisible(find.text('Watchtower'), 80, scrollable: find.descendant(of: find.byType(LinkFinder), matching: find.byWidgetPredicate((w) => w is Scrollable && w.axisDirection == AxisDirection.down)).last);
+        await settle(t);
         await t.tap(find.text('Watchtower').last);
         await shot(t, '$name-80b-years');
         await t.tap(find.text('2024'));
@@ -1352,6 +1353,14 @@ void main() {
       await settle(t);
       await t.pump(const Duration(milliseconds: 300));
       await shot(t, '$name-4-note');
+      // The same words once they have a note: a pencil.
+      await t.enterText(find.byType(TextField).first, 'A made-up note');
+      await settle(t);
+      await t.tap((find.byTooltip('Close').hitTestable().evaluate().isEmpty ? find.byTooltip('Done') : find.byTooltip('Close')).hitTestable().last);
+      await settle(t);
+      await t.tapAt(word(4, 'stand').center);
+      await settle(t);
+      await shot(t, '$name-5-noted');
       debugDisableShadows = true;
     });
   }

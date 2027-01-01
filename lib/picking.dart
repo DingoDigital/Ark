@@ -218,7 +218,8 @@ mixin Picking<T extends StatefulWidget> on State<T> {
     return m.id;
   }
 
-  static Note? _noteOf(Picked k) => k.mark == null ? null : k.on.notes.where((n) => n.mark == k.mark!.id).firstOrNull;
+  /// The note on a tapped highlight, as it is now: it may have come after the tap.
+  Note? _noteOf(Picked k) => k.mark == null ? null : (pickAll.where((p) => p.id == k.on.id).firstOrNull ?? k.on).notes.where((n) => n.mark == k.mark!.id).firstOrNull;
 
   Future<void> noteOn(Picked k) async {
     final has = _noteOf(k);

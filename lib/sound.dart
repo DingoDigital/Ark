@@ -5,7 +5,7 @@ import 'dart:math' show ln10, log, max, min;
 import 'dart:typed_data';
 
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:record/record.dart';
 import 'package:sound_code/sound_code.dart';
 
@@ -94,6 +94,9 @@ class Tape extends ChangeNotifier {
 
   /// How many pages show all of it: the small window isn't needed over those.
   final full = ValueNotifier(0);
+
+  /// Told once the page is drawn, or taken away: not in the middle of it.
+  void shown(bool on) => WidgetsBinding.instance.addPostFrameCallback((_) => full.value += on ? 1 : -1);
   final Sound sound;
 
   /// What writes the words down; null if that isn't wanted.

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:ark/ears.dart';
 import 'package:ark/said.dart';
+import 'package:ark/vault/change.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sound_code/sound_code.dart';
 
@@ -81,9 +82,16 @@ void main() {
     expect(named.find('ruth'), [((1, 0), 0)]);
     expect(named.text(), 'Voice 1\nGood morning, Naomi. How are you?\n\nRuth\nVery well, good morning.');
     final w = named.write((0, 2), 1, 'my dear Naomi.');
-    expect((w.turns[0].text, w.turns[0].at), ('Good morning, my dear Naomi. How are you?', [10, 60, 120, 146, 173, 200, 230, 260]));
+    expect([w.turns[0].text, w.turns[0].at], ['Good morning, my dear Naomi. How are you?', [10, 60, 120, 146, 173, 200, 230, 260]]);
+    // Only the paragraph that changed is written again, and it comes back the same.
+    final first = named.since(), more = w.since(named);
+    expect(more.keys, ['said a']);
+    final r = Record('audio', 'x')..take(Change(device: 'one', seq: 1, at: 1, kind: 'audio', id: 'x', fields: first))..take(Change(device: 'one', seq: 2, at: 2, kind: 'audio', id: 'x', fields: more));
+    final back = Said.of(r)!;
+    expect([for (final t in back.turns) [t.who, t.text, t.at]], [for (final t in w.turns) [t.who, t.text, t.at]]);
+    expect(back.names, {1: 'Ruth'});
     final c = named.cut([(const Duration(seconds: 2), const Duration(milliseconds: 2500)), (const Duration(seconds: 4), const Duration(seconds: 6))]);
-    expect([for (final t in c.turns) (t.text, t.at)], [('How are', [0, 30]), ('Very well, good morning.', [50, 100, 150, 210])]);
+    expect([for (final t in c.turns) [t.text, t.at]], [['How are', [0, 30]], ['Very well, good morning.', [50, 100, 150, 210]]]);
     expect(s.split((1, 2)).belongs(2, 0).turns.last.who, 0);
   });
 }

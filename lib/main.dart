@@ -24,6 +24,7 @@ void main(List<String> args) {
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Gentium Book Plus'], await rootBundle.loadString('fonts/OFL-gentium-book-plus.txt'));
     yield LicenseEntryWithLineBreaks(['Nunito'], await rootBundle.loadString('fonts/OFL-nunito.txt'));
+    yield const LicenseEntryWithLineBreaks(['Words from speech'], 'The words: the English streaming model by Kroko (Banafo), CC BY-SA 4.0, as prepared for sherpa-onnx.\n\nThe voices: WeSpeaker, trained on VoxCeleb, CC BY 4.0.\n\nBoth are fetched only when asked for, from huggingface.co, and run on this device.');
     yield LicenseEntryWithLineBreaks(['Noto Sans'], await rootBundle.loadString('fonts/OFL-noto-sans.txt'));
     yield LicenseEntryWithLineBreaks(['English word list (SCOWL)'], await rootBundle.loadString('words/LICENCE.txt'));
   });

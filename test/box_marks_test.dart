@@ -74,6 +74,7 @@ void main() {
       // A note on it.
       await t.tapAt(r.center);
       await settle(t);
+      expect(find.descendant(of: bar, matching: find.byIcon(Icons.add_rounded)), findsOneWidget);
       await t.tap(find.descendant(of: bar, matching: find.text('Note')));
       await settle(t);
       await t.enterText(find.byType(TextField).first, 'Made-up note');
@@ -86,6 +87,9 @@ void main() {
 
       await t.tapAt(r.center);
       await settle(t);
+      // It has one now: a pencil, and it opens that one.
+      expect(find.descendant(of: bar, matching: find.byIcon(Icons.add_rounded)), findsNothing);
+      expect(find.descendant(of: bar, matching: find.byIcon(Icons.edit_outlined)), findsOneWidget);
       await t.tap(find.descendant(of: bar, matching: find.byTooltip('Take the highlight off')));
       await settle(t);
       expect(ark.study.marks, isEmpty);

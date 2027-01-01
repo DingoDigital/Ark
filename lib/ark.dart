@@ -525,6 +525,7 @@ class Ark extends ChangeNotifier {
     unawaited(_openBibles().onError((_, _) {}));
     unawaited(keepBoth().onError((_, _) {}));
     unawaited(rescue().onError((_, _) {}));
+    if ((vault.local('to hear') as List?)?.isNotEmpty ?? false) ears; // it goes on with what it was asked
     unawaited(_silence().onError((_, _) {}));
     unawaited(clouds.go());
     unawaited(clouds.tidy().onError((_, _) {}));

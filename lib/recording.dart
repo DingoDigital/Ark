@@ -742,8 +742,7 @@ class _RecorderPageState extends State<RecorderPage> {
   @override
   void initState() {
     super.initState();
-    final full = ark.tape.full;
-    WidgetsBinding.instance.addPostFrameCallback((_) => full.value++);
+    ark.tape.shown(true);
     ark.tape.addListener(_gone);
   }
 
@@ -759,8 +758,7 @@ class _RecorderPageState extends State<RecorderPage> {
   @override
   void dispose() {
     ark.tape.removeListener(_gone);
-    final full = ark.tape.full;
-    WidgetsBinding.instance.addPostFrameCallback((_) => full.value--);
+    ark.tape.shown(false);
     _scroll.dispose();
     _none.dispose();
     super.dispose();

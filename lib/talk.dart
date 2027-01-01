@@ -143,7 +143,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   @override
   void initState() {
     super.initState();
-    ark.tape.full.value++;
+    ark.tape.shown(true);
     _stay();
     _scroll.addListener(_look);
     // Another app in front brings the bars back.
@@ -161,8 +161,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   @override
   void dispose() {
     ark.awake.long(this, null);
-    final full = ark.tape.full;
-    WidgetsBinding.instance.addPostFrameCallback((_) => full.value--);
+    ark.tape.shown(false);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).ignore();
     _tick?.cancel();
     _roll.dispose();

@@ -134,7 +134,11 @@ struct FromMemory {
     PropVariantInit(&p);
     p.vt = VT_I8;
     p.hVal.QuadPart = std::max<LONGLONG>(0, from - 2000000);
-    TRY_(in->SetCurrentPosition(GUID_NULL, p));
+    // After the end there's nothing; asked for that, Windows calls it a mistake.
+    if (length > 0 && from >= length) return S_OK;
+    const HRESULT there = in->SetCurrentPosition(GUID_NULL, p);
+    if (there == MF_E_INVALID_POSITION) return S_OK;
+    TRY_(there);
     auto* w = reinterpret_cast<short*>(out);
     const int most = room / 2;
     int n = 0;
