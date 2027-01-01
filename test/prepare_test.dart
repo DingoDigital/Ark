@@ -32,10 +32,10 @@ void main() {
       await t.ensureVisible(find.text('Prepare'));
       await settle(t);
       await t.tap(find.text('Prepare'));
-      await settle(t);
+      await settle(t, until: () => find.byType(Tick).evaluate().isNotEmpty);
       if (find.text('1. “The Farmer Waits”').evaluate().isEmpty) {
         await t.tap(find.text('Midweek'));
-        await settle(t);
+        await settle(t, until: () => find.text('1. “The Farmer Waits”').evaluate().isNotEmpty);
       }
       // The first is open, with its note and the text.
       expect(find.text('On waiting', findRichText: true, skipOffstage: false), findsWidgets);
