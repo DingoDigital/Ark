@@ -1,9 +1,9 @@
 # Ark: notes for Claude
 
 A private home for your study notes: gathers JW Library backups from every device, merges them, and adds rich notes. Built with Flutter 3.47.8, for Android and Windows first (iPhone later; no website).
-How we work: the Development Method, `docs/method/` (`METHOD.md`, and the
-matching topic in `LESSONS.md`). Run `docs/method/catch_up.sh` at the start.
-This page wins where they differ.
+How we work: the Development Method. At the start run `docs/method/catch_up.sh`, commit what
+it brought, read `docs/method/METHOD.md`. `LESSONS.md` beside it says what to read before
+which work. This page wins where they differ.
 
 ## This project
 - Planner: https://claude.ai/artifact/UAS6RSEJW2h8yzpzdEoeKq (slug
