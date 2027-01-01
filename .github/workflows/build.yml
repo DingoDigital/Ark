@@ -99,7 +99,8 @@ jobs:
             sleep 3; adb exec-out screencap -p > launch.png; adb logcat -d > logcat.txt
             grep -E "App: |FATAL|AndroidRuntime|E flutter" logcat.txt | tail -40 || true
             grep -q "App: first frame" logcat.txt || { echo "::error::The app never drew its first screen"; exit 1; }
-            test "$(adb shell dumpsys shortcut | grep -c 'com.dingo.ark.DO_')" -ge 3 || { echo "::error::What the held icon offers isn't there"; exit 1; }
+            for i in $(seq 30); do adb shell dumpsys shortcut > held.txt; test "$(grep -c 'com.dingo.ark.DO_' held.txt)" -ge 3 && break; sleep 2; done
+            test "$(grep -c 'com.dingo.ark.DO_' held.txt)" -ge 3 || { grep -A40 'com.dingo.ark' held.txt | head -80; echo "::error::What the held icon offers isn't there"; exit 1; }
             adb shell pidof "$APPID" > /dev/null || { echo "::error::The app is no longer running"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -135,7 +136,7 @@ jobs:
         shell: pwsh
         run: |
           # Made for C++ only; Ark talks to the one beside it.
-          Remove-Item build\windows\x64\runner\Release\sherpa-onnx-cxx-api.dll
+          Remove-Item build\windows\x64\runner\Release\sherpa-onnx-cxx-api.dll -ErrorAction Ignore
           foreach ($d in 'sound_code.dll', 'sherpa-onnx-c-api.dll', 'onnxruntime.dll') { if (-not (Test-Path "build\windows\x64\runner\Release\$d")) { throw "$d is missing" } }
           # What Ark is built with, for a PC that has none of it yet.
           foreach ($d in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') { Copy-Item "$env:SystemRoot\System32\$d" build\windows\x64\runner\Release }
