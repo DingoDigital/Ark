@@ -75,6 +75,7 @@ final List<Setting> settings = [
     (Room.notes, 'Notes on a verse', 'beside under margin study pane'),
     (Room.notes, 'Width of a study', 'narrow full page margin'),
     (Room.notes, 'References under a note', 'bubbles chips scriptures list links'),
+    if (Platform.isWindows) (Room.notes, 'Quick note from anywhere', 'hotkey shortcut ctrl alt inbox capture thought'),
     (Room.notes, 'Check spelling', 'spell correct red line typing'),
     (Room.notes, 'Check grammar', 'correct blue line typing'),
     (Room.notes, 'My dictionary', 'words spelling personal'),

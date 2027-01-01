@@ -439,3 +439,16 @@ He may ask for as much as he likes; nothing is refused, and he needn't know what
   to one goes in the other. So Ark's notes don't follow the phone's bold-text setting.
 - Nothing is cut off: titles sit in `Whole`, choices in `Segments` have one size. Look at the
   `small` pictures (360 wide, letters x1.35) after changing a screen.
+
+## Two halves (`lib/twin.dart`)
+- Reading is always left, writing right, from wherever it's opened (`_read`, `_edit` in `home.dart`). The second half has a navigator of its own.
+- **Ark's own bar leads both**: Bible and Library go to the reading half, Notes to the writing half (`_go`); a thin outline marks what the other half has. No switch of its own in a half (Luca, 2027-01-01).
+- Only from `Halves.room` wide; narrower it waits, and is there again. Back goes in the half that was touched last.
+- What's dragged or put in from the reading half lands at the cursor of the study beside it (`putBeside`).
+
+## Catching a thought (`lib/catching.dart`)
+- Lands as a study in the folder `Inbox`: an ordinary folder, so sorting is moving. Home says how many.
+- The box stands over the lock and shows nothing that's in Ark; the lock asks for no finger while it's there. Left halfway, it's kept.
+- Android: `askedIn` in `tool/MainActivity.kt` (words, pictures, and the three of `res/xml/shortcuts.xml`, made by `tool/native.mjs`). Shared files still go to the library. Afterwards back to the other app.
+- Windows: `tool/titlebar.mjs` has the window ask for Ctrl+Alt+A (WM_APP + 7), which calls `quick`. `Pane.small` makes Ark's own window little and puts it on top, `Unmoved` keeps the page under it at its old size, `Pane.large` puts everything back. Ark has to be running. Checked by `integration_test/window_test.dart`.
+- Not on iPhone yet: its share menu needs a part of its own.

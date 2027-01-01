@@ -12,6 +12,7 @@ enum Press {
   search('Search', 'Ctrl+F'),
   note('New note', 'Ctrl+N'),
   scroll('New study', 'Ctrl+Shift+N'),
+  quick('Quick note, from any program', 'Ctrl+Alt+A'),
   back('Back', 'Esc, or Alt+Left, or the mouse\'s back button'),
   tab('Home, Bible, Library, Notes, Audio, Browse, Settings', 'Alt+1 to Alt+7'),
   settings('Settings', 'Ctrl+,'),

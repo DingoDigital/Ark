@@ -21,6 +21,7 @@ import 'options.dart';
 import 'parts.dart';
 import 'speed.dart';
 import 'update.dart';
+import 'window.dart';
 import 'reader/article.dart';
 import 'reader/words.dart';
 import 'reading.dart';
@@ -334,6 +335,18 @@ class SettingsPageState extends State<SettingsPage> {
           value: ark.bubbles,
           onChanged: ark.setBubbles,
         ),
+        if (Platform.isWindows)
+          SwitchListTile(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+            title: Text('Quick note from anywhere', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: look.ink)),
+            subtitle: Text('Ctrl+Alt+A in any program, while Ark is running. It goes to your Inbox.', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
+            value: ark.choice('quick key', true),
+            onChanged: (v) {
+              final can = Window.mine.quick(v) || !v;
+              ark.choose('quick key', v && can);
+              if (!can) say(context, 'Another program has Ctrl+Alt+A already.');
+            },
+          ),
       ]),
       const Heading('Spelling'),
       _panel([

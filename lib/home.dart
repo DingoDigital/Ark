@@ -15,6 +15,7 @@ import 'backups.dart';
 import 'find_page.dart';
 import 'book_map.dart';
 import 'browse.dart';
+import 'catching.dart';
 import 'chapter.dart';
 import 'cover.dart';
 import 'daily_page.dart';
@@ -109,6 +110,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         ark.syncNow();
       case Press.help:
         showKeys(context);
+      case Press.quick: // the window itself has that one
     }
     return true;
   }
@@ -153,6 +155,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       ..removeEarlyKeyEventHandler(_early)
       ..removeLateKeyEventHandler(_late);
     ark.reminder.end();
+    _wanted.removeListener(_want);
     _secondAt.dispose();
     _minutely?.cancel();
     _front.dispose();
@@ -182,7 +185,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     ark.folderOfJw.due().ignore();
     // The covers of what he uses, once the start is over: then they're there when the Library is opened.
     _covers;
-    ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null, reminded: _reminded);
+    ark.native.listen(_incoming, installed: (how) => mounted ? say(context, Updates.answered(how)) : null, reminded: _reminded, quick: () => ark.catching.open(Caught(small: WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed)));
+    _quick();
+    _wanted = Listenable.merge([ark, ark.catching])..addListener(_want);
     ark.reminder.begin();
     ark.learnMeetings().ignore();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
@@ -192,6 +197,27 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       if (f == null) return;
       final bytes = await f.readAsBytes();
       if (mounted) await takeBackup(context, ark, bytes);
+    });
+  }
+
+  /// Ctrl+Alt+A in every program, unless he turned that off.
+  void _quick() {
+    if (Platform.isWindows) Window.mine.quick(ark.choice('quick key', true));
+  }
+
+  late final Listenable _wanted;
+
+  /// What was chosen where the icon is held, once Ark isn't locked.
+  void _want() {
+    final w = ark.catching.want;
+    if (w == null || ark.locked || !mounted) return;
+    ark.catching.want = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (w == 'study') return _page(null);
+      if (ark.player.playing) await ark.player.hold();
+      final wrong = ark.tape.going ? null : await ark.tape.start();
+      if (mounted) wrong == null ? _wide(RecorderPage(ark: ark)).ignore() : say(context, wrong);
     });
   }
 
@@ -216,6 +242,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     try {
       while (_asked && mounted) {
         _asked = false;
+        await ark.catching.look();
         await _takeAll();
       }
     } finally {
@@ -229,6 +256,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       // Several can be shared at once. One for the library opens; many are all
       // added, one after the other, and one that can't be read stops no other.
       (String, Uint8List)? only;
+      final pictures = <Uint8List>[];
       Adding? many;
       String? wrong;
       for (var tries = 0; tries < 1000 && mounted; tries++) {
@@ -242,7 +270,9 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         }
         if (f == null || !mounted) break;
         final name = rightName(f.$1, f.$2);
-        if (!ownKinds.hasMatch(name)) {
+        if (isPicture(f.$2)) {
+          pictures.add(f.$2);
+        } else if (!ownKinds.hasMatch(name)) {
           await takeFile(_body.currentContext!, ark, f.$1, f.$2);
         } else if (only == null && many == null) {
           only = (name, f.$2);
@@ -256,6 +286,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           await many.add(name, f.$2);
         }
       }
+      if (pictures.isNotEmpty || ark.catching.coming) ark.catching.came(pictures);
       if (!mounted) return;
       if (many != null) return many.done(_body.currentContext!);
       if (only case final f?) await takeFile(_body.currentContext!, ark, f.$1, f.$2);
@@ -515,6 +546,13 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           newNote: () => _edit(NotePage(ark: ark, id: Ark.newId())),
           tab: _go,
           whole: _wide,
+          folder: (f) {
+            _go(Tab.notes);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              _navs[Tab.notes]!.currentState?.popUntil((r) => r.isFirst);
+              _notesNow?.inFolder(f);
+            });
+          },
           tags: () => _push(TagsPage(ark: ark, onOpen: (t) {
             _go(Tab.notes);
             WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -857,6 +895,13 @@ class Dashboard extends StatelessWidget {
                   ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
                   FolderCard(ark: ark),
                   SafeCard(ark: ark),
+                  if (study.pages.where((p) => p.section == inbox).length case final n when n > 0) ...[
+                    Panel(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Line(icon: Icons.inbox_rounded, tone: 1, title: inbox, under: n == 1 ? '1 thing to sort' : '$n things to sort', end: Icon(Icons.chevron_right_rounded, color: look.quiet), onTap: () => go.folder?.call(inbox)),
+                    ),
+                    gap,
+                  ],
                   if (questions > 0) ...[
                     Panel(
                       padding: const EdgeInsets.symmetric(vertical: 6),

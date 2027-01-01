@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math' show sin;
 import 'dart:ui' as ui;
 
+import 'package:ark/catching.dart';
 import 'package:ark/title_bar.dart';
 import 'package:ark/answer.dart';
 import 'package:ark/daily.dart';
@@ -63,6 +64,7 @@ import 'recorder_test.dart' show FakeEars, Mic, madeUpTalk;
 import 'package:ark/audio.dart' show AudioPage;
 import 'package:ark/ears.dart' show Heard;
 import 'package:ark/recording.dart';
+import 'catching_test.dart' show dot;
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -742,6 +744,25 @@ void main() {
         await t.tap(find.text('New study').hitTestable().first);
         await shot(t, '$name-95e-twin-new');
         await t.tap(find.byTooltip('Close this half'));
+        await settle(t);
+      });
+      await part('catch', () async {
+        ark.catching.open(Caught(words: 'A page about something\nhttps://example.org/a', pictures: [dot, dot]));
+        await settle(t);
+        await shot(t, '$name-96-catch');
+        ark.catching.close();
+        await settle(t);
+        await t.runAsync(() => ark.catching.keep('Ask about the third point', const []));
+        await go('Home');
+        await shot(t, '$name-96b-inbox');
+        if (!name.startsWith('surface')) return;
+        ark.catching.open(const Caught(small: true));
+        await t.pump();
+        t.view.physicalSize = const Size(470, 330) * t.view.devicePixelRatio;
+        await settle(t);
+        await shot(t, '$name-96c-small');
+        t.view.physicalSize = size * t.view.devicePixelRatio;
+        ark.catching.close();
         await settle(t);
       });
       await part('finder', () async {

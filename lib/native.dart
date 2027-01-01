@@ -17,9 +17,9 @@ class Native {
 
   /// Calls [ready] whenever something was shared to Ark or opened with it, and
   /// [installed] with what became of an update, [reminded] when a reminder was tapped.
-  void listen(void Function() ready, {void Function(String)? installed, void Function()? reminded}) {
+  void listen(void Function() ready, {void Function(String)? installed, void Function()? reminded, void Function()? quick}) {
     Toasts.opened = reminded;
-    _line.setMethodCallHandler((c) async => switch (c.method) { 'incoming' => ready(), 'install' => installed?.call('${c.arguments}'), 'reminded' => reminded?.call(), _ => null });
+    _line.setMethodCallHandler((c) async => switch (c.method) { 'incoming' => ready(), 'install' => installed?.call('${c.arguments}'), 'reminded' => reminded?.call(), 'quick' => quick?.call(), _ => null });
   }
 
   // Reminders
@@ -43,6 +43,13 @@ class Native {
 
   /// Lets Android delete its own copy of an update that was never put in.
   Future<void> forgetInstalls() => _line.invokeMethod<void>('forget installs');
+
+  /// What Android was asked to start Ark for: words that were shared, or what was
+  /// chosen where its icon is held. Each comes once.
+  Future<Map<String, Object?>?> asked() async => Platform.isAndroid ? _line.invokeMapMethod<String, Object?>('asked') : null;
+
+  /// Back to the app that was there before.
+  Future<void> away() async => Platform.isAndroid ? _line.invokeMethod<void>('away') : null;
 
   /// The next file that was shared, with its name; each comes once.
   Future<(String, Uint8List)?> incoming() async => phone ? _named(await _line.invokeMapMethod<String, Object?>('take')) : null;

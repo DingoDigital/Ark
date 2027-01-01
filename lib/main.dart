@@ -10,6 +10,7 @@ import 'package:flutter_quill/flutter_quill.dart' show FlutterQuillLocalizations
 import 'package:path_provider/path_provider.dart';
 
 import 'ark.dart';
+import 'catching.dart';
 import 'evening.dart';
 import 'follow.dart';
 import 'home.dart';
@@ -91,7 +92,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
         widget.ark.evening.look();
         widget.ark.newDay();
       });
-  late final _both = Listenable.merge([widget.ark, widget.ark.evening]);
+  late final _both = Listenable.merge([widget.ark, widget.ark.evening, widget.ark.catching]);
 
   @override
   void dispose() {
@@ -139,7 +140,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) => Follow(
         to: _both,
-        of: () => (widget.ark.palette, widget.ark.tint, widget.ark.theme, widget.ark.moves, widget.ark.appSize, widget.ark.locked, widget.ark.stage),
+        of: () => (widget.ark.palette, widget.ark.tint, widget.ark.theme, widget.ark.moves, widget.ark.appSize, widget.ark.locked, widget.ark.stage, widget.ark.catching.now != null),
         builder: (context, _) {
           final ark = widget.ark;
           return MaterialApp(
@@ -150,12 +151,14 @@ class _AppState extends State<App> with WidgetsBindingObserver {
             localizationsDelegates: FlutterQuillLocalizations.localizationsDelegates,
             themeMode: ark.theme,
             // Over everything, so a locked Ark shows no open page either.
-            builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves, textScaler: _Scaled(MediaQuery.textScalerOf(context), ark.appSize)), child: TitleBar(ark: ark, child: Stack(children: [
+            builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: MediaQuery.disableAnimationsOf(context) || !ark.moves, textScaler: _Scaled(MediaQuery.textScalerOf(context), ark.appSize)), child: Stack(children: [Unmoved(on: ark.catching.now?.small ?? false, child: TitleBar(ark: ark, child: Stack(children: [
               ExcludeSemantics(excluding: ark.locked, child: ExcludeFocus(excluding: ark.locked, child: child!)),
               if (ark.locked) Positioned.fill(child: Locked(ark: ark)),
               if (!ark.locked) Positioned.fill(child: Unsaved(ark: ark)),
               Positioned.fill(child: Warm(evening: ark.evening, to: _both)),
             ]))),
+              if (ark.catching.now != null && ark.stage == Stage.open) Positioned.fill(child: Overlay.wrap(child: CatchBox(ark: ark))),
+            ])),
             home: switch (ark.stage) {
               Stage.starting => const Scaffold(),
               Stage.open => Home(ark: ark, opened: widget.opened),

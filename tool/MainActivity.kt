@@ -124,12 +124,15 @@ class MainActivity : FlutterFragmentActivity() {
         // Opened again from the recent apps: that share was dealt with then.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) {
             incoming.addAll(filesIn(intent))
+            asked = askedIn(intent)
             reminded = intent.hasExtra(Reminders.TAPPED)
         }
         line = MethodChannel(engine.dartExecutor.binaryMessenger, "ark").also {
             it.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "take" -> take(result)
+                    "asked" -> { result.success(asked); asked = null }
+                    "away" -> { moveTaskToBack(true); result.success(null) }
                     "pick" -> pick(result)
                     "photo" -> photo(call.arguments == true, result)
                     "print" -> print(call.argument("name")!!, call.argument("bytes")!!, result)
@@ -173,9 +176,22 @@ class MainActivity : FlutterFragmentActivity() {
         super.onNewIntent(intent)
         if (intent.hasExtra(Reminders.TAPPED)) line?.invokeMethod("reminded", null)
         val files = filesIn(intent)
-        if (files.isEmpty()) return
+        askedIn(intent)?.let { asked = it }
+        if (files.isEmpty() && asked == null) return
         incoming.addAll(files)
         line?.invokeMethod("incoming", null)
+    }
+
+    private var asked: Map<String, Any?>? = null
+
+    /** What isn't a file: words or a link that were shared, and what was chosen where the icon is held (res/xml/shortcuts.xml). */
+    private fun askedIn(i: Intent): Map<String, Any?>? {
+        if (i.action?.startsWith("com.dingo.ark.DO_") == true) return mapOf("what" to i.action!!.removePrefix("com.dingo.ark.DO_").lowercase())
+        if (i.action != Intent.ACTION_SEND && i.action != Intent.ACTION_SEND_MULTIPLE) return null
+        val pictures = i.type?.startsWith("image/") == true
+        val text = i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.take(200000)
+        if (!pictures && (text == null || i.hasExtra(Intent.EXTRA_STREAM))) return null
+        return mapOf("what" to if (pictures) "pictures" else "share", "title" to i.getStringExtra(Intent.EXTRA_SUBJECT)?.take(1000), "text" to text)
     }
 
     @Suppress("DEPRECATION")

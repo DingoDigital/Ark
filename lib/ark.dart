@@ -45,6 +45,7 @@ import 'scribe.dart';
 import 'spell.dart';
 import 'daily.dart';
 import 'reminder.dart';
+import 'catching.dart';
 import 'copies.dart';
 import 'study.dart';
 import 'recount.dart';
@@ -1895,6 +1896,7 @@ class Ark extends ChangeNotifier {
   Future<void> followSun() => _keep({'theme': 'sunset'});
   late final evening = Evening(this);
   late final awake = Awake(this);
+  late final catching = Catching(this);
   ThemeMode get theme => _vault == null ? ThemeMode.system : sunset ? (evening.dark ? ThemeMode.dark : ThemeMode.light) : ThemeMode.values.asNameMap()[vault.local('theme')] ?? ThemeMode.system;
   Future<void> setTheme(ThemeMode m) => _keep({'theme': m.name});
 

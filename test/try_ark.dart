@@ -66,10 +66,24 @@ class TestNative extends Native {
   @override
   Future<(String, Uint8List)?> pickBook() async => book;
   final opened = <String>[];
-  void Function()? ready;
+  void Function()? ready, quick;
+
+  /// What Android was asked for, once.
+  Map<String, Object?>? asks;
+  var aways = 0;
   @override
-  void listen(void Function() ready, {void Function(String)? installed, void Function()? reminded}) {
+  Future<Map<String, Object?>?> asked() async {
+    final a = asks;
+    asks = null;
+    return a;
+  }
+
+  @override
+  Future<void> away() async => aways++;
+  @override
+  void listen(void Function() ready, {void Function(String)? installed, void Function()? reminded, void Function()? quick}) {
     this.ready = ready;
+    this.quick = quick;
     this.reminded = reminded;
   }
 

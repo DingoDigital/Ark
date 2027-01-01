@@ -76,4 +76,30 @@ put('  SetFocus(child_content_);\n}\n\nRECT', `  SetFocus(child_content_);
 RECT`);
 
 writeFileSync(file, s);
+
+// Ctrl+Alt+A in every program: a quick note (lib/catching.dart). Windows tells only
+// the window that asked for it, so Ark has the window ask (lib/window.dart, quick).
+const own = 'windows/runner/flutter_window.cpp';
+s = readFileSync(own, 'utf8').replaceAll('\r\n', '\n');
+const add = (at, text) => {
+  if (s.split(at).length !== 2) throw new Error(`${own}: the generator changed, there's no single place for:\n${at}`);
+  s = s.replace(at, () => text);
+};
+add('#include <optional>\n', '#include <flutter/method_channel.h>\n#include <flutter/standard_method_codec.h>\n\n#include <optional>\n');
+add('  switch (message) {\n    case WM_FONTCHANGE:', `  switch (message) {
+    case WM_APP + 7:
+      UnregisterHotKey(hwnd, 1);
+      return wparam ? RegisterHotKey(hwnd, 1, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'A') != 0 : 1;
+
+    case WM_HOTKEY:
+      if (flutter_controller_ && wparam == 1) {
+        flutter::MethodChannel<flutter::EncodableValue>(
+            flutter_controller_->engine()->messenger(), "ark",
+            &flutter::StandardMethodCodec::GetInstance())
+            .InvokeMethod("quick", nullptr);
+      }
+      return 0;
+
+    case WM_FONTCHANGE:`);
+writeFileSync(own, s);
 console.log('Ark draws the title bar');

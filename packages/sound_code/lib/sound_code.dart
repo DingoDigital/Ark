@@ -44,7 +44,11 @@ class SoundCode {
   /// The samples from [from] to [to], fewer at the end of the file.
   Future<Uint8List> read(int id, Duration from, Duration to) async {
     final a = from.inMilliseconds, b = to.inMilliseconds;
-    if (!Platform.isWindows) return (await _line.invokeMethod<Uint8List>('read', {'id': id, 'from': a, 'to': b}))!;
+    if (!Platform.isWindows) {
+      final got = (await _line.invokeMethod<Uint8List>('read', {'id': id, 'from': a, 'to': b}))!;
+      // It lies somewhere in the message it came in; samples have to begin at an even place.
+      return got.offsetInBytes.isEven ? got : Uint8List.fromList(got);
+    }
     return Isolate.run(() => _Dll.read(id, a, b));
   }
 

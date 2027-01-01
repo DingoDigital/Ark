@@ -66,6 +66,12 @@ class NotesPageState extends State<NotesPage> {
         _tags = {tag};
       });
 
+  void inFolder(String folder) => setState(() {
+        _words.clear();
+        _tags = {};
+        _show(Kind.pages, folder: folder);
+      });
+
   void search() => WidgetsBinding.instance.addPostFrameCallback((_) => _focus.requestFocus());
   void clear() => setState(() {
         final f = _folder;

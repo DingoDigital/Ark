@@ -99,6 +99,7 @@ jobs:
             sleep 3; adb exec-out screencap -p > launch.png; adb logcat -d > logcat.txt
             grep -E "App: |FATAL|AndroidRuntime|E flutter" logcat.txt | tail -40 || true
             grep -q "App: first frame" logcat.txt || { echo "::error::The app never drew its first screen"; exit 1; }
+            test "$(adb shell dumpsys shortcut | grep -c 'com.dingo.ark.DO_')" -ge 3 || { echo "::error::What the held icon offers isn't there"; exit 1; }
             adb shell pidof "$APPID" > /dev/null || { echo "::error::The app is no longer running"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
@@ -244,7 +245,10 @@ jobs:
           flutter create --org "com.dingo" --project-name "ark" --platforms windows .
           git checkout -- .
           flutter pub get
+          node tool/titlebar.mjs
+          flutter test integration_test/window_test.dart -d windows --reporter expanded && window=0 || window=1
           flutter test integration_test/sound_test.dart -d windows --reporter expanded
+          exit $window
         env: { CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS }
 
   # iPhone comes later (Luca, 2026-12-29): only with [ios] in the commit message or by hand.

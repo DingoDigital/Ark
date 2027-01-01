@@ -244,7 +244,11 @@ class _LockedState extends State<Locked> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      // Something to be caught doesn't wait for a finger; the button is there after it.
+      await widget.ark.catching.look();
+      if (mounted && !widget.ark.catching.first) await _ask();
+    });
   }
 
   Future<void> _ask() async {
