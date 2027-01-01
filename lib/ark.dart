@@ -207,9 +207,12 @@ class Ark extends ChangeNotifier {
   /// Reads in [code] from now on; fetched first if it isn't here yet. Says
   /// what went wrong, or null.
   Future<String?> readIn(String code, {bool box = false}) async {
+    final no = _picked[box] = (_picked[box] ?? 0) + 1;
     if (code.isNotEmpty && !keptBibles.contains(code)) {
       final wrong = await fetchBible(code);
       if (wrong != null) return wrong;
+      // Another one was picked while this one came.
+      if (no != _picked[box]) return null;
     }
     await choose(box ? 'box bible' : 'bible', code);
     try {
@@ -220,11 +223,18 @@ class Ark extends ChangeNotifier {
     }
   }
 
+  final _picked = <bool, int>{};
+
   Shelf? _shelf;
-  Shelf get shelf => _shelf ??= Shelf('$folder/publications')..room = room;
+  Shelf get shelf {
+    final s = _shelf ??= Shelf('$folder/publications')..room = room;
+    s.hands.saves ??= native.sparing;
+    return s;
+  }
 
   /// Gets the words of publications ready to be searched: lib/delve.dart.
-  late final delve = Delve(shelf);
+  Delve? _delve;
+  Delve get delve => _delve ??= Delve(shelf, keep: (names) => _closed || _vault == null ? null : _keep({'look into': names}).ignore());
 
   /// The words of what was opened before, and of his own files; once.
   late final Future<void> sayings = shelf.catchUp();
@@ -521,6 +531,7 @@ class Ark extends ChangeNotifier {
       if (vault.local('icon') != 'boat 2' && native.freshIcon()) unawaited(_keep({'icon': 'boat 2'}));
     } catch (_) {} // the icon only
     unawaited(updates.begin());
+    if (vault.local('look into') case final List l when l.isNotEmpty) _later = Timer(const Duration(seconds: 8), () => delve.resume(l.cast<String>()).ignore());
     unawaited(copies.begin().onError((_, _) {}));
     if (syncing) syncNow();
   }
@@ -1313,7 +1324,7 @@ class Ark extends ChangeNotifier {
     }
     if (!vault.holds(c.file)) {
       if (!clouds.has(c.id)) return 'The sound is only on ${nameOf(c.on)}. Put it in the cloud there, and it plays here too.';
-      final wrong = await clouds.fetch(c);
+      final wrong = await clouds.fetch(c, now: true);
       // Something else may have been put on meanwhile.
       if (wrong != null || !vault.holds(c.file) || p.playing) return wrong;
     }
@@ -1394,7 +1405,7 @@ class Ark extends ChangeNotifier {
   bool get onItsWay => _busy;
   bool _busy = false, _again = false, _closed = false;
   int _misses = 0;
-  Timer? _soon, _came;
+  Timer? _soon, _came, _later;
   Relay? _relay;
   StreamSubscription<int>? _news;
 
@@ -1456,6 +1467,8 @@ class Ark extends ChangeNotifier {
   void leaving() {
     typedAt = null;
     _away = native.phone;
+    // In a pocket nothing is fetched that can wait.
+    _shelf?.hands.resting = _away;
     final waits = (_soon?.isActive ?? false) || _vault?.tail != null;
     if (waits) return _syncSoon(const Duration(milliseconds: 500));
     if (_away && !_busy) unawaited(_hangUp());
@@ -1466,6 +1479,8 @@ class Ark extends ChangeNotifier {
     newDay();
     _away = false;
     _misses = _drops = 0;
+    _shelf?.hands.resting = false;
+    if (_delve case final d? when d.busy) d.back();
     unawaited(syncNow());
     if (_vault != null) unawaited(clouds.go());
   }
@@ -1785,8 +1800,20 @@ class Ark extends ChangeNotifier {
 
   /// Says what went wrong, or null.
   Future<String?> fetchBible([String? code]) async {
-    if (fetching != null) return 'Another download is still going.';
     final which = code ?? bibleCode;
+    // As many as are asked for, one after the other.
+    return _fetches[which] ??= (_lastFetch = _lastFetch.then((_) => _closed ? null : _fetchBible(which))).whenComplete(() => _fetches.remove(which));
+  }
+
+  final _fetches = <String, Future<String?>>{};
+  Future<String?> _lastFetch = Future.value();
+
+  /// Waits for its turn.
+  bool bibleWaits(String code) => _fetches.containsKey(code) && _fetchingNow != code;
+  bool bibleComes(String code) => _fetchingNow == code && fetching != null;
+  String? _fetchingNow;
+  Future<String?> _fetchBible(String which) async {
+    _fetchingNow = which;
     fetching = 0;
     notifyListeners();
     try {
@@ -1805,8 +1832,8 @@ class Ark extends ChangeNotifier {
     } catch (_) {
       return 'The Bible couldn\'t be downloaded. Check the connection and try again.';
     } finally {
-      fetching = null;
-      notifyListeners();
+      fetching = _fetchingNow = null;
+      if (!_closed) notifyListeners();
     }
   }
 
@@ -1827,6 +1854,8 @@ class Ark extends ChangeNotifier {
     _retry?.cancel();
     _soon?.cancel();
     _came?.cancel();
+    _later?.cancel();
+    _delve?.dispose();
     clouds.close();
     updates.dispose();
     folderOfJw.dispose();

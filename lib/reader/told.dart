@@ -46,49 +46,60 @@ extension Telling on Shelf {
 
   static bool _says(Block b) => b.kind != BlockKind.answer && b.kind != BlockKind.picture && b.text.trim().length >= 12;
 
-  /// Gets the words of all of [any] ready to be searched.
-  Future<void> lookInto(String any) async {
+  /// Gets the words of all of [any] ready to be searched, when it's its turn.
+  /// [now]: somebody waits for it.
+  Future<void> lookInto(String any, {bool now = false}) async {
     final key = catalogued(any);
     if (lookedInto(key)) return;
-    return _looking[key] ??= _lookInto(key).whenComplete(() {
+    if (now) hands.hurry(key);
+    return _looking[key] ??= hands.take(() => _lookInto(key), key: key, first: now).whenComplete(() {
       _looking.remove(key);
     });
   }
 
   Future<void> _lookInto(String key) async {
-    final all = <Para>[], f = own[key];
-    void add(int document, String title, Article a) => all.addAll([for (final b in a.blocks) if (_says(b)) (publication: key, document: document, title: title, paragraph: b.pid, text: b.text)]);
-    if (f != null) {
+    if (own[key] case final OwnFile f) {
       // Opened apart, so nothing that's being read is closed by it.
-      final v = await _own(f);
+      final v = await _own(f), all = <Para>[], p = v._inside!;
       try {
-        for (final c in v.contents) {
-          try {
-            add(c.document, c.title, await v._inside!.article(c.document, v._paths[c.document]!));
-          } catch (_) {} // one part that can't be read isn't all of it
+        if (f.type != 'pdf') {
+          all.addAll(await _ownSaid(key, p, v.contents, v._paths, JwPub.mix));
+        } else {
+          for (final c in v.contents) {
+            try {
+              all.addAll(_saying(key, c.document, c.title, await p.article(c.document, v._paths[c.document]!)));
+            } catch (_) {} // one part that can't be read isn't all of it
+          }
         }
       } finally {
-        v._inside!.close();
+        p.close();
       }
       _ownWords[key] = all;
       return;
     }
     if (key.startsWith('own-')) return;
     final packed = File('${_pack(key).parent.path}/pub.db'), had = await packed.exists(), open = _open.containsKey('${Shelf._home(key)} packed'), v = await full(key);
-    for (final c in v.contents) {
-      Article a;
-      if (v._inside case final OwnPages p) {
-        final at = v._paths[c.document];
-        if (at == null) continue;
-        a = await p.article(c.document, at);
-      } else {
+    final Uint8List bytes, pairs;
+    if (v._inside != null) {
+      (bytes, pairs) = await _pressedPack(packed.path, [for (final c in v.contents) if (v._paths.containsKey(c.document)) c], JwPub.mix);
+    } else {
+      // What was read before is here already, the rest comes together.
+      final here = <int, (Uint8List, bool)>{}, far = <String, List<int>>{};
+      for (final c in v.contents) {
         final kept = File('${_dir(key)}/${c.document}.xhtml'), part = v._parts['OEBPS/${c.document}.xhtml'];
-        if (part == null && !await kept.exists()) continue;
-        a = await Shelf._read(c.document, await kept.exists() ? await kept.readAsBytes() : await _part(v._url, v._size, part!, v._base));
+        if (await kept.exists()) {
+          here[c.document] = (await kept.readAsBytes(), true);
+        } else if (part != null) {
+          far['${c.document}'] = part;
+        }
       }
-      add(c.document, c.title, a);
+      for (final e in (await _packedParts(v._url, v._size, far, v._base)).entries) {
+        here[int.parse(e.key)] = e.value;
+      }
+      (bytes, pairs) = await _pressedPages([for (final c in v.contents) if (here[c.document] case final p?) (c.document, c.title, p.$1, p.$2)]);
     }
-    await _keep(_words(key), await _pressed(all));
+    await _keep(_pairs(_words(key).path), pairs);
+    await _keep(_words(key), bytes);
     // Only its words were wanted: the file itself goes again, if nobody reads it.
     if (v._inside != null && !had && !open) {
       _let('${Shelf._home(key)} packed');
@@ -96,13 +107,45 @@ extension Telling on Shelf {
     }
   }
 
-  static Future<Uint8List> _pressed(List<Para> all) => Isolate.run(() {
-        final by = <int, List<Object?>>{};
-        for (final p in all) {
-          ((by[p.document] ??= [p.document, p.title, <Object?>[]])[2]! as List).add([p.paragraph, p.text]);
-        }
-        return Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode([...by.values]))));
+  static List<Para> _saying(String key, int document, String title, Article a) => [for (final b in a.blocks) if (_says(b)) (publication: key, document: document, title: title, paragraph: b.pid, text: b.text)];
+
+  // Each of these beside the screen in one go, with nothing else going along.
+  static Future<List<Para>> _ownSaid(String key, OwnPages p, List<({int document, String title})> parts, Map<int, String> paths, String mix) => Isolate.run(() async {
+        JwPub.mix = mix;
+        return await _eachSaid(key, p, parts, paths);
       });
+  static Future<(Uint8List, Uint8List)> _pressedPack(String path, List<({int document, String title})> parts, String mix) => Isolate.run(() async {
+        JwPub.mix = mix;
+        return _press(await _eachSaid('', OwnPages.pack(JwPub.at(path, const {})), parts, const {}, all: true));
+      });
+  static Future<List<Para>> _eachSaid(String key, OwnPages p, List<({int document, String title})> parts, Map<int, String> paths, {bool all = false}) async {
+    final out = <Para>[];
+    for (final c in parts) {
+      try {
+        out.addAll(_saying(key, c.document, c.title, await p.article(c.document, paths[c.document] ?? '')));
+      } catch (_) {
+        // One part that can't be read isn't all of it, in a file of one's own.
+        // One of jw.org's is tried again another time.
+        if (all) rethrow;
+      }
+    }
+    return out;
+  }
+
+  static Future<(Uint8List, Uint8List)> _pressedPages(List<(int, String, Uint8List, bool)> pages) => Isolate.run(() => _press([
+        for (final (document, title, b, plain) in pages) ..._saying('', document, title, Article.read(document, utf8.decode(plain ? b : ZLibDecoder(raw: true).convert(b)))),
+      ]));
+
+  static (Uint8List, Uint8List) _press(List<Para> all) {
+    final by = <int, List<Object?>>{};
+    for (final p in all) {
+      ((by[p.document] ??= [p.document, p.title, <Object?>[]])[2]! as List).add([p.paragraph, p.text]);
+    }
+    return (Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode([...by.values])))), Pairs.of(all.map((p) => p.text)));
+  }
+
+  /// Beside the words of each: which words follow which in it.
+  static File _pairs(String words) => File('${words.substring(0, words.length - 3)}.pairs');
 
   /// Older ones that were opened before Ark kept their words, and his own files.
   Future<void> catchUp() async {
@@ -155,14 +198,14 @@ extension Telling on Shelf {
     final files = [for (final (key, path) in await _kept()) if (where == null || where(key)) path]..sort();
     final seen = <String>{};
     var all = <Told>[];
-    // Three at once, and only for what was asked last: not for every letter.
+    // Two at once, and only for what was asked last: not for every letter.
     final no = where == null ? ++_telling : 0;
-    for (var i = 0; i == 0 || i < files.length; i += 480) {
+    for (var i = 0; i == 0 || i < files.length; i += 600) {
       if (where == null) {
         await _turn;
         if (no != _telling) return;
       }
-      final now = Future.wait([for (var j = i; j == 0 || j < min(files.length, i + 480); j += 160) _beside(files.sublist(j, min(files.length, j + 160)), j == 0 ? recent : const [], asked, most)]);
+      final now = Future.wait([for (var j = i; j == 0 || j < min(files.length, i + 600); j += 300) _beside(files.sublist(j, min(files.length, j + 300)), j == 0 ? recent : const [], asked, most)]);
       if (where == null) _turn = now.then((_) {}, onError: (_) {});
       for (final more in await now) {
         all = [...all, for (final t in more) if (seen.add('${t.para.publication} ${t.para.document} ${t.para.paragraph ?? t.para.text}')) t];
@@ -191,6 +234,17 @@ extension Telling on Shelf {
         }
         for (final path in files) {
           try {
+            // Nearly all of them can't have it, and say so without being unpacked.
+            final pairs = _pairs(path), known = pairs.existsSync() ? pairs.readAsBytesSync() : null;
+            if (known != null && Pairs.whole(known)) {
+              if (!Pairs.may(known, asked)) continue;
+            } else {
+              // From an Ark that didn't make them yet, and only this once.
+              final all = [for (final d in jsonDecode(utf8.decode(gzip.decode(File(path).readAsBytesSync()))) as List) for (final b in (d as List)[2] as List) (b as List)[1] as String];
+              try {
+                pairs.writeAsBytesSync(Pairs.of(all));
+              } catch (_) {} // no room: it goes without
+            }
             final text = utf8.decode(gzip.decode(File(path).readAsBytesSync()));
             if (!likely(text)) continue;
             final key = _keyOf(path);
@@ -219,5 +273,68 @@ extension Telling on Shelf {
       if (n > top) (top, best) = (n, b);
     }
     return best;
+  }
+}
+
+/// Which words stand next to each other in a publication, in a few thousand
+/// bytes: whether a sentence can be in it is seen without reading it. It may
+/// say yes wrongly, never no.
+abstract final class Pairs {
+  static int _mix(String a, String b) {
+    var h = 0x811c9dc5;
+    for (final s in [a, ' ', b]) {
+      for (var i = 0; i < s.length; i++) {
+        h = ((h ^ s.codeUnitAt(i)) * 0x01000193) & 0xffffffff;
+      }
+    }
+    h ^= h >> 15;
+    h = (h * 0x2c1b3c6d) & 0xffffffff;
+    return h ^ h >> 13;
+  }
+
+  // The last word may be half typed, so the one that follows counts by how it begins.
+  static String _start(String w) => w.length > 3 ? w.substring(0, 3) : w;
+
+  static Uint8List of(Iterable<String> texts) {
+    final all = <int>{};
+    for (final t in texts) {
+      var before = '';
+      for (final w in wordsIn(t)) {
+        all
+          ..add(_mix(w.word, ''))
+          ..add(_mix('', _start(w.word)));
+        if (before.isNotEmpty) all.add(_mix(before, _start(w.word)));
+        before = w.word;
+      }
+    }
+    var size = 64;
+    while (size < all.length) {
+      size *= 2;
+    }
+    final out = Uint8List(size);
+    for (final h in all) {
+      for (final n in _at(h, size)) {
+        out[n >> 3] |= 1 << (n & 7);
+      }
+    }
+    return out;
+  }
+
+  static List<int> _at(int h, int size) => [h & size * 8 - 1, (h * 0x9e3779b1 >> 7) & size * 8 - 1];
+  static bool whole(Uint8List b) => b.length >= 64 && b.length & b.length - 1 == 0;
+
+  /// See [tells]: what has to be there for it to find [asked].
+  static bool may(Uint8List b, List<String> asked) {
+    bool has(int h) => _at(h, b.length).every((n) => b[n >> 3] & 1 << (n & 7) != 0);
+    final n = asked.length;
+    // A last word of a letter or two is only ever whole.
+    final words = [for (final (i, w) in asked.indexed) has(i == n - 1 && w.length > 2 ? _mix('', _start(w)) : _mix(w, ''))];
+    final pairs = [for (var i = 1; i < n; i++) words[i - 1] && words[i] && has(_mix(asked[i - 1], _start(asked[i])))];
+    if (n < 5) return words.every((x) => x) && (n < 2 || pairs.any((x) => x));
+    var run = 1, best = 1;
+    for (final p in pairs) {
+      best = max(best, run = p ? run + 1 : 1);
+    }
+    return best >= 6 || best >= 3 && words.where((x) => x).length >= n * .75;
   }
 }

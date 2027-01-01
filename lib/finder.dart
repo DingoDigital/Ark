@@ -278,7 +278,8 @@ class _LinkFinderState extends State<LinkFinder> {
   int _dugAt = 0;
   void _dug() {
     final d = ark.delve;
-    if (_closed || d.done == _dugAt || d.busy && d.done - _dugAt < 12 && d.done > _dugAt) return;
+    // Less and less often: each time everything is looked through.
+    if (_closed || d.done == _dugAt || d.busy && d.done < _dugAt * 2 + 12 && d.done > _dugAt) return;
     _dugAt = d.done;
     _tell(again: true);
   }
@@ -323,7 +324,7 @@ class _LinkFinderState extends State<LinkFinder> {
       return;
     }
     try {
-      await shelf.lookInto(publication);
+      await shelf.lookInto(publication, now: true);
       await for (final t in shelf.told(q, where: (k) => k == catalogued(publication), most: 12)) {
         if (_closed || n != _insides) return;
         setState(() => _inside = t);
@@ -387,9 +388,9 @@ class _LinkFinderState extends State<LinkFinder> {
         final (s, y) = left[i++];
         try {
           if (y == 0) {
-            await shelf.full('$s|0');
+            await shelf.hands.take(() => shelf.full('$s|0'));
           } else {
-            _years['$s|$y'] = await shelf.year(s, y);
+            _years['$s|$y'] = await shelf.hands.take(() => shelf.year(s, y));
           }
           if (_closed) return;
         } on NotOffered {

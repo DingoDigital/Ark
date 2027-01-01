@@ -8,6 +8,7 @@ import 'package:archive/archive.dart' hide ZLibDecoder;
 
 import '../jw/place.dart';
 import 'article.dart';
+import 'hands.dart';
 import 'jwpub.dart';
 import 'own.dart';
 import 'pdf.dart';
@@ -24,11 +25,22 @@ typedef Para = ({String publication, int document, String title, int? paragraph,
 /// the part of the file that's being read crosses the network, and it's kept
 /// for next time (docs/READER.md). Public text only; nothing of yours is here.
 class Shelf {
-  Shelf(this.folder, {Future<Uint8List> Function(Uri, {int? from, int? to})? get}) : _get = get ?? _web;
+  Shelf(this.folder, {Future<Uint8List> Function(Uri, {int? from, int? to})? get}) : _ask = get ?? _web;
   final String folder;
-  final Future<Uint8List> Function(Uri, {int? from, int? to}) _get;
+  final Future<Uint8List> Function(Uri, {int? from, int? to}) _ask;
+
+  /// Never more than four things asked of jw.org at once, whatever was tapped.
+  final _asking = Hands(most: 4);
+  Future<Uint8List> _get(Uri u, {int? from, int? to}) => _asking.take(() => _ask(u, from: from, to: to));
   final _open = <String, Future<Volume>>{};
   final _pages = <String, Future<Article>>{};
+
+  /// For everything nobody is waiting for.
+  final hands = Hands();
+
+  /// Goes up whenever something here came, went or was read: what's worked out
+  /// from all of it holds until then.
+  int _turns = 0;
 
   /// Files added on this device, and how to read one. They're never fetched,
   /// never counted in [room], and never tidied away.
@@ -82,7 +94,7 @@ class Shelf {
         await a.drain<void>();
         // 400 is its answer to a name it doesn't know.
         if (a.statusCode == 404 || a.statusCode == 400) throw const NotOffered();
-        throw ShelfError('jw.org answered ${a.statusCode}. Try again in a moment.');
+        throw NotNow(a.statusCode);
       }
       final all = BytesBuilder(copy: false);
       await a.timeout(const Duration(seconds: 20)).forEach(all.add);
@@ -90,7 +102,7 @@ class Shelf {
     } on ShelfError {
       rethrow;
     } catch (_) {
-      throw const ShelfError('No connection to jw.org. What you opened before still opens.');
+      throw const NoLine();
     }
   }
 
@@ -136,6 +148,7 @@ class Shelf {
   }
 
   Future<void> _drop(String key) async {
+    _turns++;
     forget(key);
     for (final f in [File('${_dir(key)}/index.json'), _pack(key), File('${_pack(key).parent.path}/pub.db')]) {
       try {
@@ -301,6 +314,10 @@ class Shelf {
     now.then((_) {}, onError: (_) {
       open.remove(key);
     }); // so trying again tries again
+    // Going over thousands of pages mustn't keep them all in memory.
+    while (identical(open, _pages) && open.length > 40) {
+      open.remove(open.keys.first);
+    }
     return now;
   }
 
@@ -489,6 +506,7 @@ class Shelf {
     final f = File('${_dir(v.key)}/$name');
     if (await f.exists()) {
       f.setLastModified(DateTime.now()).ignore(); // so the oldest go first
+      _turns++;
       return f.readAsBytes();
     }
     Future<Uint8List> part(Volume v) async => _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()), v._base);
@@ -523,6 +541,8 @@ class Shelf {
   static var _nth = 0;
   Future<void> _keep(File f, List<int> bytes) async {
     if (_shut) return;
+    _turns++;
+    _grown += bytes.length;
     final now = _write(f, bytes);
     _writing.add(now);
     try {
@@ -601,6 +621,28 @@ class Shelf {
     return Uint8List.sublistView(b, skip, skip + length);
   }
 
+  /// Many parts of the zip at once. What lies close together is fetched in one
+  /// go: each time it's asked wakes the radio, and there are twenty pages in an
+  /// issue. Still packed.
+  Future<Map<String, (Uint8List, bool)>> _packedParts(Uri u, int size, Map<String, List<int>> parts, int zero) async {
+    final all = parts.entries.toList()..sort((a, b) => a.value[0].compareTo(b.value[0])), out = <String, (Uint8List, bool)>{};
+    int end(List<int> p) => min(size, p[0] + 30 + p[3] + 300 + p[1]);
+    for (var i = 0; i < all.length;) {
+      final from = all[i].value[0];
+      var j = i + 1, to = end(all[i].value);
+      while (j < all.length && all[j].value[0] - to < 40000 && end(all[j].value) - from < 3000000) {
+        to = max(to, end(all[j++].value));
+      }
+      final b = await _get(u, from: zero + from, to: zero + to - 1);
+      for (final MapEntry(key: name, value: p) in all.sublist(i, j)) {
+        final at = p[0] - from, skip = at + 30 + (b[at + 26] | b[at + 27] << 8) + (b[at + 28] | b[at + 29] << 8);
+        out[name] = (skip + p[1] <= b.length ? Uint8List.sublistView(b, skip, skip + p[1]) : await _packedPart(u, size, p, zero), p[2] == 0);
+      }
+      i = j;
+    }
+    return out;
+  }
+
   /// How much is kept, in bytes.
   Future<int> kept() async {
     var n = 0;
@@ -612,11 +654,17 @@ class Shelf {
   }
 
   /// Drops what was read longest ago until the rest fits in [room].
-  Future<void> tidy() async {
+  /// Going over every file is a lot of work with many of them, so after the
+  /// first time only once there's a good deal more.
+  Future<void> tidy({bool sure = false}) async {
+    if (!sure && _grown < 20000000) return;
+    _grown = 0;
     if (!await Directory(folder).exists()) return;
     await _tidy((f) => !f.contains(_inWords), room);
     await _tidy((f) => f.contains(_inWords), roomForWords);
   }
+
+  int _grown = 20000000;
 
   static final _inWords = RegExp(r'[/\\]words[/\\]');
 
@@ -628,6 +676,7 @@ class Shelf {
     var over = all.fold(0, (n, f) => n + f.$2.size) - room * 1000000;
     for (final (f, s) in all) {
       if (over <= 0) break;
+      _turns++;
       await f.delete();
       over -= s.size;
     }
@@ -637,6 +686,7 @@ class Shelf {
     _open.clear();
     _pages.clear();
     _years = null;
+    _turns++;
     if (await Directory(folder).exists()) await Directory(folder).delete(recursive: true);
   }
 
@@ -656,7 +706,18 @@ class Shelf {
   }
 
   /// The titles in everything that's here: whatever was opened before.
-  Future<List<Titled>> titles() async {
+  Future<List<Titled>> titles() => _lately(#titles, _titled);
+
+  /// What [f] found before, if nothing changed here since.
+  Future<T> _lately<T>(Symbol what, Future<T> Function() f) async {
+    if (_found[what] case (final int at, final T had) when at == _turns) return had;
+    final at = _turns, now = await f();
+    _found[what] = (at, now as Object);
+    return now;
+  }
+
+  final _found = <Symbol, (int, Object)>{};
+  Future<List<Titled>> _titled() async {
     final out = <Titled>[];
     if (!await Directory(folder).exists()) return out;
     await for (final d in Directory(folder).list()) {
@@ -681,7 +742,8 @@ class Shelf {
   Index<Para>? _passages;
 
   /// The words of the articles read here lately, paragraph by paragraph.
-  Future<Index<Para>> passages({int most = 200}) async {
+  Future<Index<Para>> passages() => _lately(#passages, _passed);
+  Future<Index<Para>> _passed({int most = 200}) async {
     final files = <(DateTime, String)>[], names = {for (final t in await titles()) if (t.document != null) '${t.publication} ${t.document}': t.title};
     if (await Directory(folder).exists()) {
       await for (final f in Directory(folder).list(recursive: true)) {
@@ -873,6 +935,16 @@ class Meeting {
 class ShelfError implements Exception {
   const ShelfError(this.message);
   final String message;
+}
+
+/// There's no connection just now.
+class NoLine extends ShelfError {
+  const NoLine() : super('No connection to jw.org. What you opened before still opens.');
+}
+
+/// jw.org is there and doesn't want to answer just now.
+class NotNow extends ShelfError {
+  const NotNow(int status) : super('jw.org answered $status. Try again in a moment.');
 }
 
 /// jw.org's list has nothing of it that Ark can read.

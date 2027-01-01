@@ -102,7 +102,8 @@ class _FindPageState extends State<FindPage> {
 
   void _dug() {
     final d = ark.delve;
-    if (d.done == _dugAt || d.busy && d.done - _dugAt < 12 && d.done > _dugAt) return;
+    // Less and less often: each time everything is looked through.
+    if (d.done == _dugAt || d.busy && d.done < _dugAt * 2 + 12 && d.done > _dugAt) return;
     _dugAt = d.done;
     _sayings(again: true);
   }

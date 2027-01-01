@@ -176,6 +176,19 @@ class Native {
     return r == null ? null : (now: r['now']! as double, best: r['best']! as double, saver: r['saver'] == true);
   }
 
+  /// Whether the device is sparing its battery, or a PC's is nearly empty.
+  Future<bool> sparing() async {
+    if (!Platform.isWindows) return (await rate())?.saver ?? false;
+    final at = calloc<Uint8>(12);
+    try {
+      final ok = DynamicLibrary.open('kernel32.dll').lookupFunction<Int32 Function(Pointer<Uint8>), int Function(Pointer<Uint8>)>('GetSystemPowerStatus')(at);
+      // Plugged in or not, how full in percent (255: no battery), its battery saver.
+      return ok != 0 && at[0] != 1 && (at[3] == 1 || at[2] < 20);
+    } finally {
+      calloc.free(at);
+    }
+  }
+
   /// Whether Ark's screen is kept out of the recent apps, and on Android out of screenshots.
   Future<void> private(bool on) async => phone ? _line.invokeMethod<void>('private', on) : null;
 

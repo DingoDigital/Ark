@@ -21,6 +21,7 @@ class Covers {
   final _asked = <String, ({Completer<void> done, Set<Object> by})>{};
   final _seen = <String>[], _ahead = <String>[];
   int _busy = 0;
+  bool _early = false;
 
   Uint8List? of(String publication) => _kept[publication];
 
@@ -63,10 +64,22 @@ class Covers {
   }
 
   void _next() {
-    while (_busy < 2 && (_seen.isNotEmpty || _ahead.isNotEmpty)) {
+    while (_busy < 2 && _seen.isNotEmpty) {
       _busy++;
-      _fetch(_seen.isNotEmpty ? _seen.removeLast() : _ahead.removeAt(0));
+      _fetch(_seen.removeLast()).whenComplete(() {
+        _busy--;
+        _next();
+      });
     }
+    // What nobody looks at yet waits for its turn with everything else.
+    if (_early || _seen.isNotEmpty || _ahead.isEmpty) return;
+    _early = true;
+    shelf.hands.take(() async {
+      if (_ahead.isNotEmpty) await _fetch(_ahead.removeAt(0));
+    }).whenComplete(() {
+      _early = false;
+      _next();
+    });
   }
 
   Future<void> _fetch(String p) async {
@@ -89,9 +102,7 @@ class Covers {
     }
     _asked.remove(p);
     _now.remove(p);
-    _busy--;
     job.done.complete();
-    _next();
   }
 }
 

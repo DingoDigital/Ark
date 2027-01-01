@@ -255,13 +255,13 @@ class _BiblesState extends State<_Bibles> {
   }
 
   Future<void> _pick(String code) async {
-    if (_going != null) return;
+    // Several can be asked for; the last one is what's read in.
     setState(() {
       _going = code;
       _wrong = null;
     });
     final wrong = await widget.ark.readIn(code, box: widget.box);
-    if (!mounted) return;
+    if (!mounted || _going != code) return;
     if (wrong == null) return Navigator.of(context).pop();
     setState(() {
       _going = null;
@@ -284,7 +284,7 @@ class _BiblesState extends State<_Bibles> {
                   clipBehavior: Clip.antiAlias,
                   child: Line(
                     title: name,
-                    under: _going == code && ark.fetching != null ? 'Downloading… ${(ark.fetching! * 100).round()}%' : under,
+                    under: ark.bibleWaits(code) ? 'Waits for its turn' : ark.bibleComes(code) ? 'Downloading… ${(ark.fetching! * 100).round()}%' : under,
                     end: code == now ? Icon(Icons.check_rounded, color: look.accent) : code.isEmpty || kept.contains(code) ? null : Icon(Icons.download_rounded, size: 20, color: look.quiet),
                     onTap: () => _pick(code),
                   ),

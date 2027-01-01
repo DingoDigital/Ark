@@ -28,7 +28,7 @@ class _DelveListState extends State<DelveList> {
     return ListenableBuilder(
       listenable: d,
       builder: (context, _) => ListView(padding: const EdgeInsets.fromLTRB(20, 0, 20, 16), children: [
-        Text('Ark can find a sentence in any of these once it has their words. It fetches them from jw.org, and goes on while you do something else. Pictures aren\'t fetched.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet)),
+        Text('Ark can find a sentence in any of these once it has their words. It fetches them from jw.org, and goes on while you do something else in Ark. Ask for as much as you like: it\'s done bit by bit. Pictures aren\'t fetched.', style: TextStyle(fontSize: 14, height: 1.45, color: look.quiet)),
         const SizedBox(height: 8),
         for (final s in _all)
           Padding(
@@ -90,6 +90,7 @@ class DelveBar extends StatelessWidget {
               ? const SizedBox.shrink()
               : Padding(padding: const EdgeInsets.fromLTRB(4, 6, 4, 6), child: Text(d.wrong, style: TextStyle(fontSize: 14, color: look.ink)))
           : Row(children: [
+              if (d.wrong.isNotEmpty) Expanded(child: Text(d.wrong, style: TextStyle(fontSize: 13, color: look.quiet))) else
               Expanded(child: ClipRRect(borderRadius: BorderRadius.circular(3), child: LinearProgressIndicator(minHeight: 6, value: d.done / (d.all == 0 ? 1 : d.all), color: look.accent, backgroundColor: look.some))),
               Padding(padding: const EdgeInsets.only(left: 12), child: Text('${d.done} of ${d.all}', style: TextStyle(fontSize: 13, color: look.quiet))),
               TextButton(onPressed: d.stop, child: const Text('Stop')),

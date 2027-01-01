@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 
 import 'ark.dart';
+import 'reader/hands.dart';
 import 'vault/change.dart';
 import 'vault/keys.dart';
 import 'vault/relay.dart';
@@ -176,9 +177,18 @@ class Clouds extends ChangeNotifier {
     unawaited(_clear(at).then((_) {}, onError: (_) {}));
   }
 
-  /// Brings the sound here. Says what's wrong, or null.
-  Future<String?> fetch(Recorded c) async {
-    if (ark.vault.holds(c.file) || going.containsKey(c.id)) return null;
+  /// Brings the sound here. Says what's wrong, or null. Each is whole in memory
+  /// till it's here, so as many as are asked for come two at a time; the one
+  /// he wants to hear [now] goes first.
+  Future<String?> fetch(Recorded c, {bool now = false}) {
+    if (now) _hands.hurry(c.id);
+    if (_coming[c.id] == null && !ark.vault.holds(c.file) && has(c.id)) _step(c.id, false, 0);
+    return _coming[c.id] ??= _hands.take<String?>(() async => _closed ? null : await _fetch(c), key: c.id, first: now).whenComplete(() => _coming.remove(c.id));
+  }
+
+  final _hands = Hands(), _coming = <String, Future<String?>>{};
+  Future<String?> _fetch(Recorded c) async {
+    if (ark.vault.holds(c.file)) return null;
     final cloud = _of(ark.records['audio/${c.id}']);
     if (cloud == null || cloud['on'] != true) return 'The sound of this recording is on ${ark.nameOf(c.on)}, and not in the cloud.';
     final at = (cloud['at']! as List).cast<int>(), parts = _fetched[c.id] ??= List.filled(at.length, null);
