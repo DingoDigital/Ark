@@ -521,7 +521,7 @@ class Shelf {
     final f = File('${_dir(v.key)}/$name');
     if (await f.exists()) {
       f.setLastModified(DateTime.now()).ignore(); // so the oldest go first
-      if (name.endsWith('.xhtml') && !_passagesOf.contains('${v.key.replaceAll('|', '-')}/$name')) _turns++;
+      if (name.endsWith('.xhtml') && !_lastRead.contains('${v.key.replaceAll('|', '-')}/$name')) _turns++;
       return f.readAsBytes();
     }
     Future<Uint8List> part(Volume v) async => _part(v._url, v._size, v._parts[inside] ?? (throw const NotOffered()), v._base);
@@ -535,7 +535,7 @@ class Shelf {
     }
     try {
       await _keep(f, bytes);
-    } on FileSystemException catch (_) {} // it's read all the same, and kept another time
+    } on NoRoom catch (_) {} // it's read all the same, and kept another time
     return bytes;
   }
 
@@ -563,6 +563,8 @@ class Shelf {
     _writing.add(now);
     try {
       await now;
+    } on FileSystemException {
+      throw const NoRoom();
     } finally {
       _writing.remove(now);
     }
@@ -793,6 +795,7 @@ class Shelf {
     if (_passages != null && _passagesOf == paths.join()) return _passages!;
     final (all, pile) = paths.isEmpty ? (const <Para>[], Pile(const [])) : await _readAll(paths, names);
     _passagesOf = paths.join();
+    _lastRead = {for (final p in paths) p.split(RegExp(r'[/\\]')).reversed.take(2).toList().reversed.join('/')};
     return _passages = Index.of(all, pile);
   }
 
@@ -807,6 +810,7 @@ class Shelf {
       });
 
   String _passagesOf = '';
+  var _lastRead = const <String>{};
   static Future<(List<Para>, Pile)> _readAll(List<String> paths, Map<String, String> names) => Isolate.run(() {
         final out = <Para>[], groups = <int>[];
         for (final (n, path) in paths.indexed) {
@@ -983,6 +987,11 @@ class Meeting {
 class ShelfError implements Exception {
   const ShelfError(this.message);
   final String message;
+}
+
+/// This device can't keep it. Asking again right away doesn't help.
+class NoRoom extends ShelfError {
+  const NoRoom() : super('There\'s no room left on this device.');
 }
 
 /// There's no connection just now.

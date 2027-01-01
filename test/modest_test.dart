@@ -183,6 +183,19 @@ void main() {
     expect(d.done, 3);
   });
 
+  test('a full device: nothing is fetched for nothing, and it goes on once there is room', () async {
+    final s = Seen(dir.path), d = delve(s);
+    final inTheWay = File('${dir.path}/publications')..writeAsStringSync('');
+    await d.start((name: 'some', all: issues(30)));
+    await until(() => d.wrong.isNotEmpty);
+    expect(d.wrong, contains('no room'));
+    expect((d.busy, d.done), (true, 0));
+    expect(s.asked, lessThan(20));
+    inTheWay.deleteSync();
+    await until(() => !d.busy);
+    expect(d.done, 30);
+  });
+
   test('hundreds opened: only the last few stay in memory, and one that is looked for now does not wait', () async {
     final s = Seen(dir.path);
     for (final k in issues(80)) {

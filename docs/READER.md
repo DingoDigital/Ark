@@ -43,9 +43,12 @@ Reading says how many fit.
 - `article.dart` turns a page into blocks. `data-pid` is the backup's
   `BlockIdentifier`; the file's name holds the `DocumentId`.
 - `week()` finds the workbook and Watchtower article of a date.
-- The words of what was read are kept apart (`words/`, 200 MB), so a remembered sentence is found (`told.dart`: most of its
-  words, near each other, in any order; three threads). His own files' words only in memory. `delve.dart` fetches more when he asks:
-  a magazine is about 0.4 MB and 2.6 s, 35 KB of it stays.
+- The words of what was read are kept apart (`words/`, never tidied away: he asked for them), so a remembered sentence is found
+  (`told.dart`: most of its words, near each other, in any order). Beside each lies a `.pairs`: which words, twos and threes are
+  in it, in 32 or 64 KB. So most are never unpacked, the likeliest come first, and it stops once nothing better can come.
+  It may say yes wrongly, never no (`test/modest_test.dart`). His own files' words only in memory. `delve.dart` fetches more
+  when he asks: a magazine is 4 requests and about 0.4 MB, 35 KB of words and its `.pairs` stay.
+- At most four requests to jw.org at once, and everything nobody waits for goes through `hands`: see NOTES, "Battery".
 - Not every publication is offered as EPUB: those open in JW Library.
 - `ARK_BIBLE=1 flutter test test/reader` tries it on the real jw.org.
 

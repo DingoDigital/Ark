@@ -143,10 +143,10 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   @override
   void initState() {
     super.initState();
-    ark.awake.always(this, true);
+    _stay();
     _scroll.addListener(_look);
     // Another app in front brings the bars back.
-    _life = AppLifecycleListener(onResume: () {
+    _life = AppLifecycleListener(onHide: () => _on ? _note() : null, onResume: () {
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky).ignore();
       _beat.value++;
     });
@@ -159,7 +159,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
 
   @override
   void dispose() {
-    ark.awake.always(this, false);
+    ark.awake.long(this, null);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).ignore();
     _tick?.cancel();
     _roll.dispose();
@@ -173,12 +173,17 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
 
   late final AppLifecycleListener _life;
 
+  /// The screen: half an hour while it only lies ready, and as long as the talk
+  /// can take once the clock runs.
+  void _stay() => ark.awake.long(this, _on ? _most : const Duration(minutes: 30));
+  Duration get _most => Duration(hours: 2, seconds: _whole.round());
+
   /// Where it was when it was left, or when the device gave up in the middle.
   ({double gone, List<double> spent, double off})? _was;
   DateTime _noted = DateTime(2000);
   void _note() {
     _noted = DateTime.now();
-    ark.choose('talk now $_id', jsonEncode({'gone': _gone.round(), 'left': _noted.millisecondsSinceEpoch, 'spent': [for (final s in _spent) s.round()], 'off': _scroll.hasClients ? _scroll.offset.round() : 0})).ignore();
+    ark.chooseQuietly('talk now $_id', jsonEncode({'gone': _gone.round(), 'left': _noted.millisecondsSinceEpoch, 'spent': [for (final s in _spent) s.round()], 'off': _scroll.hasClients ? _scroll.offset.round() : 0})).ignore();
   }
 
   void _resume() {
@@ -216,7 +221,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     _rolled = t;
     if (_touched || _turning || !_scroll.hasClients || d > .5) return;
     final p = _scroll.position;
-    if (p.isScrollingNotifier.value || p.pixels >= p.maxScrollExtent) return;
+    if (p.pixels >= p.maxScrollExtent) return _roll.stop(); // _look starts it again, if he goes back
+    if (p.isScrollingNotifier.value) return;
     // 1 is about two lines a minute, 10 about twenty.
     _scroll.jumpTo(min(p.maxScrollExtent, p.pixels + d * _rolls * 2 * _letters * _apart / 60));
   }
@@ -238,6 +244,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   /// Which point is being read: the last one that has come into the upper part
   /// of the screen.
   void _look() {
+    if (_on && _rolls > 0 && !_roll.isActive && _scroll.position.extentAfter > 1) _rollOn();
     final view = _view.currentContext?.findRenderObject();
     if (view is! RenderBox || !view.hasSize) return;
     final line = view.localToGlobal(Offset(0, view.size.height * .4)).dy;
@@ -258,6 +265,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     _count();
     _at = at;
     _beat.value++;
+    if (_on) _note();
   }
 
   // One tap at a time: the microphone can take a moment.
@@ -271,6 +279,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       });
       _tick?.cancel();
       _rollOn();
+      _stay();
       _note();
       if (_recording && ark.tape.now == Taping.on) await ark.tape.hold();
       return;
@@ -291,12 +300,15 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       _last = _before;
     });
     _rollOn();
+    _stay();
     _tick = Timer.periodic(const Duration(milliseconds: 250), (_) {
       _count();
       _warn();
       // The clock shows whole seconds: no more drawing than that.
       if (_shown != (_shown = _gone.floor())) _beat.value++;
-      if (DateTime.now().difference(_noted).inSeconds >= 10) _note();
+      // It's only for when the device gives up in the middle. A clock that was
+      // forgotten isn't written down for ever.
+      if (DateTime.now().difference(_noted).inSeconds >= 30 && _gone < _most.inSeconds) _note();
     });
   }
 

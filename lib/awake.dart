@@ -11,8 +11,9 @@ import 'ark.dart';
 class Awake {
   Awake(this.ark);
   final Ark ark;
-  final _open = <Object>{}, _always = <Object>{};
-  DateTime _last = DateTime.now();
+  final _open = <Object>{}, _long = <Object, Duration>{};
+  DateTime Function() now = DateTime.now;
+  late DateTime _last = now();
   Timer? _end;
   bool on = false;
 
@@ -21,21 +22,33 @@ class Awake {
 
   void hold(Object page, bool open) {
     if (open ? !_open.add(page) : !_open.remove(page)) return;
-    if (open && _open.length == 1) {
-      GestureBinding.instance.pointerRouter.addGlobalRoute(_touch);
-      HardwareKeyboard.instance.addHandler(_key);
-    } else if (_open.isEmpty) {
-      GestureBinding.instance.pointerRouter.removeGlobalRoute(_touch);
-      HardwareKeyboard.instance.removeHandler(_key);
-    }
-    if (open) _last = DateTime.now();
+    if (open) _last = now();
     look();
   }
 
-  /// For a page the screen may never go dark on, whatever was chosen: while a
-  /// talk is given nobody touches it for a long time.
-  void always(Object page, bool open) {
-    if (open ? _always.add(page) : _always.remove(page)) look();
+  /// For a page the screen stays on for longer, whatever was chosen: while a
+  /// talk is given nobody touches it. Until nothing was touched for [most];
+  /// null lets go. Left open on a table, that goes dark too.
+  void long(Object page, Duration? most) {
+    if (most == null ? _long.remove(page) == null : _long[page] == most) return;
+    if (most != null) {
+      _long[page] = most;
+      _last = now();
+    }
+    look();
+  }
+
+  bool _hears = false;
+  void _hear(bool on) {
+    if (on == _hears) return;
+    _hears = on;
+    if (on) {
+      GestureBinding.instance.pointerRouter.addGlobalRoute(_touch);
+      HardwareKeyboard.instance.addHandler(_key);
+    } else {
+      GestureBinding.instance.pointerRouter.removeGlobalRoute(_touch);
+      HardwareKeyboard.instance.removeHandler(_key);
+    }
   }
 
   void _touch(PointerEvent _) => touched();
@@ -45,16 +58,17 @@ class Awake {
   }
 
   void touched() {
-    _last = DateTime.now();
-    if (!on && _open.isNotEmpty && minutes > 0) look();
+    _last = now();
+    if (!on && _hears) look();
   }
 
   /// After a touch, a page that opened or closed, or another choice.
   void look() {
     _end?.cancel();
     _end = null;
-    final left = Duration(minutes: minutes) - DateTime.now().difference(_last), a = _open.isNotEmpty && minutes > 0 && left > Duration.zero, stay = a || _always.isNotEmpty;
-    if (a) _end = Timer(left + const Duration(seconds: 1), look);
+    _hear(_open.isNotEmpty || _long.isNotEmpty);
+    final most = [if (_open.isNotEmpty) Duration(minutes: minutes), ..._long.values].fold(Duration.zero, (a, b) => a > b ? a : b), left = most - now().difference(_last), stay = most > Duration.zero && left > Duration.zero;
+    if (stay) _end = Timer(left + const Duration(seconds: 1), look);
     if (stay == on) return;
     on = stay;
     ark.native.awake(on).onError((_, _) {});

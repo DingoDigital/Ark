@@ -22,6 +22,10 @@ Build the branch before every push to `main`: two tries of 0.15.2 stopped at the
  TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
 (the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
+**0.15.4** (CHANGELOG 114) is ready on the working branch and waits for his word.
+
+## The deep dive on battery and efficiency, in short (0.15.4)
+Numbers and what is left: being written up.
 ## The two deep dives of 2027-01-01, in short (0.15.2)
 **Years of use, and nothing lost or moved.** Goal: every note, highlight, tag, bookmark and answer ends up once, newest, in place.
 A simulator with an outside record (`test/years.dart`) found faults in most early runs; now 218 of 220 runs of 60 days are

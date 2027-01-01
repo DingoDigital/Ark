@@ -292,7 +292,19 @@ How each area works and why. Read the section before changing it.
 - The light fades over 90 minutes before sunset and 45 after sunrise, on a light Ark
   only. It's one coloured rectangle multiplied over the app: no second picture of it.
 - `KeepsAwake`: pages to read or write hold the screen on, till nothing was touched for
-  10 minutes (Reading).
+  10 minutes (Reading). A talk: 30 minutes, and 2 hours more than it takes once the clock runs (`long`).
+
+## Battery (`lib/reader/hands.dart`)
+He may ask for as much as he likes; nothing is refused, and he needn't know what's heavy.
+- `Hands`: two things at a time, in order; what somebody waits for goes first and gets a place of its own. With the battery
+  saver on one at a time, with as long a rest after each. In a pocket nothing new is begun. The shelf has one, recordings another.
+  A job in it never waits for another one in the same `Hands`: that's for ever.
+- What was asked for is remembered (`look into`, `bibles wanted`, `cloud down`, `cloud up`) and comes by itself: after a lost
+  connection less and less often, and after Ark was closed. What can't work (no room, damaged) isn't tried for ever.
+- A list like that lives in memory and is written from there: read, changed and written back, two at once lose one.
+- Nothing ticks that isn't seen: no timer by the minute away from the screen, no redrawing for what hasn't changed (`Player.what`).
+- New work in bulk goes through `hands`; a new timer gets a line in `test/idle_test.dart`. What's measured: `MEASURE=1 flutter test
+  --plain-name measure test/modest_test.dart`.
 
 ## Browse (`lib/browse.dart`)
 - Reads the last backup of each JW Library: favourites and files. Its pictures are only

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import '../recount.dart';
 import 'change.dart';
@@ -53,7 +54,7 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
     final then = DateTime.fromMillisecondsSinceEpoch(last['made']! as int), month = vault.now().add(const Duration(days: 30));
     if (!made.isAfter(then) && !(then.isAfter(month) && made.isBefore(month))) return const Intake(IntakeResult.older);
   }
-  var before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
+  var before = last == null ? const <String, Map<String, Object?>>{} : await _opened(await vault.file(last['holding']! as String));
   var knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
   holding = _times(holding, (k) => before[k]);
 
@@ -62,7 +63,7 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   // Did it restore what Ark last made for it? Nobody can tell us, but it
   // shows: it then holds things only that file could have given it.
   if (vault.local('handed $source') case final Map<String, Object?> h) {
-    final handed = _read(await vault.file(h['holding']! as String)), as = _times(holding, (k) => handed[k]);
+    final handed = await _opened(await vault.file(h['holding']! as String)), as = _times(holding, (k) => handed[k]);
     if (_restored(as, handed, before)) {
       before = handed;
       holding = as;
@@ -162,8 +163,8 @@ bool _stranger(Vault vault, String source, Map<String, Object?> last, Holding be
 Future<bool> stranger(Vault vault, {required String source, required Holding holding}) async {
   final last = vault.local('source $source') as Map<String, Object?>?;
   if (last == null) return false;
-  final then = DateTime.fromMillisecondsSinceEpoch(last['made']! as int).subtract(const Duration(days: 1)), before = _read(await vault.file(last['holding']! as String));
-  final handed = switch (vault.local('handed $source')) { final Map<String, Object?> h => _read(await vault.file(h['holding']! as String)), _ => const <String, Map<String, Object?>>{} };
+  final then = DateTime.fromMillisecondsSinceEpoch(last['made']! as int).subtract(const Duration(days: 1)), before = await _opened(await vault.file(last['holding']! as String));
+  final handed = switch (vault.local('handed $source')) { final Map<String, Object?> h => await _opened(await vault.file(h['holding']! as String)), _ => const <String, Map<String, Object?>>{} };
   return holding.entries.any((e) => e.key.startsWith('note/') && !before.containsKey(e.key) && !handed.containsKey(e.key) && (DateTime.tryParse('${e.value['created']}')?.isBefore(then) ?? false));
 }
 
@@ -191,7 +192,7 @@ Future<void> takeLater(Vault vault, {required String source, required Holding ho
   final knowing = (last['knowing']! as Map).cast<String, int>(), who = '${vault.device}.$source', now = {for (final e in holding.entries) if (_since(e.key) case final String s when last[s] != true) e.key: e.value};
   final edits = [for (final e in now.entries) _edit(e.key, e.value)];
   await vault.write(edits, by: source, knowing: knowing, ours: false, local: {
-    'source $source': {...last, 'answers': true, 'lists': true, 'holding': await vault.keepFile(_write({..._read(await vault.file(last['holding']! as String)), ...now})), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
+    'source $source': {...last, 'answers': true, 'lists': true, 'holding': await vault.keepFile(_write({...await _opened(await vault.file(last['holding']! as String)), ...now})), 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   });
 }
 
@@ -259,7 +260,7 @@ extension NoDifference on Difference {
 }
 
 Future<Difference> difference(Vault vault, {required String source, required Holding holding}) async {
-  final last = vault.local('source $source') as Map<String, Object?>?, before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
+  final last = vault.local('source $source') as Map<String, Object?>?, before = last == null ? const <String, Map<String, Object?>>{} : await _opened(await vault.file(last['holding']! as String));
   holding = _times(_times(holding, (k) => _said(vault.records[k])), (k) => before[k]);
   var notes = 0, marks = 0, added = 0, changed = 0, gone = 0;
   final sift = OldWords.sift(vault.records);
@@ -280,4 +281,7 @@ Future<Difference> difference(Vault vault, {required String source, required Hol
 }
 
 List<int> _write(Holding h) => gzip.encode(utf8.encode(canonical(h)));
+
+/// Beside the screen: every note of a JW Library is in it.
+Future<Holding> _opened(List<int> bytes) => Isolate.run(() => _read(bytes));
 Holding _read(List<int> bytes) => (jsonDecode(utf8.decode(gzip.decode(bytes))) as Map<String, Object?>).map((k, v) => MapEntry(k, v! as Map<String, Object?>));

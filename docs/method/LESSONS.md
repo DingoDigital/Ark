@@ -117,6 +117,12 @@ The rest is in `METHOD.md`, "Talking with Luca".
   that shares no code with the app, one number per run, compared after every step, found in hours what
   Luca would have found in months. Everything random comes from that number (new ids too), or a fault can't
   be looked at again. (Ark, `test/years.dart`.)
+- Battery: count wake-ups per hour (idle and hidden), most things at once, requests and processor time, not "it feels light".
+  Then every list, queue and timer: what if it's 3,000, what if it's hidden, what if it fails for ever? (Ark: playing a sound
+  drew the screen at every frame, the same as in Duel; a page left open kept the screen on; a full cloud was asked again and again.)
+- Measure a search with ordinary words too. Ark's looked 40 times faster with rare words, and hardly at all with common ones.
+- A list kept on disk that's read, changed and written back: two at the same moment lose one. Keep it in memory, write from there.
+- `whenComplete(() => map.remove(key))` on a map of futures gives back that very future, and waits for itself for ever: use braces.
 - Shown at once, saved a moment later: ask what happens if the saving fails and the page is closed.
   (Ark showed it, and lost it on closing.)
 

@@ -289,3 +289,5 @@
    (`lib/wrong.dart`, `test/wrong_test.dart`, `test/full_disk_test.dart`).
 113. [x] 2027-01-01 (0.15.3). A backup from the new JW Library: read, made and compared. Times written another way are no change; "Android" is asked about
    once (`test/january_test.dart`).
+114. [x] 2027-01-01 (0.15.4). "deep dive: battery life and efficiency": any amount may be asked for, and it's done bit by bit; what was asked for is
+   remembered and goes on by itself (`lib/reader/hands.dart`, NOTES "Battery", `test/modest_test.dart`, `test/idle_test.dart`, `test/sound_test.dart`).

@@ -654,10 +654,10 @@ class Ark extends ChangeNotifier {
   /// quietly; what can't be read now is tried again another time.
   Future<void> recount({bool again = false}) {
     if (again) _recounted.clear();
-    return _recounting ??= _recount().whenComplete(() => _recounting = null);
+    return _recounting ??= _recount(again).whenComplete(() => _recounting = null);
   }
 
-  Future<void> _recount() async {
+  Future<void> _recount(bool again) async {
     if (_vault == null) return;
     final old = OldWords(records);
     for (final MapEntry(key: at, value: marks) in old.places.entries) {
@@ -665,7 +665,7 @@ class Ark extends ChangeNotifier {
       final place = Place.parse(at);
       if (place.document == null) continue;
       try {
-        final a = await shelf.article(await shelf.open(place.publication), place.document!);
+        final a = await shelf.hands.take(() async => shelf.article(await shelf.open(place.publication), place.document!), first: again);
         await _write(old.edits(at, {for (final b in a.blocks) if (b.pid case final n? when b.runs.isNotEmpty) n: (text: b.text, skip: b.skip)}, counting.count), null);
       } catch (_) {
         // No connection, or a file that's on another device: the next start,
@@ -1476,6 +1476,7 @@ class Ark extends ChangeNotifier {
     _away = native.phone;
     // In a pocket nothing is fetched that can wait.
     _shelf?.hands.resting = _away;
+    if (_away) _bibleAgain?.cancel();
     if (_vault != null) clouds.resting = _away;
     if (_vault != null) tape.unseen = true;
     final waits = (_soon?.isActive ?? false) || _vault?.tail != null;
@@ -1630,6 +1631,8 @@ class Ark extends ChangeNotifier {
 
   /// Choices for this device alone.
   T choice<T>(String name, T usual) => _vault != null && vault.local('choice $name') is T ? vault.local('choice $name') as T : usual;
+  /// What no page shows, such as how far a clock is: nothing is drawn for it.
+  Future<void> chooseQuietly(String name, Object value) => vault.write(const [], local: {'choice $name': value});
   Future<void> choose(String name, Object value) async {
     await _keep({'choice $name': value});
     _tellWords();
@@ -1827,7 +1830,16 @@ class Ark extends ChangeNotifier {
     _keep({'bibles wanted': [..._biblesWanted]}).ignore();
   }
 
+  String _bibleLater() {
+    _bibleAgain?.cancel();
+    if (!_away && !_closed) _bibleAgain = Timer(Duration(minutes: 1 << min(5, _bibleMisses++)), _bringBibles);
+    return 'No connection. The Bible comes once there is one.';
+  }
+
+  Timer? _bibleAgain;
+  int _bibleMisses = 0;
   void _bringBibles() {
+    _bibleAgain?.cancel();
     for (final code in _vault == null ? const <String>[] : [..._biblesWanted]) {
       keptBibles.contains(code) ? _wantBible(code, false) : fetchBible(code).ignore();
     }
@@ -1841,6 +1853,7 @@ class Ark extends ChangeNotifier {
   bool bibleComes(String code) => _fetchingNow == code && fetching != null;
   String? _fetchingNow;
   Future<String?> _fetchBible(String which) async {
+    if (_vault != null && !_biblesWanted.contains(which)) return null; // not after all
     _fetchingNow = which;
     fetching = 0;
     notifyListeners();
@@ -1850,6 +1863,11 @@ class Ark extends ChangeNotifier {
         fetching = p;
         notifyListeners();
       }, which);
+      if (_vault != null && !_biblesWanted.contains(which)) {
+        await Bible.drop(folder!, which);
+        return null;
+      }
+      _bibleMisses = 0;
       if (which == bibleCode || which == boxCode) _bibles[which] = got;
       _refs.clear();
       unawaited(_learnBibles().onError((_, _) {}));
@@ -1860,9 +1878,15 @@ class Ark extends ChangeNotifier {
       _wantBible(which, false);
       return 'jw.org doesn\'t have the Bible in that language as text yet.';
     } on IOException catch (e) {
-      if (e is FileSystemException) return 'There\'s no room for it on this device.';
-      return 'No connection. The Bible comes once there is one.';
+      if (e is FileSystemException) {
+        _wantBible(which, false);
+        return 'There\'s no room for it on this device.';
+      }
+      return _bibleLater();
+    } on TimeoutException {
+      return _bibleLater();
     } catch (_) {
+      _wantBible(which, false);
       return 'The Bible couldn\'t be downloaded. Check the connection and try again.';
     } finally {
       fetching = _fetchingNow = null;
@@ -1889,6 +1913,7 @@ class Ark extends ChangeNotifier {
     _soon?.cancel();
     _came?.cancel();
     _later?.cancel();
+    _bibleAgain?.cancel();
     _delve?.dispose();
     clouds.close();
     updates.dispose();

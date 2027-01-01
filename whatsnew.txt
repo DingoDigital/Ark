@@ -1,4 +1,4 @@
-Ready for the new JW Library of January 2027.
-Its backups no longer count every note as changed.
-Every Android device is now only called "Android" there: Ark asks whose backup it is, and remembers.
-Closing Ark finishes what it was writing.
+Easier on the battery, above all while a recording plays and while Ark isn't on the screen.
+Ask for as many downloads as you like: they come bit by bit, and go on by themselves after a lost connection.
+Finding a sentence takes far less work.
+A talk left open on the table lets the screen go dark after half an hour.

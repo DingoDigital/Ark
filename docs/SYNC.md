@@ -106,6 +106,8 @@ mixes undo, tags, bookmarks and restores. Run both after any change to `lib/vaul
 - Taking one out brings the sound here first. `DELETE ?n=` clears its letters; **the Worker that's live can't yet** (405: the
   sealed letters stay, `on` is false, `tidy` tries again each time Ark opens) until `relay/deploy.sh` is run with Luca's OK.
 - The notes' box never deletes: every device counts on all letters. Older Arks ignore `cloud`, so no new format.
+- Coming here, each piece waits sealed in `coming/` till all are there. Without a connection they come later by themselves. Full:
+  smaller ones still go up, the rest waits till something is taken out.
 
 ## Adding a device by QR (`lib/vault/join.dart`)
 - Either side shows the code, the one with the camera scans it. The code holds only

@@ -86,6 +86,35 @@ void main() {
     expect(ark.awake.on, isFalse);
   });
 
+  testWidgets('left open on a table the screen goes dark, sooner if the clock doesn\'t run', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false), a = ark.awake, page = Object();
+    var now = DateTime(2027);
+    a.now = () => now;
+    Future<void> wait(Duration d) async {
+      now = now.add(d);
+      await t.pump(d);
+    }
+
+    a.long(page, const Duration(minutes: 30));
+    await wait(const Duration(minutes: 29));
+    expect(a.on, isTrue);
+    a.touched();
+    await wait(const Duration(minutes: 29));
+    expect(a.on, isTrue);
+    await wait(const Duration(minutes: 2));
+    expect(a.on, isFalse);
+    a.touched();
+    expect(a.on, isTrue);
+    a.long(page, const Duration(hours: 3)); // the clock runs
+    await wait(const Duration(hours: 2, minutes: 50));
+    expect(a.on, isTrue);
+    await wait(const Duration(minutes: 20));
+    expect(a.on, isFalse);
+    a.touched();
+    a.long(page, null);
+    expect(a.on, isFalse);
+  });
+
   testWidgets('a talk goes on where it was left, with the times and the look that were chosen', (t) async {
     final ark = await open(t, const Size(390, 844), samples: false);
     await t.runAsync(() async {

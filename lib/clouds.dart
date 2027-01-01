@@ -37,7 +37,7 @@ class Clouds extends ChangeNotifier {
   final trouble = <String, String>{};
   final _stop = <String>{};
   Store? _store;
-  Timer? _again;
+  Timer? _again, _full;
   bool _busy = false, _closed = false, _away = false;
   int _misses = 0;
 
@@ -97,7 +97,9 @@ class Clouds extends ChangeNotifier {
   set resting(bool on) {
     _away = on;
     _hands.resting = on;
-    if (on) _again?.cancel();
+    if (!on) return;
+    _again?.cancel();
+    _full?.cancel();
   }
 
   void _later() {
@@ -110,6 +112,7 @@ class Clouds extends ChangeNotifier {
   Future<void> go() async {
     if (_closed) return;
     _again?.cancel();
+    _full?.cancel();
     _bring();
     if (_busy || _waiting.isEmpty) return;
     _busy = true;
@@ -140,7 +143,7 @@ class Clouds extends ChangeNotifier {
           trouble[id] = 'The cloud is full';
         }
         // Until something is taken out; another device may do that as well.
-        _again = Timer(const Duration(hours: 6), go);
+        _full = Timer(const Duration(hours: 6), go);
       }
     } catch (e) {
       if (_closed) return;
@@ -396,6 +399,7 @@ class Clouds extends ChangeNotifier {
   void close() {
     _closed = true;
     _again?.cancel();
+    _full?.cancel();
     _hang();
   }
 }

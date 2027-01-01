@@ -116,7 +116,7 @@ class Delve extends ChangeNotifier {
       } on ShelfError catch (e) {
         // No connection: the rest would fail as well. It's asked less and less,
         // and goes on by itself. One that jw.org won't give is left in the end.
-        final again = e is NoLine || e is NotNow && (_refused[k] = (_refused[k] ?? 0) + 1) < 4;
+        final again = e is NoLine || e is NoRoom || e is NotNow && (_refused[k] = (_refused[k] ?? 0) + 1) < 4;
         if (again && !_gone && _seams.isNotEmpty) {
           _queue.add(k);
           _pause(e);
@@ -139,7 +139,7 @@ class Delve extends ChangeNotifier {
 
   void _pause(ShelfError e) {
     if (_again != null) return;
-    wrong = e is NoLine ? 'No connection to jw.org. It goes on by itself once there is one.' : '${e.message.replaceFirst(' Try again in a moment.', '')} It goes on by itself.';
+    wrong = e is NoRoom ? '${e.message} It goes on once there is.' : e is NoLine ? 'No connection to jw.org. It goes on by itself once there is one.' : '${e.message.replaceFirst(' Try again in a moment.', '')} It goes on by itself.';
     _again = Timer(waits * (1 << _misses.clamp(0, 6)), () {
       back();
       if (!_gone) notifyListeners();
