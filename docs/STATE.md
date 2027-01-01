@@ -37,7 +37,7 @@ Waits for him:
 1. Settings, JW Library, "Test it" on the Surface: does the folder reading work?
 2. Settings, Appearance on the phone: how many pictures a second. Tell the hub.
 3. A new highlight made in Ark, restored in JW Library: on the same words?
-4. After 2027-01-01: a fresh backup from each device (`tool/inspect_backup.py`).
+4. A fresh backup from the Surface too (the Android one of 2027-01-01 is checked), and one restore of Ark's file into the new JW Library.
 5. A restore file through the share menu: is JW Library in the list?
 6. A real playlist from one device to another: does it arrive whole?
 7. A coloured note on a whole article, restored in JW Library: does it show the
@@ -104,8 +104,7 @@ Moved from the session "JW Library backup automation" to the Ark session.
   can read JW Library's folder).
 
 ## Open (on the planner)
-- JW Library gets a big overhaul on 2027-01-01: a fresh backup from each
-  device afterwards, before format-specific code.
+- JW Library's overhaul of 2027-01-01: Android checked (`docs/FORMAT.md`); Windows and a restore still to see.
 
 ## Not in the repo, on purpose
 - Luca's backup (`UserdataBackup_2026-12-28_<device>.jwlibrary`): it was

@@ -5,10 +5,9 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 
 ## Roadblocks
 
-0. **JW Library's big overhaul, 2027-01-01.** It may change the backup
-   format, the share options or how restore works. Format code stays in one
-   module; nothing format-specific is built until a post-update backup has
-   been checked (planner: "Check JW Library's big update").
+0. **JW Library's big overhaul, 2027-01-01.** Checked with an Android backup from that day: still
+   schema 16, and Ark reads and writes it (`docs/FORMAT.md`, "Since January 2027"). Still to see: Windows,
+   iPhone, and a restore into the new app.
 1. **JW Library can't be written to from outside (Android).** Its data is
    private to it. Ark can't put the merged data back silently: JW Library
    has to restore a file, one tap ("Restore") each time. Getting data out
@@ -66,7 +65,7 @@ Newest at the top of each list. Choices for Luca are also on the planner.
 
 ## To find out (needs Luca's devices)
 
-- What the Jan 1 overhaul changed (a fresh backup from each device).
+- What the Jan 1 overhaul changed on Windows and iPhone (a fresh backup from each).
 - How bookmarks behave across devices (slot clashes) once merged.
 - Where JW Library for Windows keeps `userData.db`: "Test it" in Settings, JW
   Library, on the Surface says so.

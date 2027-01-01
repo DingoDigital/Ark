@@ -33,25 +33,35 @@ Future<T> underWay<T>(BuildContext context, Future<T> Function() work) async {
 /// Takes in a backup: checks it, asks what must be asked, says what changed.
 Future<void> takeBackup(BuildContext context, Ark ark, Uint8List bytes) async {
   try {
-    final b = await underWay(context, () => Ark.look(bytes));
+    var (b, known) = await underWay(context, () async {
+      final b = await Ark.look(bytes);
+      return (b, await ark.whose(b));
+    });
     if (!context.mounted) return;
-    final known = ark.sources.where((s) => s.id == b.source).firstOrNull;
     final here = Platform.isAndroid ? 'This phone' : Platform.isIOS ? 'This device' : 'This PC';
     var ours = known?.ours;
-    if (ours == null) {
-      ours = await pop<bool>(
+    if (known != null) {
+      b = b.as(known.id, known.name);
+    } else {
+      // Its name may say nothing: then it's one of those that are known, or new.
+      final all = ark.sources, mine = all.where((s) => s.ours).length;
+      final to = await pop<(Opened, bool)>(
         context: context,
         builder: (context) => AlertDialog(
           scrollable: true,
           title: const Text('Whose backup is this?'),
-          content: Text('It was made by JW Library on "${b.name}". Ark asks this once.', style: const TextStyle(height: 1.45)),
+          content: Text(all.isEmpty ? 'It was made by JW Library on "${b.name}". Ark asks this once.' : 'The file only says "${b.name}". Choose the JW Library it\'s from, so that Ark knows what was deleted there.', style: const TextStyle(height: 1.45)),
+          actionsOverflowButtonSpacing: 6,
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Another device')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(here)),
+            TextButton(onPressed: () => Navigator.pop(context, (ark.unknown(b), false)), child: Text(all.any((s) => !s.ours) ? 'A new device' : 'Another device')),
+            for (final s in all.where((s) => !s.ours)) OutlinedButton(onPressed: () => Navigator.pop(context, (b.as(s.id, s.name), false)), child: Text(s.name)),
+            if (mine == 0) FilledButton(onPressed: () => Navigator.pop(context, (ark.unknown(b), true)), child: Text(here)),
+            for (final s in all.where((s) => s.ours)) FilledButton(onPressed: () => Navigator.pop(context, (b.as(s.id, s.name), true)), child: Text(mine == 1 ? here : '$here (${s.name})')),
           ],
         ),
       );
-      if (ours == null || !context.mounted) return;
+      if (to == null || !context.mounted) return;
+      (b, ours) = to;
     }
     var done = await underWay(context, () => ark.take(b, ours: ours!));
     if (!context.mounted) return;

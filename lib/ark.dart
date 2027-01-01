@@ -66,14 +66,20 @@ enum Stage { starting, fresh, needsKey, open, failed }
 
 /// A backup that was opened and checked, but not taken in yet.
 class Opened {
-  const Opened(this.bytes, this.name, this.made, this.holding);
+  const Opened(this.bytes, this.name, this.made, this.holding, [this._id, this.called]);
   final Uint8List bytes;
   final String name;
   final DateTime made;
   final Holding holding;
 
-  /// Which JW Library it is, by its device's name.
-  String get source => sourceOf(name);
+  /// Which JW Library it is: the one Luca said, or by its device's name.
+  String get source => _id ?? sourceOf(name);
+  final String? _id;
+
+  /// What the file calls its device, if it goes by another name here. Since
+  /// January 2027 every Android one is "Android".
+  final String? called;
+  Opened as(String id, String name) => Opened(bytes, name, made, holding, id, called ?? this.name);
 }
 
 String sourceOf(String name) => 'jw${[for (final b in const DartSha256().hashSync(utf8.encode(name)).bytes.take(5)) b.toRadixString(16).padLeft(2, '0')].join()}';
@@ -994,6 +1000,21 @@ class Ark extends ChangeNotifier {
             Source(e.key, name, DateTime.fromMillisecondsSinceEpoch(made), DateTime.fromMillisecondsSinceEpoch(taken), raw, ours),
       ]..sort((a, b) => a.ours == b.ours ? a.name.compareTo(b.name) : a.ours ? -1 : 1);
 
+  /// Which JW Library [b] is from, if that's certain. Null: Luca has to say.
+  Future<Source?> whose(Opened b) async {
+    final said = ((vault.local('jw called') as Map?)?[b.name] as List?) ?? const [], all = sources.where((s) => s.id == b.source || said.contains(s.id));
+    final fits = [for (final s in all) if (!await stranger(vault, source: s.id, holding: b.holding)) s];
+    return fits.length == 1 ? fits.single : null;
+  }
+
+  /// A new JW Library, under a name that isn't taken yet.
+  Opened unknown(Opened b) {
+    for (var n = 1;; n++) {
+      final name = n == 1 ? b.name : '${b.name} $n', id = sourceOf(name);
+      if (!sources.any((s) => s.id == id || s.name == name)) return b.as(id, name);
+    }
+  }
+
   /// Reads and checks a backup. Throws a [BackupError] that says what's wrong.
   static Future<Opened> look(Uint8List bytes) async {
     final (name, made, holding) = await Isolate.run(() {
@@ -1089,7 +1110,9 @@ class Ark extends ChangeNotifier {
         final all = _sources;
         final done = await takeIn(vault, source: b.source, made: b.made, holding: b.holding, sure: sure, ours: ours, also: () async {
           await _keepMedia(b.bytes);
+          final said = (vault.local('jw called') as Map?)?.cast<String, Object?>() ?? const <String, Object?>{};
           return {
+            if (b.called case final c?) 'jw called': {...said, c: {...?(said[c] as List?), b.source}.toList()},
             'sources': {..._sources, b.source: {'name': b.name, 'made': b.made.millisecondsSinceEpoch, 'taken': DateTime.now().millisecondsSinceEpoch, 'raw': await vault.keepFile(b.bytes), 'ours': ours, 'was': ?_rawOf(all[b.source])}},
           };
         });

@@ -55,28 +55,28 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   }
   var before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
   var knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
+  holding = _times(holding, (k) => before[k]);
 
   var used = false;
 
   // Did it restore what Ark last made for it? Nobody can tell us, but it
   // shows: it then holds things only that file could have given it.
   if (vault.local('handed $source') case final Map<String, Object?> h) {
-    final handed = _read(await vault.file(h['holding']! as String));
-    if (_restored(holding, handed, before)) {
+    final handed = _read(await vault.file(h['holding']! as String)), as = _times(holding, (k) => handed[k]);
+    if (_restored(as, handed, before)) {
       before = handed;
+      holding = as;
       knowing = (h['knowing']! as Map).cast<String, int>();
       used = true;
     }
   }
+  holding = _times(holding, (k) => before.containsKey(k) ? null : _said(vault.records[k]));
 
   // JW Library tidies unused places away; that is no deletion.
   // Nor is it one if this isn't the same JW Library going on: an iPhone calls
   // itself only "iPhone", and there can be two. Then it has notes that were
   // there before the last backup, yet weren't in it and that Ark never saw.
-  final then = last == null ? null : DateTime.fromMillisecondsSinceEpoch(last['made']! as int).subtract(const Duration(days: 1));
-  // Or it once came from here, was missing the last time, and is there again.
-  bool strange(String k) => vault.records[k] == null || !vault.records[k]!.gone && vault.records[k]!.writers.containsKey('${vault.device}.$source');
-  final other = then != null && holding.entries.any((e) => e.key.startsWith('note/') && !before.containsKey(e.key) && strange(e.key) && (DateTime.tryParse('${e.value['created']}')?.isBefore(then) ?? false));
+  final other = last != null && _stranger(vault, source, last, before, holding);
   final missing = other ? const <String>[] : [for (final k in before.keys) if (!holding.containsKey(k) && !k.startsWith('place/')) k];
   // With a note its tags go too. They aren't said to be taken off: if the note
   // stays after all, because it was written in elsewhere, it keeps them.
@@ -147,6 +147,37 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   });
   return Intake(IntakeResult.done, notes: notes, marks: marks, same: same, added: added, changed: changed, missing: missing, cameBack: cameBack);
 }
+
+bool _stranger(Vault vault, String source, Map<String, Object?> last, Holding before, Holding holding) {
+  final then = DateTime.fromMillisecondsSinceEpoch(last['made']! as int).subtract(const Duration(days: 1));
+  // Or it once came from here, was missing the last time, and is there again.
+  bool strange(String k) => vault.records[k] == null || !vault.records[k]!.gone && vault.records[k]!.writers.containsKey('${vault.device}.$source');
+  return holding.entries.any((e) => e.key.startsWith('note/') && !before.containsKey(e.key) && strange(e.key) && (DateTime.tryParse('${e.value['created']}')?.isBefore(then) ?? false));
+}
+
+/// Whether [holding] is from another JW Library than the one known as [source]:
+/// it has notes from before that one's last backup that weren't in it, and that
+/// no file from Ark brought there. Stricter than [_stranger], since here a doubt
+/// costs only a question.
+Future<bool> stranger(Vault vault, {required String source, required Holding holding}) async {
+  final last = vault.local('source $source') as Map<String, Object?>?;
+  if (last == null) return false;
+  final then = DateTime.fromMillisecondsSinceEpoch(last['made']! as int).subtract(const Duration(days: 1)), before = _read(await vault.file(last['holding']! as String));
+  final handed = switch (vault.local('handed $source')) { final Map<String, Object?> h => _read(await vault.file(h['holding']! as String)), _ => const <String, Map<String, Object?>>{} };
+  return holding.entries.any((e) => e.key.startsWith('note/') && !before.containsKey(e.key) && !handed.containsKey(e.key) && (DateTime.tryParse('${e.value['created']}')?.isBefore(then) ?? false));
+}
+
+/// The same moment can be written in more than one way, and the JW Library of
+/// January 2027 wrote all of them anew. That's no change: here it gets the way
+/// it's written in what it is compared with. To the second: the rest it drops.
+Holding _times(Holding now, Map<String, Object?>? Function(String key) was) => {
+      for (final MapEntry(:key, :value) in now.entries)
+        key: key.startsWith('note/') && was(key) != null
+            ? {for (final f in value.entries) f.key: const {'created', 'modified'}.contains(f.key) && _second(f.value) != null && _second(f.value) == _second(was(key)![f.key]) ? was(key)![f.key] : f.value}
+            : value,
+    };
+int? _second(Object? t) => switch (DateTime.tryParse('$t')) { final d? => d.millisecondsSinceEpoch ~/ 1000, _ => null };
+Map<String, Object?>? _said(Record? r) => r == null ? null : {'created': r['created'], 'modified': r['modified']};
 
 /// Which of the things Ark learned later [key] is.
 String? _since(String key) => switch (key.substring(0, key.indexOf('/'))) { 'answer' => 'answers', 'list' || 'listed' => 'lists', _ => null };
@@ -229,6 +260,7 @@ extension NoDifference on Difference {
 
 Future<Difference> difference(Vault vault, {required String source, required Holding holding}) async {
   final last = vault.local('source $source') as Map<String, Object?>?, before = last == null ? const <String, Map<String, Object?>>{} : _read(await vault.file(last['holding']! as String));
+  holding = _times(_times(holding, (k) => _said(vault.records[k])), (k) => before[k]);
   var notes = 0, marks = 0, added = 0, changed = 0, gone = 0;
   final sift = OldWords.sift(vault.records);
   for (final MapEntry(:key, value: now) in holding.entries) {

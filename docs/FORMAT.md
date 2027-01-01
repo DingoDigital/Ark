@@ -77,6 +77,17 @@ Things worth knowing:
   in an export; easiest is to copy the `sqlite_master` SQL of the version
   being written.
 
+## Since January 2027
+
+Seen in an Android backup of the new JW Library (2027-01-01):
+- The manifest says `"version": 2` (was 1), and `creationDate` ends in `Z`. Schema and `user_version` stay 16.
+- A table more, `_sqlx_migrations`, with one row ("initial schema"); `sqlite_stat1` and `4` as well.
+- Every time in `Note` was written anew as `…:ss.000Z`. The same moment written another way is no
+  change (`_times` in `lib/vault/intake.dart`).
+- `deviceName` is only "Android", whatever the device. Ark asks which JW Library it's from when it
+  isn't certain (`Ark.whose`), and remembers what it was told.
+- Ark's file for it keeps all that as it came. Not yet tried: restoring one into the new app.
+
 ## Restoring
 
 Opening a `.jwlibrary` in JW Library offers a restore, which **replaces all

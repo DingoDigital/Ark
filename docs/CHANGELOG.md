@@ -287,3 +287,5 @@
 111. [x] 2027-01-01 (0.15.2). "do your suggested deep dive": years of use, and nothing lost or moved (`docs/STATE.md`, `docs/SYNC.md`).
 112. [x] 2027-01-01 (0.15.2). "do another one on a topic you come up with": what Ark does and says when something goes wrong
    (`lib/wrong.dart`, `test/wrong_test.dart`, `test/full_disk_test.dart`).
+113. [x] 2027-01-01. A backup from the new JW Library: read, made and compared. Times written another way are no change; "Android" is asked about
+   once (`test/january_test.dart`). On the working branch.
