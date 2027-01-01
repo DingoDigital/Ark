@@ -1,9 +1,9 @@
 node_modules/
 dist/
 build/
-android/
-ios/
-windows/
+/android/
+/ios/
+/windows/
 test-results/
 playwright-report/
 .wrangler/

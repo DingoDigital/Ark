@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.14)
+project(sound_code_library VERSION 1.0.0 LANGUAGES CXX)
+add_library(sound_code SHARED "sound_code.cpp")
+set_target_properties(sound_code PROPERTIES OUTPUT_NAME "sound_code" CXX_STANDARD 17)
+target_compile_definitions(sound_code PRIVATE UNICODE _UNICODE NOMINMAX)
+target_link_libraries(sound_code PRIVATE mfplat mfreadwrite mfuuid shlwapi ole32)
+set(sound_code_bundled_libraries $<TARGET_FILE:sound_code> PARENT_SCOPE)
