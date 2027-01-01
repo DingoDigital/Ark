@@ -306,4 +306,6 @@
 124. [~] "a seamless way to be editing a note while being able to navigate elsewhere": Take it along, the editor in a small window over every page (`lib/along.dart`).
 125. [~] "add more animations… like the highlight being drawn": another colour flows over a highlight and one that's taken off is wiped away (`Strokes`), a tick is written (`Tick`), a bookmark drops in (`Drop`), a verse flies into the study beside or over the page (`lib/flight.dart`).
 126. [~] No Scripture bubble under + in the format bar: the link button does both (words or a bubble).
-127. [~] Sticky notes open to read, with the same switch as studies; a reference opens, a tick ticks, neither starts the writing.
+127. [~] Sticky notes open to read: a reference opens, a tick ticks. A tap anywhere else starts the writing until it's closed. No switch (Luca: too busy).
+128. [~] A note or sticky note in a study has two looks: with everything in it (`NotePart`), or only a link (`Pin`); both in `lib/slips.dart`.
+129. [~] Planner `templates`: a new study starts from a pattern, and any study can be one (`lib/patterns.dart`).

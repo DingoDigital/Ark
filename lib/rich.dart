@@ -362,6 +362,8 @@ sealed class Part {
           return ClipPart(data);
         case 'pin':
           return data.isEmpty ? null : Pin(data);
+        case 'inside':
+          return data.isEmpty ? null : NotePart(data);
         case 'placed':
           final j = jsonDecode(data) as Map<String, Object?>, part = from(j['part']);
           double? n(String k) => switch (j[k]) { final num v when v.isFinite => v.toDouble(), _ => null };
@@ -434,6 +436,17 @@ class Newfangled extends Small {
   const Newfangled(this.op);
   @override
   final Map<String, Object?> op;
+  @override
+  String get words => '';
+}
+
+/// A note or sticky note with everything that's in it, as it is now: the other
+/// look of a [Pin].
+class NotePart extends Part {
+  const NotePart(this.id);
+  final String id;
+  @override
+  Map<String, Object?> get op => {'inside': id};
   @override
   String get words => '';
 }

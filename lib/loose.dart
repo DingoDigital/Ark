@@ -574,7 +574,7 @@ extension<T> on T {
   R let<R>(R Function(T) f) => f(this);
 }
 
-double leastOf(Part p, double em) => em * switch (p) { Picture() => 3, TablePart() => 8, ClipPart() => 12, ScrollPart() => 9, _ => 3 };
+double leastOf(Part p, double em) => em * switch (p) { Picture() => 3, TablePart() => 8, ClipPart() => 12, ScrollPart() => 9, NotePart() => 9, _ => 3 };
 
 /// Goes along the outside of what's chosen, with a point on each corner to
 /// make it larger or smaller by. Something without a fixed shape has them at

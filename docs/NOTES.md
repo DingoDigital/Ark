@@ -465,3 +465,7 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 - `Tick` (motion.dart): at rest it's an icon. What's ticked is often drawn by another element afterwards, so `Tick.by(f, id)` says which one it was.
 - `fly` (flight.dart): from where the finger came down (`lastDown`) to the bubble in the study, which stays unseen until it lands (`Lands`).
 - See it in frames: `moves` in `test/shots.dart`.
+
+## Notes in a study, and patterns
+- `Pin` is the link, `NotePart` ("inside") all of it on a line of its own. An older Ark shows that as "Made with a newer Ark" and keeps it. Chosen when it's put in (`notes opened`), changed with the small arrows on it while writing. Both show the note as it is now; points of a sticky note are ticked right there. Shared pages leave both out, as before.
+- A pattern is a setting of its own, `setting/pattern:<id>` with `name`, `rich`, `on`, so it syncs and older versions pass over it. The row is there until something is written (`_asGiven`); a pattern that was only looked at isn't kept.

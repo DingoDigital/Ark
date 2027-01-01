@@ -16,11 +16,15 @@ import 'parts.dart';
 import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
+import 'slips.dart';
 
 /// What a study holds besides words, to look at and to change: pictures,
 /// tables, and studies inside it.
 class PartView extends StatelessWidget {
-  const PartView(this.part, {super.key, required this.style, this.onChange, this.onDrop, this.home = '', this.at});
+  const PartView(this.part, {super.key, required this.style, this.onChange, this.onDrop, this.home = '', this.at, this.onLook});
+
+  /// While writing: a note the other way, all of it or only a link.
+  final VoidCallback? onLook;
 
   /// Where it stands in what's written.
   final int Function()? at;
@@ -40,7 +44,8 @@ class PartView extends StatelessWidget {
         final TablePart t => _TableView(t, style: style, onChange: onChange, onDrop: onDrop),
         final ClipPart c => Gripped.on(context, ClipCard(id: c.id, onDrop: onDrop)),
         final Bubble b => Gripped.on(context, BubbleView(b, size: style.fontSize!, at: at)),
-        final Pin p => PinView(p, size: style.fontSize!, writing: onDrop != null),
+        final Pin p => PinView(p, size: style.fontSize!, writing: onDrop != null, onLook: onLook),
+        final NotePart n => Gripped.on(context, NoteCard(n.id, style: style, writing: onDrop != null, onLook: onLook)),
         Newfangled() => Gripped.on(context, const FromNewer()),
         // It lies elsewhere on the page.
         Placed() => const SizedBox.shrink(),
@@ -60,7 +65,7 @@ class PartBuilder extends EmbedBuilder {
   bool get expanded => key != 'bubble' && key != 'pin' && key != 'placed' && key != '';
   @override
   WidgetSpan buildWidgetSpan(Widget widget) => WidgetSpan(alignment: PlaceholderAlignment.middle, child: widget);
-  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble', 'pin', 'placed']) PartBuilder(k, home: home)];
+  static List<EmbedBuilder> all(String home) => [for (final k in const ['picture', 'table', 'scroll', 'clip', 'bubble', 'pin', 'inside', 'placed']) PartBuilder(k, home: home)];
 
   @override
   Widget build(BuildContext context, EmbedContext embedContext) {
@@ -72,13 +77,24 @@ class PartBuilder extends EmbedBuilder {
       c.replaceText(at, 1, with_ ?? '', TextSelection.collapsed(offset: at));
     }
 
-    final style = embedContext.textStyle, view = PartView(part, style: style, home: home, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
+    final VoidCallback? turn = switch (part) {
+      Pin(:final id) => () {
+          final at = node.documentOffset;
+          c.replaceText(at, c.document.toPlainText().substring(at + 1).startsWith(' ') ? 2 : 1, '', TextSelection.collapsed(offset: at));
+          // Under the line it stood in.
+          c.updateSelection(TextSelection.collapsed(offset: c.document.toPlainText().indexOf('\n', at)), ChangeSource.local);
+          insertPart(c, NotePart(id));
+        },
+      NotePart(:final id) => () => put(blockOf(Pin(id))),
+      _ => null,
+    };
+    final style = embedContext.textStyle, view = PartView(part, onLook: turn, style: style, home: home, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => put(null));
     final page = FlowPage.of(context);
     if (page != null && part is! Pin) {
       final loose = page.loose;
       return Lifted(
         loose: loose,
-        child: Gripped(make: (child) => Grip(loose: loose, part: part, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => page.control!.unplace(node.documentOffset), child: child), child: PartView(part, style: style, home: home, at: () => node.documentOffset, onDrop: () => put(null))),
+        child: Gripped(make: (child) => Grip(loose: loose, part: part, at: () => node.documentOffset, onChange: (p) => put(blockOf(p)), onDrop: () => page.control!.unplace(node.documentOffset), child: child), child: PartView(part, onLook: turn, style: style, home: home, at: () => node.documentOffset, onDrop: () => put(null))),
       );
     }
     // Only its name goes along under the finger, except for a bubble or a pin.
@@ -102,6 +118,7 @@ class _Carried extends StatelessWidget {
         child: switch (part) {
           Picture() => const Pill('Picture', icon: Icons.image_outlined),
           TablePart() => const Pill('Table', icon: Icons.table_chart_outlined),
+          NotePart() => const Pill('Note', icon: Icons.edit_note_rounded),
           ClipPart() => const Pill('Recording', icon: Icons.graphic_eq_rounded),
           Newfangled() => const FromNewer(),
           _ => const Pill('Study', icon: Icons.history_edu_rounded),

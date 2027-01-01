@@ -1,7 +1,7 @@
-import 'package:ark/bubble.dart';
 import 'package:ark/reading.dart' show Bullet;
 import 'package:ark/motion.dart' show Tick;
 import 'package:ark/rich.dart';
+import 'package:ark/slips.dart';
 import 'package:ark/writing.dart' show PageEditor;
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' show ChangeSource, QuillController, QuillEditor;
@@ -28,6 +28,7 @@ void main() {
       await t.runAsync(() async {
         await ark.savePage('s', title: 'Order', text: 'One line\nAnother line', section: '');
         await ark.savePage('n', title: 'Remember this', text: 'x', sticky: true, colour: 3, section: '');
+        await ark.choose('notes opened', false);
       });
       await to(t, 'Notes');
       await t.tap(find.text('Order').hitTestable().first);
@@ -87,13 +88,13 @@ void main() {
       await t.tap(find.byTooltip('Delete sticky note').hitTestable());
       await settle(t);
       // Its pin is gone while reading, faint while writing, and back with it.
-      expect(find.byTooltip('Remember this'), findsNothing);
+      expect(find.widgetWithText(PinView, 'Remember this'), findsNothing);
       await t.tap(find.byTooltip('Write').hitTestable());
       await settle(t);
       await t.tap(find.byType(PinView).first);
       await settle(t);
       expect(ark.study.page('n'), isNotNull);
-      expect(find.byTooltip('Remember this'), findsOneWidget);
+      expect(find.widgetWithText(PinView, 'Remember this'), findsOneWidget);
       expect(find.byType(PageEditor), findsWidgets);
       expect(t.takeException(), isNull);
     });
@@ -125,7 +126,8 @@ void main() {
       expect(find.byType(QuillEditor), findsNothing);
       await t.binding.handlePopRoute();
       await settle(t);
-      await t.tap(find.byTooltip('Write').hitTestable());
+      // Anywhere else it does, until the note is closed.
+      await t.tapAt(t.getCenter(find.descendant(of: find.byType(PageEditor), matching: find.text('Remember'))));
       await settle(t);
       final c = writer(t), box = t.getRect(find.byType(QuillEditor));
       await t.tapAt(box.topLeft + const Offset(130, 12));
@@ -159,6 +161,66 @@ void main() {
       await settle(t, until: () => ark.study.page('n')!.rich.lines.last.block['list'] == 'checked');
       expect(find.byType(QuillEditor), findsNothing);
       expect(ark.study.page('n')!.rich.lines.map((l) => l.block['list']), ['unchecked', 'checked']);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  for (final size in [phone, surface]) {
+    testWidgets('a note stands in a study with all of it, or as a link (${size.width})', (t) async {
+      final ark = await open(t, size, samples: false, bible: true);
+      await t.runAsync(() async {
+        final two = Rich([RichLine([const Piece('See Romans 12:2', {})], const {}), RichLine([const Piece('Call them', {})], const {'list': 'unchecked'})]);
+        await ark.savePage('n', title: 'Remember this', text: two.text, rich: two.kept, sticky: true, colour: 3, section: '');
+        await ark.savePage('s', title: 'Order', text: 'One line\nAnother line', section: '');
+      });
+      await to(t, 'Notes');
+      await t.tap(find.text('Order').hitTestable().first);
+      await settle(t);
+      await t.tap(find.byTooltip('Write').hitTestable());
+      await settle(t);
+      final c = writer(t);
+      c.updateSelection(const TextSelection.collapsed(offset: 8), ChangeSource.local);
+      await t.pump();
+      await t.tap(find.byTooltip('Put something in').hitTestable());
+      await settle(t);
+      await t.ensureVisible(find.text('Sticky note').last);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Sticky note').hitTestable().last);
+      await settle(t);
+      await t.tap(find.text('With what\'s in it'));
+      await settle(t);
+      await t.tap(find.text('Remember this').hitTestable().last);
+      await settle(t);
+      final card = find.byType(NoteCard);
+      expect(find.descendant(of: card, matching: find.text('Call them', findRichText: true)), findsOneWidget);
+      expect(c.document.toPlainText(), 'One line\n\uFFFC\nAnother line\n');
+      // A point is ticked in it, and the note itself has that.
+      await t.tap(find.descendant(of: card, matching: find.byType(Tick)));
+      await settle(t, until: () => ark.study.page('n')!.rich.lines.last.block['list'] == 'checked');
+
+      await t.tap(find.byTooltip('Show only a link').hitTestable());
+      await settle(t);
+      expect(card, findsNothing);
+      expect(find.byType(PinView), findsOneWidget);
+      await t.tap(find.byTooltip('Show what\'s in it').hitTestable());
+      await settle(t);
+      expect(card, findsOneWidget);
+      expect(find.byType(PinView), findsNothing);
+      await t.pump(const Duration(seconds: 2));
+      await settle(t);
+      expect(ark.study.page('s')!.rich.parts.single, isA<NotePart>());
+
+      // Read: a reference in it opens, and the rest of it brings the note up.
+      await t.tap(find.byTooltip('Read').hitTestable());
+      await settle(t);
+      await t.tapOnText(find.textRange.ofSubstring('Romans 12:2').first);
+      await settle(t);
+      expect(find.textContaining('words stand here', findRichText: true), findsWidgets);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      await t.tap(find.descendant(of: card, matching: find.text('Remember this')));
+      await settle(t);
+      expect(find.byTooltip('Pinned in this study').hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

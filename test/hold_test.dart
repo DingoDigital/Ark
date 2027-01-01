@@ -1,11 +1,11 @@
 import 'package:ark/ark.dart';
-import 'package:ark/bubble.dart';
 import 'package:ark/jw/place.dart';
 import 'package:ark/mark_bar.dart';
 import 'package:ark/options.dart';
 import 'package:ark/parts.dart';
 import 'package:ark/reading.dart';
 import 'package:ark/writing.dart';
+import 'package:ark/slips.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
@@ -178,6 +178,8 @@ void main() {
     await t.tap(find.text('Cancel'));
     await settle(t);
     await add('Note');
+    await t.tap(find.text('Only a link'));
+    await settle(t);
     await t.tap(find.descendant(of: box, matching: find.text('Second note')));
     await settle(t);
     expect(find.descendant(of: find.byType(PinView), matching: find.text('Second note')), findsOneWidget);

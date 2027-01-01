@@ -518,7 +518,9 @@ class StickyText extends StatelessWidget {
   final Ark ark;
   final Leaf page;
 
-  void _tick(int i) {
+  void _tick(int i) => tick(ark, page, i);
+
+  static void tick(Ark ark, Leaf page, int i) {
     final rich = page.rich, l = rich.lines[i];
     rich.lines[i] = RichLine(l.pieces, {...l.block, 'list': l.block['list'] == 'checked' ? 'unchecked' : 'checked'});
     ark.savePage(page.id, text: rich.text, rich: rich.kept);
@@ -659,11 +661,11 @@ class _NotePageState extends State<NotePage> {
     final low = !pane && MediaQuery.sizeOf(context).height < 480, below = toolsUnder(context, ark) && !low;
     _sheet.under = below ? Tools.height : low ? 0 : 40;
     // Where it's narrow the place comes first: some buttons go in the menu.
-    final closes = pane || widget.cursor != null, slim = wide < (closes && widget.onWhole != null ? 420 : 350);
+    final closes = pane || widget.cursor != null, full = closes && widget.onWhole != null, slim = wide < (full ? 420 : 350), tight = wide < (full ? 470 : 400);
     final tools = Tools(sheet: _sheet, inside: true, most: ark.sheet, ark: below || low ? ark : null), more = More([
       if (slim) (Icons.palette_outlined, 'Colour', () => showOptions(context, Offset(MediaQuery.sizeOf(context).width, 60), [OptColours(_colour, (c) => _it?.paint(c), none: _it?.plain ?? n?.mark == null)]).ignore()),
       if (slim && widget.onWhole != null) (Icons.open_in_full_rounded, 'The whole screen', () => _it?.whole()),
-      if (slim && !Afloat.on(context)) (AlongButton.icon, AlongButton.name, _along),
+      if (tight && !Afloat.on(context)) (AlongButton.icon, AlongButton.name, _along),
       (Icons.drive_file_move_outlined, 'Move to another place', () => _it?.move()),
       (Icons.history_rounded, 'Earlier versions', () => _it?.versions()),
       (Icons.delete_outline_rounded, 'Delete note', () => _it?.delete()),
@@ -692,7 +694,7 @@ class _NotePageState extends State<NotePage> {
           if (!slim) PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)),
           if (!slim && widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: () => _it?.whole()),
           const BesideButton(Half.reads),
-          if (!slim) AlongButton(_along),
+          if (!tight) AlongButton(_along),
           more,
           if (pane || widget.cursor != null) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close),
         ]),

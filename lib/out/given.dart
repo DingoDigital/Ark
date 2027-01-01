@@ -120,7 +120,7 @@ Future<Given> give(Ark ark, String title, Rich rich, {List<String> about = const
         return GTable(p.rows, p.head);
       case Bubble():
         return GWords(Bit(p.name, bold: true, link: pageOf(p.to), bubble: true));
-      case ScrollPart() || ClipPart() || Pin():
+      case ScrollPart() || ClipPart() || Pin() || NotePart():
         final to = link?.call(p);
         return to == null ? null : GWords(Bit(to.$1, link: to.$2, under: true));
       case Newfangled():

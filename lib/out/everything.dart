@@ -142,7 +142,7 @@ class Everything {
     Future<void> page(String path, String title, Rich rich, List<String> about, DateTime at) async {
       final folder = path.substring(0, path.lastIndexOf('/'));
       final g = await give(ark, title, rich, about: about, link: (p) => switch (p) {
-            ScrollPart(:final id) || Pin(:final id) when _pageOf[id] != null => (names[id]!, _from(folder, _pageOf[id]!)),
+            ScrollPart(:final id) || Pin(:final id) || NotePart(:final id) when _pageOf[id] != null => (names[id]!, _from(folder, _pageOf[id]!)),
             ClipPart(:final id) when _clipOf[id] != null => (clips.firstWhere((c) => c.id == id).title, _from(folder, _clipOf[id]!)),
             _ => null,
           });

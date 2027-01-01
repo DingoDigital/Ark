@@ -783,6 +783,34 @@ void main() {
         await t.tap(find.byTooltip('Write').hitTestable().last);
         await shot(t, '$name-08f-sticky');
       });
+      await part('slips', () async {
+        await t.runAsync(() async {
+          final two = Rich.ops([{'insert': 'See Romans 12:2 before the talk.\nCall them'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Ask about Thursday'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}]);
+          await ark.savePage('sa', title: 'For the visit', text: two.text, rich: two.kept, sticky: true, colour: 1);
+          final n = Rich.ops([{'insert': 'The farmer doesn\'t dig it up to look. He waits, and he trusts the rain.\n'}]);
+          await ark.saveNote('sb', title: 'Patience is work', text: n.text, colour: 3, put: const Put(Place.verse(59, 5), block: [2, 7]));
+          final page = Rich.ops([{'insert': 'How to wait well'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'What James says about it comes first.\n'}, {'insert': const NotePart('sb').op}, {'insert': '\nThen what we do meanwhile '}, {'insert': const Pin('sa').op}, {'insert': ' and after that '}, {'insert': const Pin('sb').op}, {'insert': ' again.\n'}, {'insert': const NotePart('sa').op}, {'insert': '\nAnd the end.\n'}]);
+          await ark.savePage('sc', title: 'On patience', text: page.text, rich: page.kept);
+        });
+        await go('Notes');
+        Go.of(t.element(find.byType(NotesPage).first)).page(ark.study.page('sc'));
+        await shot(t, '$name-99-slips');
+        await t.tap(find.byTooltip('Write').hitTestable().last);
+        await shot(t, '$name-99b-slips');
+        await t.tap(find.byTooltip('Put something in').hitTestable());
+        await settle(t);
+        await t.ensureVisible(find.text('Sticky note').last);
+        await settle(t);
+        await t.tap(find.text('Sticky note').hitTestable().last);
+        await shot(t, '$name-99c-slips');
+      });
+      await part('patterns', () async {
+        await go('Notes');
+        Go.of(t.element(find.byType(NotesPage).first)).page(null);
+        await shot(t, '$name-99d-blank');
+        await t.tap(find.text('Talk').hitTestable().last);
+        await shot(t, '$name-99e-talk');
+      });
       // What moves, caught in between.
       await part('moves', () async {
         Future<void> film(String n, List<int> at) async {

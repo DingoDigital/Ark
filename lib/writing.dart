@@ -27,6 +27,7 @@ import 'motion.dart';
 import 'options.dart';
 import 'out/share.dart';
 import 'parts.dart';
+import 'patterns.dart';
 import 'player.dart';
 import 'reading.dart';
 import 'rich.dart';
@@ -1920,11 +1921,32 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   late (String, String, String?) _held;
   bool _deleted = false;
 
+  /// A new study can start from a pattern (patterns.dart), until something is
+  /// written in it.
+  late bool _starts = widget.page == null && !widget.sticky;
+  Pattern? _pattern;
+  String? _given;
+  bool get _asGiven => _given == null ? _sheet.control.document.length <= 1 : _sheet.rich.kept == _given;
+  void _start(Pattern? p) {
+    setState(() => _pattern = p);
+    p == null ? _sheet.control.replaceText(0, _sheet.control.document.length - 1, '', const TextSelection.collapsed(offset: 0)) : _sheet.put(p.rich);
+    _given = p == null ? null : _sheet.rich.kept;
+    // The first place to write.
+    final text = _sheet.control.document.toPlainText(), at = text.indexOf('\n') + 1;
+    if (p != null && at < text.length) _sheet.control.updateSelection(TextSelection.collapsed(offset: at), ChangeSource.local);
+    _sheet.focus.requestFocus();
+  }
+
+  void _pen() {
+    if (_starts && !_asGiven && mounted) setState(() => _starts = false);
+  }
+
   Ark get ark => widget.ark;
 
   @override
   void initState() {
     super.initState();
+    if (_starts) _sheet.quiet.addListener(_pen);
     _knowing = ark.records.seen;
     _held = (widget.page?.title ?? '', widget.page?.text ?? '', widget.page?.kept);
     ark.addListener(kept);
@@ -2012,15 +2034,18 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     return true;
   }
 
+  /// A note goes in with everything in it, or as a link, as was last chosen.
+  void _slip(String id) => ark.choice('notes opened', true) ? insertPart(_sheet.control, NotePart(id)) : insertBubbles(_sheet.control, [Pin(id)]);
+
   /// One that's there already, or a new one: that's pinned as soon as there's
   /// something in it.
   Future<void> _pin() async {
     final to = await pickSticky(context, ark);
     if (to == null || !mounted) return;
-    if (to.isNotEmpty) return insertBubbles(_sheet.control, [Pin(to)]);
+    if (to.isNotEmpty) return _slip(to);
     final id = Ark.newId();
     Go.of(context).sticky(null, id: id, folder: _section, onKept: () {
-      if (mounted) insertBubbles(_sheet.control, [Pin(id)]);
+      if (mounted) _slip(id);
     });
   }
 
@@ -2028,10 +2053,10 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> _note() async {
     final to = await pickNote(context, ark);
     if (to == null || !mounted) return;
-    if (to.isNotEmpty) return insertBubbles(_sheet.control, [Pin(to)]);
+    if (to.isNotEmpty) return _slip(to);
     final id = Ark.newId();
     openJot(context, ark, id: id, put: const Put(null), onKept: () {
-      if (mounted) insertBubbles(_sheet.control, [Pin(id)]);
+      if (mounted) _slip(id);
     }).ignore();
   }
 
@@ -2083,6 +2108,11 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> _talk() async {
     final p = await _now();
     if (p != null && mounted) await giveTalk(context, ark, p);
+  }
+
+  Future<void> _patternOf() async {
+    final p = await _now();
+    if (p != null && mounted) await makePattern(context, ark, p);
   }
 
   /// Its earlier versions. If one is brought back, that's what stands here.
@@ -2164,6 +2194,8 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   Future<void> Function()? job() {
     if (_deleted) return null;
     final title = _title.text.trim(), rich = _sheet.changed ? _sheet.rich : null, section = _section, fresh = _fresh;
+    // Only looked at what there is to start from.
+    if (fresh && title.isEmpty && _pattern != null && _asGiven) return null;
     if (fresh && title.isEmpty && (rich == null || rich.lines.every((l) => l.part == null && l.words.trim().isEmpty && l.pieces.every((p) => p.part == null)))) return null;
     final add = _tags.difference(_hadTags), drop = _hadTags.difference(_tags);
     if (!fresh && title == _hadTitle && rich == null && section == _hadSection && _colour == _hadColour && add.isEmpty && drop.isEmpty) return null;
@@ -2239,18 +2271,14 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
 
   Widget _switch() => ReadOrWrite(reading: _sheet.reading.value, onChanged: (r) => r ? setState(() => _sheet.reading.value = true) : _write());
 
+  /// Opened to read, so what can be tapped in it opens at once. A tap anywhere
+  /// else starts the writing, until it's closed.
   Widget _sticky(BuildContext context) {
     final reading = _sheet.reading.value, look = Look.of(context), words = noteWords(ark.noteFace, ark.noteLetters * .95, look);
     return Panel(
       colour: Color.alphaBlend(look.paper(_colour), look.card),
       padding: const EdgeInsets.fromLTRB(18, 14, 10, 8),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Transform.translate(offset: const Offset(-6, 0), child: _switch()),
-          const Spacer(),
-          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
-        ]),
-        const SizedBox(height: 10),
         Flexible(
           child: SingleChildScrollView(
             child: GestureDetector(
@@ -2275,6 +2303,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
           PaletteButton(chosen: _colour, none: true, compact: true, onPick: (c) => _set(() => _colour = c)),
           IconButton(visualDensity: VisualDensity.compact, tooltip: _section.isEmpty ? 'Put it in a folder' : folderName(_section), icon: Icon(_section.isEmpty ? Icons.create_new_folder_outlined : Icons.folder_rounded), onPressed: _folder),
           IconButton(visualDensity: VisualDensity.compact, tooltip: 'Delete sticky note', icon: const Icon(Icons.delete_outline_rounded), onPressed: _delete),
+          IconButton(visualDensity: VisualDensity.compact, tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: () => Navigator.of(context).pop()),
         ]),
       ]),
     );
@@ -2282,7 +2311,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
 
   /// The studies this sticky note is pinned in, to go there.
   List<Widget> _pinned() {
-    final mark = jsonEncode(Pin(_id).op), all = ark.study.pages.where((p) => !p.sticky && (p.kept?.contains(mark) ?? false)).take(3).toList();
+    final marks = [for (final p in [Pin(_id), NotePart(_id)]) jsonEncode(p.op)], all = ark.study.pages.where((p) => !p.sticky && marks.any((m) => p.kept?.contains(m) ?? false)).take(3).toList();
     if (all.isEmpty) return const [];
     return [
       Wrap(spacing: 6, runSpacing: 6, children: [
@@ -2321,7 +2350,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
             const BesideButton(Half.reads),
             AlongButton(_along),
             if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
-            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
+            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.dashboard_customize_outlined, 'Make a pattern of this', _patternOf), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
             if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
           ]),
         ],
@@ -2348,6 +2377,12 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
                               if (up != null) Tooltip(message: 'The study it\'s in', child: Pill(up.name, icon: Icons.subdirectory_arrow_left_rounded, onTap: () => widget.under.isNotEmpty ? Navigator.of(context).pop() : Go.of(context).page(up))),
                               TagLine(ark: ark, tags: _tags, onChanged: (t) => _set(() => _tags = t)),
                             ]),
+                            AnimatedSize(
+                              duration: grows(context, 240),
+                              curve: Curves.easeOutCubic,
+                              alignment: Alignment.topCenter,
+                              child: _starts && !reading && !Afloat.snug(context) ? Padding(padding: const EdgeInsets.only(top: 10), child: PatternRow(ark: ark, now: _pattern, onPick: _start)) : const SizedBox(width: double.infinity),
+                            ),
                             SizedBox(height: Afloat.snug(context) ? 4 : 16),
                             GestureDetector(
                               behavior: HitTestBehavior.opaque,

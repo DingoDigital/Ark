@@ -84,7 +84,7 @@ class _ShareSheetState extends State<ShareSheet> {
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), quiet = TextStyle(fontSize: 14, height: 1.4, color: look.quiet), name = fileName(widget.name), phone = ark.native.shares;
-    final stays = widget.rich.lines.any((l) => [l.part, ...l.pieces.map((p) => p.part)].any((p) => p is Pin || p is ScrollPart || p is ClipPart));
+    final stays = widget.rich.lines.any((l) => [l.part, ...l.pieces.map((p) => p.part)].any((p) => p is Pin || p is NotePart || p is ScrollPart || p is ClipPart));
     Widget spin(String what, IconData icon) => _busy == what ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2.4)) : Icon(icon, size: 20);
     final save = _busy.isEmpty ? () => _do('save', () async => ark.native.save('$name.${_kind.type}', await _file(_kind)), 'Saved.') : null;
     return SafeArea(

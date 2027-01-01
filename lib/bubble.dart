@@ -18,7 +18,7 @@ import 'reader/quote.dart';
 import 'rich.dart';
 import 'study.dart';
 import 'twin.dart';
-import 'writing.dart' show Sheet, openJot;
+import 'writing.dart' show Sheet;
 
 /// Says to the references in what's written which sheet they're on, so that they
 /// can be changed there.
@@ -124,90 +124,6 @@ class BubbleView extends StatelessWidget {
 
 /// Its title, or failing that its first words.
 String noteName(Note n) => n.title.isNotEmpty ? n.title : n.text.trim().isEmpty ? n.place : glance(n.text.trim().split('\n').first);
-
-/// A sticky note that's pinned to a place in a study: a small slip in the
-/// note's own colour. A tap brings the note up.
-class PinView extends StatelessWidget {
-  const PinView(this.pin, {super.key, required this.size, this.writing = false});
-  final Pin pin;
-  final double size;
-
-  /// Then the pin of a deleted note stays to be seen, so it can be taken out.
-  final bool writing;
-
-  @override
-  Widget build(BuildContext context) {
-    final look = Look.of(context), go = Go.maybeOf(context);
-    if (go == null) return const SizedBox.shrink();
-    return ListenableBuilder(
-      listenable: go.ark,
-      builder: (context, _) {
-        final ark = go.ark, p = ark.study.page(pin.id), n = p == null ? ark.study.notes.where((n) => n.id == pin.id).firstOrNull : null;
-        if (n != null) return _note(context, look, ark, n);
-        final was = ark.records['note/${pin.id}'], kind = was == null ? 'page' : 'note', gone = (was ?? ark.records['page/${pin.id}'])?.gone ?? false, what = was == null ? 'sticky note' : 'note';
-        if (p == null && !writing) return const SizedBox.shrink();
-        final name = p?.name ?? (gone ? 'A deleted $what. Tap to bring it back' : 'This $what isn\'t on this device yet'), side = size * 1.45, c = p?.colour ?? 0;
-        return Tooltip(
-          message: name,
-          // Holding it picks it up.
-          triggerMode: TooltipTriggerMode.manual,
-          excludeFromSemantics: true,
-          child: Semantics(
-            button: true,
-            label: p == null ? name : 'Sticky note: $name',
-            excludeSemantics: true,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: p != null ? () => go.sticky(p) : gone ? () => ark.restore(kind, pin.id) : () => say(context, '$name.'),
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                  child: Opacity(
-                    opacity: p == null ? .45 : 1,
-                    child: DecoratedBox(
-                      decoration: ShapeDecoration(color: c == 0 ? look.much : look.dot(c), shape: Look.bend(side * .32)),
-                      child: SizedBox.square(dimension: side, child: Icon(p == null ? Icons.push_pin_outlined : Icons.push_pin_rounded, size: side * .64, color: look.dark && c > 0 ? Colors.black87 : look.ink.withValues(alpha: .85))),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// An ordinary note says its name, on its own colour.
-  Widget _note(BuildContext context, Look look, Ark ark, Note n) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 3),
-        child: Semantics(
-          button: true,
-          label: 'Note: ${noteName(n)}',
-          excludeSemantics: true,
-          child: Material(
-            color: Color.alphaBlend(look.paper(n.colour), look.card),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size * .55), side: BorderSide(color: n.colour == 0 ? look.much : look.dot(n.colour).withValues(alpha: .55), width: 1.2)),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => openJot(context, ark, note: n),
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: size * 1.9),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(size * .5, 2, size * .7, 2),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    Icon(Icons.edit_note_rounded, size: size * 1.1, color: look.accent),
-                    SizedBox(width: size * .35),
-                    Flexible(child: Text(noteName(n), maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontFamily: round, fontSize: size * .88, height: 1.2, fontWeight: FontWeight.w800, color: look.ink))),
-                  ]),
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-}
 
 /// Something in a study that's being dragged: where it stands now.
 typedef Moving = ({QuillController from, int Function() at});
@@ -377,7 +293,7 @@ class _ScrollsState extends State<_Scrolls> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), sticky = widget.sticky, note = widget.note, what = note ? 'note' : sticky ? 'sticky note' : 'study', all = _all;
+    final ark = widget.ark, look = Look.of(context), sticky = widget.sticky, note = widget.note, what = note ? 'note' : sticky ? 'sticky note' : 'study', all = _all;
     return AlertDialog(
       title: Text(note ? 'Put a note here' : sticky ? 'Pin a sticky note here' : 'Put it in a study'),
       contentPadding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
@@ -387,6 +303,16 @@ class _ScrollsState extends State<_Scrolls> {
         child: Column(children: [
           Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: SearchPill(inset: true, controller: _words, hint: 'Find a $what', onChanged: (v) => setState(() => _q = v.trim().toLowerCase()))),
           const SizedBox(height: 8),
+          if (note || sticky)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 2, 14, 6),
+              child: Wrap(spacing: 8, runSpacing: 6, children: [
+                for (final (v, n, i) in const [(true, 'With what\'s in it', Icons.sticky_note_2_outlined), (false, 'Only a link', Icons.link_rounded)]) Pill(n, icon: i, on: ark.choice('notes opened', true) == v, onTap: () {
+                  ark.choose('notes opened', v).ignore();
+                  setState(() {});
+                }),
+              ]),
+            ),
           Expanded(
             child: ListView(children: [
               Line(icon: Icons.add_rounded, title: 'A new $what', onTap: () => Navigator.pop(context, '')),
