@@ -522,7 +522,7 @@ class StickyText extends StatelessWidget {
 
   static void tick(Ark ark, Leaf page, int i) {
     final rich = page.rich, l = rich.lines[i];
-    rich.lines[i] = RichLine(l.pieces, {...l.block, 'list': l.block['list'] == 'checked' ? 'unchecked' : 'checked'});
+    rich.lines[i] = RichLine(l.pieces, {...l.block, 'list': ticked(l.block['list'])});
     ark.savePage(page.id, text: rich.text, rich: rich.kept);
   }
 

@@ -2,6 +2,7 @@
 /// import fills it (docs/FORMAT.md), and until then `sample.dart` does.
 library;
 
+import 'asked.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 
 import 'jw/place.dart';
@@ -158,6 +159,9 @@ class Study {
   final List<Note> notes;
   final List<Mark> marks;
   final List<Leaf> pages;
+
+  /// What's marked as a question in any of them.
+  late final asks = Ask.of(this);
   final List<Bookmark> bookmarks;
 
   /// By document, each in the order of its boxes.

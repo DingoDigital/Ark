@@ -804,6 +804,21 @@ void main() {
         await t.tap(find.text('Sticky note').hitTestable().last);
         await shot(t, '$name-99c-slips');
       });
+      await part('asked', () async {
+        await t.runAsync(() async {
+          Rich made(String first, bool done) => Rich.ops([{'insert': first}, {'insert': '\n', 'attributes': {'list': done ? 'asked' : 'ask'}}, {'insert': 'The early rain softens the ground, the late rain fills the grain.\n\nSomething else.\n'}]);
+          final a = made('What was the late rain in James 5:7?', false), b = made('Who was Apollos?', true);
+          await ark.saveNote('qa', title: 'Waiting', text: a.text, rich: a.kept, put: const Put(Place.verse(59, 5), block: [2, 7]));
+          await ark.savePage('qb', title: 'Corinth', text: b.text, rich: b.kept);
+        });
+        await go('Home');
+        await t.ensureVisible(find.textContaining('to look up').first);
+        await shot(t, '$name-99f-home');
+        await t.tap(find.textContaining('to look up').first);
+        await shot(t, '$name-99g-asks');
+        await t.tap(find.textContaining('Waiting').hitTestable().last);
+        await shot(t, '$name-99h-asked');
+      });
       await part('patterns', () async {
         await go('Notes');
         Go.of(t.element(find.byType(NotesPage).first)).page(null);

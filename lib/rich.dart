@@ -199,7 +199,8 @@ class Rich {
   /// style, and new ones take the style they were typed into.
   static RichLine _line(RichLine was, String text) {
     final listed = was.block.containsKey('list'), s = _sign.firstMatch(text)?[0];
-    final block = {...was.block}..removeWhere((k, _) => k == 'list' && s == null);
+    // A question has no sign among the words, so it isn't gone without one.
+    final block = {...was.block}..removeWhere((k, v) => k == 'list' && s == null && v != 'ask' && v != 'asked');
     if (s != null && (listed || was.block.isEmpty)) block['list'] = _kind(s);
     final words = s != null && block.containsKey('list') ? text.substring(s.length) : text;
     final styles = [for (final p in was.pieces) for (var i = 0; i < p.text.length; i++) p.style], old = was.words;
@@ -313,6 +314,9 @@ class Numbers {
     return ++_at[deep];
   }
 }
+
+/// What a tick or a question becomes when it's tapped; null for what can't be.
+String? ticked(Object? list) => const {'checked': 'unchecked', 'unchecked': 'checked', 'ask': 'asked', 'asked': 'ask'}[list];
 
 class RichLine {
   RichLine(this.pieces, this.block, {this.part});

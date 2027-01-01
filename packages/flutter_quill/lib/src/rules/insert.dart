@@ -115,6 +115,12 @@ class PreserveBlockStyleOnInsertRule extends InsertRule {
       resetStyle.addAll(Attribute.header.toJson());
     }
 
+    // Ark: under a question stands its answer, not another question.
+    if (const ['ask', 'asked'].contains(blockStyle[Attribute.list.key]?.value)) {
+      resetStyle[Attribute.list.key] = null;
+      blockStyle.remove(Attribute.list.key);
+    }
+
     // Go over each inserted line and ensure block style is applied.
     final lines = data.split('\n');
     final delta = Delta()..retain(index + (len ?? 0));

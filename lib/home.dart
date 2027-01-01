@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 
 import 'along.dart';
 import 'ark.dart';
+import 'asked.dart';
 import 'bible_looks.dart';
 import 'bookmarks.dart';
 import 'audio.dart';
@@ -931,6 +932,7 @@ class Dashboard extends StatelessWidget {
                   ListenableBuilder(listenable: ark.updates, builder: (context, _) => ark.updates.newer == null && ark.updates.behind == null ? const SizedBox.shrink() : Padding(padding: const EdgeInsets.only(bottom: 14), child: UpdateCard(updates: ark.updates))),
                   FolderCard(ark: ark),
                   SafeCard(ark: ark),
+                  AskCard(ark: ark),
                   if (study.pages.where((p) => p.section == inbox).length case final n when n > 0) ...[
                     Panel(
                       padding: const EdgeInsets.symmetric(vertical: 6),

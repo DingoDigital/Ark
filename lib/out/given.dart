@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import '../ark.dart';
+import '../asked.dart';
 import '../reader/quote.dart';
 import '../reading.dart' show paints;
 import '../rich.dart';
@@ -169,8 +170,9 @@ Future<Given> give(Ark ark, String title, Rich rich, {List<String> about = const
       }
       at = end;
     }
+    if (Ask.isAsk(l.block['list'])) bits.insert(0, const Bit('?  ', bold: true));
     out.add(GLine(bits,
-        head: (l.block['header'] as int? ?? 0).clamp(0, 3), list: l.block['list'] as String? ?? '', n: n, indent: (l.block['indent'] as int? ?? 0).clamp(0, 8), quote: l.block['blockquote'] == true, //
+        head: (l.block['header'] as int? ?? 0).clamp(0, 3), list: Ask.isAsk(l.block['list']) ? '' : l.block['list'] as String? ?? '', n: n, indent: (l.block['indent'] as int? ?? 0).clamp(0, 8), quote: l.block['blockquote'] == true, //
         align: const {'center', 'right', 'justify'}.contains(l.block['align']) ? l.block['align']! as String : 'left', beside: beside));
   }
   while (out.isNotEmpty && out.last.part == null && out.last.beside.isEmpty && out.last.words.trim().isEmpty) {

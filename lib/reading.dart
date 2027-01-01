@@ -7,6 +7,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:flutter_quill/flutter_quill.dart' show tabbed;
 
 import 'ark.dart';
+import 'asked.dart';
 import 'bubble.dart' show Refers;
 import 'follow.dart';
 import 'go.dart';
@@ -350,7 +351,7 @@ class ListSign extends StatelessWidget {
       return SizedBox(width: room, child: list == 'bullet' ? Bullet(deep, style.copyWith(color: look.accent, fontWeight: FontWeight.w700)) : Text(_said, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)));
     }
     // In the middle of the first line, as large as the words are shown.
-    final large = MediaQuery.textScalerOf(context).scale(size), sign = Padding(padding: EdgeInsets.only(top: (large * (style.height ?? 1.4) - size) / 2), child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: Tick(done, id: id, size: size, colour: look.accent, label: done ? 'Done' : 'To do')));
+    final large = MediaQuery.textScalerOf(context).scale(size), sign = Padding(padding: EdgeInsets.only(top: (large * (style.height ?? 1.4) - size) / 2), child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: Ask.isAsk(list) ? AskSign(list == 'asked', size: size * 1.08) : Tick(done, id: id, size: size, colour: look.accent, label: done ? 'Done' : 'To do')));
     return SizedBox(width: room, child: onTick == null ? sign : InkResponse(onTap: () => Tick.by(onTick!, id), radius: 18, child: sign));
   }
 
@@ -475,7 +476,7 @@ class _RichViewState extends State<RichView> {
           return Padding(
             padding: EdgeInsets.only(left: indent),
             child: hung(
-              ListSign(list, number: number, deep: deep, style: style, id: (widget.home, i), onTick: widget.onTick == null || list != 'checked' && list != 'unchecked' ? null : () => widget.onTick!(i)),
+              ListSign(list, number: number, deep: deep, style: style, id: (widget.home, i), onTick: widget.onTick == null || ticked(list) == null ? null : () => widget.onTick!(i)),
               words,
             ),
           );

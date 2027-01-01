@@ -473,3 +473,7 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 ## The page with the key
 - Settings, Security, Recovery key: print or save as a PDF (`lib/out/sheet.dart`). The code holds `ark-key:` and the key. `ScanCode.onKey` takes it: on a new phone in the same place as another device's code, and wherever the key is typed.
 - On Windows it's printed from the PDF program, so the file lies in the temporary folder: gone after ten minutes, or at the next start (`Native.tidy`).
+
+## Questions to look up
+- `list: ask` and `list: asked` on a line; its answer is what stands under it, up to an empty line, a heading or the next question. Enter after a question gives a plain line. An older Ark shows a tick there and keeps it.
+- No sign goes into the plain words, so JW Library and older versions see the line as it is, and changing its words there keeps the question (`Rich._line`).

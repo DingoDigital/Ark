@@ -28,3 +28,4 @@ A backup folder of yours gets only pictures and recordings, never files of your 
 Studies with many pictures stay quick to write in, and highlighting is quicker.
 A talk left open on the table lets the screen go dark after half an hour.
 Your recovery key can be printed as a page, with a code that a new phone scans. Settings, Security.
+Mark a line in any note as a question, next to the ticks. What you still have to look up stands together, one tap from Home.

@@ -13,6 +13,7 @@ import 'package:flutter_quill/flutter_quill.dart' hide Rule, Line, Leaf;
 
 import 'along.dart';
 import 'ark.dart';
+import 'asked.dart';
 import 'awake.dart';
 import 'follow.dart';
 import 'bubble.dart';
@@ -496,7 +497,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           final deep = (c.attrs['indent']?.value as int?) ?? 0;
           return Padding(
             padding: EdgeInsets.only(left: size * deep),
-            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, id: node.documentOffset, onTick: c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
+            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, id: node.documentOffset, onTick: Ask.isAsk(c.attribute.value) ? () => sheet.control.formatText(node.documentOffset, 0, ListAttribute(ticked(c.attribute.value))) : c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
           );
         },
         // The menu's own place is gone by the time one of these is done.
@@ -685,6 +686,7 @@ const _toolNames = <String, (IconData, String)>{
   'list': (Icons.format_list_bulleted_rounded, 'List'),
   'numbers': (Icons.format_list_numbered_rounded, 'Numbered list'),
   'todo': (Icons.checklist_rounded, 'To do'),
+  'ask': (Icons.question_mark_rounded, 'To look up'),
   'quote': (Icons.format_quote_rounded, 'Quote'),
   'less': (Icons.format_indent_decrease_rounded, 'Less indent'),
   'more': (Icons.format_indent_increase_rounded, 'More indent'),
@@ -872,6 +874,7 @@ class _ToolsState extends State<Tools> {
                     'list' => set(Icons.format_list_bulleted_rounded, 'List', Attribute.ul),
                     'numbers' => set(Icons.format_list_numbered_rounded, 'Numbered list', Attribute.ol),
                     'todo' => set(Icons.checklist_rounded, 'To do', Attribute.unchecked),
+                    'ask' => button(Icons.question_mark_rounded, 'To look up', () => _set(Ask.isAsk(now['list']?.value) ? ListAttribute(now['list']!.value as String) : const ListAttribute('ask')), on: Ask.isAsk(now['list']?.value)),
                     'quote' => set(Icons.format_quote_rounded, 'Quote', Attribute.blockQuote),
                     'less' => button(Icons.format_indent_decrease_rounded, 'Less indent', () => c.indentSelection(false)),
                     'more' => button(Icons.format_indent_increase_rounded, 'More indent', () => c.indentSelection(true)),
@@ -2265,7 +2268,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   void _tick(int i) {
     final l = _sheet.rich.lines.elementAtOrNull(i), lines = [for (final n in _sheet.control.document.root.children) ...switch (n) { final QuillLine l => [l], final QuillBlock b => b.children.whereType<QuillLine>(), _ => const <QuillLine>[] }], at = lines.elementAtOrNull(i);
     if (l == null || at == null || at.style.attributes['list']?.value != l.block['list']) return;
-    _sheet.control.formatText(at.documentOffset, 0, l.block['list'] == 'checked' ? Attribute.unchecked : Attribute.checked);
+    _sheet.control.formatText(at.documentOffset, 0, ListAttribute(ticked(l.block['list'])));
     saveNow();
   }
 
