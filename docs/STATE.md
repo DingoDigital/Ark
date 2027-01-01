@@ -37,7 +37,7 @@ Ask for anything, in any number: nothing is refused, and it's done bit by bit (`
 - "Are highlights in place?" fetches in its turn, so it rests with the phone in a pocket.
 - Comparing with JW Library (on Windows at every return to Ark after highlighting there): the screen stood still for 535 ms, now 41;
   taking in a backup 695, now 63. What's remembered of each JW Library no longer piles up: the last two stay.
-Seven readers with fresh eyes found 12, 11, 8, 7, 4, 2 and 2 things for this goal; what he'd notice is fixed, with tests (`test/modest_test.dart`,
+Seven readers with fresh eyes found 12, 11, 8, 7, 4, 2 and 2 things for this goal; an eighth read only the last change to taking in, and found a wrong deletion in it (fixed, `test/vault/held_test.dart`); what he'd notice is fixed, with tests (`test/modest_test.dart`,
 `test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`, `test/clouds_test.dart`, `test/app_test.dart`).
 Left: the first taking in on a new device holds the screen for about a quarter of a second here, once; the battery itself can only be
 seen on his devices. What older Arks remembered of each JW Library (2 MB a time) stays where it is: only new ones are cleared up.

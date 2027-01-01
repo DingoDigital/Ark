@@ -246,6 +246,19 @@ void main() {
     expect(Backup.open(f.bytes).read().entries.firstWhere((e) => e.key.startsWith('bookmark/')).value['title'], 'Read up to here');
   });
 
+  test('taken from the folder after Ark was put back from an old backup of itself: it still works', () async {
+    await take(a, 1, null);
+    final db = Backup.open(madeUp()).database, s = a.sources.single, notes = a.records.of('note').length;
+    await a.vault.dropFile(s.raw);
+    await a.vault.dropFile((a.vault.local('source ${s.id}')! as Map)['holding'] as String);
+    final got = await a.takeFolder(Taken(db, Backup.holdingOf(db), 'x', 0), id: s.id, name: s.name);
+    expect((got.missing.length, a.records.of('note').length), (0, notes));
+    // It says what to do, and after a full backup all is as ever.
+    await expectLater(a.make(a.sources.single), throwsA(isA<BackupError>()));
+    await take(a, 2, null);
+    await a.make(a.sources.single);
+  });
+
   test('the same words highlighted on two devices: once', () async {
     await a.highlight(const Put(Place.verse(40, 5)), [[2, 3, 0, 5]], 1);
     await b.highlight(const Put(Place.verse(40, 5)), [[2, 3, 0, 5]], 1);

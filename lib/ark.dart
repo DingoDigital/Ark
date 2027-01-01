@@ -1174,7 +1174,8 @@ class Ark extends ChangeNotifier {
         final now = DateTime.now(), all = _sources, s = sources.where((s) => s.id == id).firstOrNull;
         final done = await takeIn(vault, source: id, made: now, holding: t.holding, sure: sure, also: () async {
           if (s == null) return const {};
-          final whole = await _fresher(await vault.file(s.raw), t.database, now).onError((_, _) => null);
+          // Gone when Ark was put back from an older backup of itself.
+          final whole = !await vault.hasFile(s.raw) ? null : await _fresher(await vault.file(s.raw), t.database, now).onError((_, _) => null);
           // A file made from the old one would put old things back there.
           if (whole == null) return {'sources': {..._sources, id: {..._sources[id]! as Map<String, Object?>, 'behind': true}}};
           await _keepMedia(whole);

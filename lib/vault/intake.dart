@@ -58,7 +58,8 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
   final had = last == null ? null : await _held(vault, last), turn = Breath();
   // Ark was put back from an older backup of itself, and that one's gone: then
   // it's like a first backup, which says nothing about what isn't in it.
-  if (had == null) last = null;
+  final gone = last != null && had == null;
+  if (gone) last = null;
   var before = had ?? const <String, Map<String, Object?>>{};
   var knowing = ((last?['knowing'] ?? const <String, Object?>{}) as Map).cast<String, int>();
   holding = await _times(holding, (k) => before[k], turn);
@@ -67,7 +68,9 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
 
   // Did it restore what Ark last made for it? Nobody can tell us, but it
   // shows: it then holds things only that file could have given it.
-  if (vault.local('handed $source') case final Map<String, Object?> h) {
+  // Without what it held before, everything would look like that: then it can't be told.
+  final given = vault.local('handed $source'), lost = gone && given != null;
+  if (given case final Map<String, Object?> h when !lost) {
     final handed = await _held(vault, h), as = handed == null ? holding : await _times(holding, (k) => handed[k], turn);
     await turn.rest();
     if (handed != null && _restored(as, handed, before)) {
@@ -150,7 +153,8 @@ Future<Intake> takeIn(Vault vault, {required String source, required DateTime ma
     ...more,
     // It's known to have that now. Looked at again next time, a tag taken off
     // and put back on by hand would pass for that file restored once more.
-    if (used) 'handed $source': null,
+    // Only that one, and not a file that was made in the meantime.
+    if ((used || lost) && identical(vault.local('handed $source'), given)) 'handed $source': null,
     'source $source': {'answers': true, 'lists': true, 'made': made.millisecondsSinceEpoch, 'holding': kept, 'was': ?last?['holding'], 'knowing': {...knowing, who: vault.records.count(who) + edits.length}},
   }));
   return Intake(IntakeResult.done, notes: notes, marks: marks, same: same, added: added, changed: changed, missing: missing, cameBack: cameBack);

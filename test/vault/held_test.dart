@@ -52,4 +52,15 @@ void main() {
     // And from there on as ever.
     expect((await take('phone', [1, 2])).missing, ['note/n5']);
   });
+
+  test('put back likewise, with a file made for it still known: what only other devices have stays', () async {
+    await take('phone', [1, 2, 3]);
+    await v.write([(kind: 'note', id: 'pc', fields: {'title': 'Of the PC', 'text': 'Made up', 'created': '2026-01-01T10:00:00Z', 'modified': '2026-01-01T10:00:00Z'})]);
+    await handed(v, source: 'phone', holding: {...holds([1, 2, 3]), 'note/pc': holds([1])['note/n1']!}, knowing: v.records.seen);
+    await v.dropFile((v.local('source phone')! as Map)['holding'] as String);
+    for (var i = 0; i < 2; i++) {
+      expect((await take('phone', [1, 2, 3])).missing, isEmpty);
+      expect(v.records['note/pc']!.gone, isFalse);
+    }
+  });
 }
