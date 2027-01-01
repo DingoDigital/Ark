@@ -5,3 +5,9 @@ Bold, underline, colour and size no longer creep in from the line above. What yo
 Bullets change with their depth: a dot, a ring, a square. Backspace takes away the bullet first and leaves the line.
 From the whole screen, the back arrow brings you back to the note between the verses, still being written. The cross closes it.
 Notes beside the text: the cursor lands where you click, also in very long ones; they stop scrolling near their end; and hiding the notes closes and saves the one that's open.
+The Bible in three ways: straight to the text, page by page, or full screen. Chapters show their highlight colours, like the books. The button beside the search changes all of it.
+Recordings can go to the cloud, each one only when you say so (the three dots beside it), and play on your other devices.
+Give the talk: times like (6:45) and (6 mins 45 secs) are understood, you can set a time for each point, it goes on where you stopped, and there are many more options.
+Linking: what you read lately is grouped by publication, your own files are found too, and a sentence you remember opens right at its paragraph.
+The format bar is only there while you write.
+Ignore for a spelling mistake, old magazines that open again, and no more message at every save.

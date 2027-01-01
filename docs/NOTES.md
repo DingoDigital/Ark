@@ -66,6 +66,7 @@ How each area works and why. Read the section before changing it.
   goes to writing.
 - Few dialogs: the two that protect ("Whose backup is this?", "Was that on
   purpose?"), all tags, and comparing two versions. In lists the most used tags.
+- `bible_looks.dart`: the way into the Bible (`choice bible look`), `ChaptersPage`, and `ColourStrip` for chapters.
 - A note beside the text keeps its size and letters when it's opened to edit:
   reading and writing use the same `Sheet`, or the tapped word moves away.
 - `drawn` takes out signs no font can draw, `glance` the tick signs in lists.
@@ -104,6 +105,7 @@ How each area works and why. Read the section before changing it.
 - `Headed` folds the page's bar away while a phone's keyboard is up; Passages scrolls by the
   same amount. `toolsUnder`: buttons below on phones unless chosen.
 - `Menu` instead of MenuAnchor: Back closes the menu and not the page.
+- The format bar is only there while writing (`WhileWriting`); where it's above, its room stays, so no word moves.
 
 ## Spelling and grammar (`lib/spell.dart`, `lib/under.dart`)
 - `words/english.gz` is made by `tool/words.py` from SCOWL (licence beside it).
@@ -112,6 +114,8 @@ How each area works and why. Read the section before changing it.
 - His dictionary is `setting/word:<word>` records, so it syncs.
 - An unknown word with a capital is a name: only marked if it's nearly a known one.
 - The lines are painted over the editor and are never part of the words.
+- Ignored words stay on the device (`choice ignored words`), unlike the dictionary. `sheet.spelling` keeps the editor's own menu
+  away when a marked word is right-clicked; a long finger press still gets the editor's.
 
 ## Speed while writing
 - Nothing may go through a whole note for each letter. `Sheet.rich` is worked out
@@ -150,6 +154,7 @@ How each area works and why. Read the section before changing it.
   lists at the end of each year; two files at a time, jw.org slows down.
 - In a study the same window puts it in as words or as a bubble (the last choice stays).
   With the cursor on a written reference, that's what is turned into one.
+- A sentence: `Shelf.told` (docs/READER.md). Links to his own files never hold their name (`PubCite.shown` adds it on the device).
 
 ## Search (`lib/search.dart`, `lib/kin.dart`, `lib/topics.dart`)
 - One engine for notes, Bible, titles and names: an index of words by their stems,
@@ -265,10 +270,16 @@ How each area works and why. Read the section before changing it.
   then the main device's stays.
 
 ## Audio (`lib/sound.dart`, `lib/audio.dart`)
-- Files lie sealed in the vault, on this device only for now; just the title and
-  length travel. While recording, Android shows a notice and keeps going
+- Files lie sealed in the vault, on this device; the title and length travel. The sound only when he
+  puts it in the cloud (`clouds.dart`, docs/SYNC.md); played elsewhere it's fetched then. 64 kbit AAC, 29 MB an hour. `Whereabouts`
+  says whether it's here, in the cloud or only on another device; nothing plays or drags that isn't here. While recording, Android shows a notice and keeps going
   (`RecordingService`). What was recorded before a crash is put in the list
   (`_rescue`): each has a file of its own, so a new one never lands on it.
+
+## Giving a talk (`lib/talk.dart`, `lib/times.dart`)
+- `timeOf` reads a time at the end of a line; a clock time or a verse isn't one. Headings, and bold or short lines with a time,
+  are the points. What's set on the page (`talk …` choices) stays on the device.
+- A choice can only be read once it's written: wait for `ark.choose` before drawing again.
 
 ## Settings (`lib/settings.dart`, `lib/find_setting.dart`)
 - `Room` is the list of pages. A new setting gets a line in `settings`, with other

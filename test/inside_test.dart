@@ -172,11 +172,12 @@ void main() {
     final page = find.descendant(of: find.byKey(sheet), matching: find.byType(CustomScrollView)), bar = find.descendant(of: find.byKey(sheet), matching: find.byType(Tools));
     final top = t.getTopLeft(page).dy;
     double seen() => t.widget<Opacity>(find.ancestor(of: bar, matching: find.byType(Opacity)).first).opacity;
-    expect(t.getTopLeft(bar).dy, top);
-    // Only reading: it goes, and stays away.
+    // Only reading: it isn't there, and stays away.
+    final away = find.ancestor(of: bar, matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity == 0));
+    expect(away, findsWidgets);
     await t.drag(page, const Offset(0, -400));
     await settle(t);
-    expect(seen(), 0);
+    expect(away, findsWidgets);
     // Writing: it fades down, and is there to use.
     await t.tap(find.byTooltip('Write').hitTestable());
     await t.pump();

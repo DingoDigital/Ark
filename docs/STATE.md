@@ -17,9 +17,8 @@ Left, and why: the first opening of Library and Bible takes one long picture (on
 nothing for one press; the caret on a line with a card is drawn at its right edge; a first picture of a large note (~200 ms
 in debug) is the layout itself.
 
-**Next: 0.15.1**, on the working branch, waits for "push" (CHANGELOG 98 to 102): the midweek meeting plan, the reminder, writing at a desk, and the
-iPhone's part (`docs/IPHONE.md`). Build 50 on the branch is good for all four: Android, Windows, iPhone, iPad (start pictures looked at).
-The push needs `[ios]` in its commit message for TestFlight. He's asked about France (the encryption form).
+**0.15.1** (CHANGELOG 98 to 110). TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
+(the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
 Waits for him:
 0. On the phone: is scrolling in the box of that older Watchtower smooth now (77)?
@@ -31,10 +30,10 @@ Waits for him:
 6. A real playlist from one device to another: does it arrive whole?
 7. A coloured note on a whole article, restored in JW Library: does it show the
    colour there?
-8. A highlight made in Ark in a Watchtower of the 1990s or before, restored in
-   JW Library: is it there? The file calls itself `w91`, Ark writes `w`.
+8. A highlight made in Ark in a Watchtower of the 1990s or before, restored in JW Library: is it there?
+9. A recording put in the cloud on one device, played on another.
 
-Still open from the outset: a note on a whole book; audio on every device;
+Still open from the outset: a note on a whole book;
 changing the recovery key; iPhone. More on the planner.
 
 The app icon is his pick: the paper boat with a written sail, on paper waves at

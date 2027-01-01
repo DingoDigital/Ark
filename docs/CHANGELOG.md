@@ -268,3 +268,19 @@
 102. [x] 2027-01-01 (0.15.1). Six on notes: three bullets by depth; Backspace takes the bullet first; a back arrow from the whole
    screen to the half-size note, still being written; the cursor in a long note beside the text (it was off by as much as
    the text had waited at its end) and a smaller give when it's pressed; "Hide the notes" closes and saves; less room under the notes.
+103. [x] 2027-01-01 (0.15.1). "The link a verse and publication feature is huge": read lately grouped by publication; examples from his own
+   verses and a larger pool; old magazines open again (their own file names; no more 400); his own files are found and linked without
+   their name leaving the device; boxes in articles come along whole; three taps take the whole line; "Link a reference".
+104. [x] "when in view mode on a note, hide the format bar": it fades in and out, and the words stay where they are (`test/hidden_bar_test.dart`).
+105. [x] "a few different ways to view the bible screen": straight to the text, page by page, or full screen; whole names of the books;
+   colours on every chapter; both can be turned off (`lib/bible_looks.dart`).
+106. [x] "Allow audio recordings to be specifically uploaded to the cloud": each one by itself, sealed, in a box apart from the notes';
+   a device without the sound says calmly where it is (`lib/clouds.dart`, `docs/SYNC.md`). Clearing room waits for the Worker's update.
+107. [x] "toast error every single time an edit was saved": two versions are said once, not at each save; JW Library's notice has an X
+   and goes away.
+108. [x] "It should bring me right to the paragraph with the quote on it": a remembered sentence is found in what Ark holds the words of and opens at its
+   paragraph; "Look for this sentence in more" fetches more, by decade (`lib/reader/told.dart`, `lib/delve.dart`).
+109. [x] "add ignore to spell check menu ... I want the spell check to win": Ignore (on this device), and only the spelling menu on a marked word.
+   The place of a note ends in "…" and never shrinks.
+110. [x] "polish the Give Talk feature": times as (6:45), (6 mins 45 secs), 6m45s and more; own times per point; goes on where it stopped; clock,
+   page, lines, moving by itself, buzz, sides, keys (`lib/talk.dart`, `lib/times.dart`).

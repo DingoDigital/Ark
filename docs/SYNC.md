@@ -73,6 +73,15 @@ to have seen all of it. When unsure: no. The worst that does is ask.
 - Off until a second device is added or the switch is turned on.
 - Deploy: `relay/deploy.sh`.
 
+## Recordings in the cloud (`lib/clouds.dart`)
+- Only the ones he chose. A second box (`recordings address`, `recordings key`), the same Worker, 500 MB: full, it stops no note.
+- Sealed in pieces of 950 KB, bound to the file's name and place. The record's `cloud` holds the epoch, the number of each letter and
+  `on`. A device reads only those letters, when it's played, and checks the whole against the file's name.
+- Cut off, both ways go on at the next piece (`cloud up`, on the device). A box that was emptied is noticed by its epoch.
+- Taking one out brings the sound here first. `DELETE ?n=` clears its letters; **the Worker that's live can't yet** (405: the
+  sealed letters stay, `on` is false, `tidy` tries again each time Ark opens) until `relay/deploy.sh` is run with Luca's OK.
+- The notes' box never deletes: every device counts on all letters. Older Arks ignore `cloud`, so no new format.
+
 ## Adding a device by QR (`lib/vault/join.dart`)
 - Either side shows the code, the one with the camera scans it. The code holds only
   a room and a public key; the recovery key crosses the room sealed (X25519), after
@@ -129,5 +138,5 @@ words in it, and would write another change under the same number.
 - JW Library's backups themselves aren't synced, only what's in them. A file to restore is
   made on the Ark device that took in that JW Library's backup.
 - One JW Library should go through one Ark device.
-- Audio and own files never go to the mailbox. A recording's title does.
+- Own files never go to the mailbox. A recording's title does; its sound has a box of its own (below).
 - A key can't be changed yet. If it leaked: start over with a new one.
