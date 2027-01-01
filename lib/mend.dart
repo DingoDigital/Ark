@@ -137,7 +137,7 @@ Iterable<Edit> _parts(Records all) sync* {
     final other = <String, Object>{};
     for (final h in looks) {
       if (identical(h, top)) continue;
-      final before = [for (final v in r.knownTo(h.from, 'rich')) for (final p in _of(v)) canonical([p.$1, p.$2])].toSet(), seen = {for (final v in r.knownTo(top.from, 'rich')) for (final p in _of(v)) canonical([p.$1, p.$2])};
+      final before = {for (final v in r.knownTo(h.from, 'rich')) for (final p in _of(v)) canonical([p.$1, p.$2])}, seen = {for (final v in r.knownTo(top.from, 'rich')) for (final p in _of(v)) canonical([p.$1, p.$2])};
       final tops = {for (final p in _of(top.value)) p.$1: p.$2};
       for (final (name, op) in _of(h.value)) {
         final mine = tops[name];
