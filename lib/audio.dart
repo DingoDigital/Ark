@@ -116,10 +116,10 @@ class _AudioPageState extends State<AudioPage> {
           ),
           const SizedBox(width: 18),
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            child: MergeSemantics(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Record', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800, color: look.ink)),
               Text('Keeps going while you use the rest of Ark.', style: TextStyle(fontSize: 14, height: 1.4, color: look.quiet)),
-            ]),
+            ])),
           ),
         ]),
       );

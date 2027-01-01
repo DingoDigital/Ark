@@ -130,7 +130,7 @@ List<Piece> pieces(String text, List<Rect> at) {
     }
     if (code < 32 || code == 0xFFFF || code == 0xFEFF || code == 0x200B) continue;
     final space = c.trim().isEmpty;
-    if (space && (line == null || line.text.endsWith(' '))) continue;
+    if (space && (line == null || line._space)) continue;
     // A line can go on in the next without a sign.
     if (!space && line != null && line.broken) line = null;
     if (!space && line != null && line.box != null && r.height > 0 && r.right < line.box!.left + line.box!.width * .5 && r.top > line.box!.bottom - r.height * .3) line = null;
@@ -191,10 +191,13 @@ bool _goesOn(List<_Line> p, _Line q, _Line l) {
 
 class _Line {
   final _b = StringBuffer();
-  String text = '';
+
+  // Only put together when it's asked for: not for every letter.
+  String? _text = '';
+  String get text => _text ??= _b.toString();
   final at = <Rect?>[];
   Rect? box;
-  bool broken = false;
+  bool broken = false, _space = false;
   double size = 0;
   final _tall = <double>[];
 
@@ -206,7 +209,8 @@ class _Line {
 
   void add(String c, Rect? r) {
     _b.write(c);
-    text = _b.toString();
+    _text = null;
+    _space = c == ' ';
     at.add(r);
     if (r == null || r.isEmpty) return;
     box = box?.expandToInclude(r) ?? r;
@@ -216,7 +220,7 @@ class _Line {
   void trim() {
     final t = text.trimRight();
     at.length = t.length;
-    text = t;
+    _text = t;
     _tall.sort();
     // Capitals and long letters say how big the writing is.
     if (_tall.isNotEmpty) size = _tall[(_tall.length * .85).floor().clamp(0, _tall.length - 1)];

@@ -55,12 +55,13 @@ class Clouds extends ChangeNotifier {
   int get used => [for (final r in ark.records.everyone('audio')) if (_of(r) != null) r['size'] as int? ?? 0].fold(0, (a, b) => a + b);
 
   // What's on its way: which letters of it are there already.
-  Map<String, Object?> get _waiting => {...?(ark.vault.local('cloud up') as Map?)?.cast<String, Object?>()};
-  bool waits(String id) => _waiting.containsKey(id);
+  // Kept here and written from here: read back each time, two at once lose one.
+  late final _waits = <String, Object?>{...?(ark.vault.local('cloud up') as Map?)?.cast<String, Object?>()};
+  Map<String, Object?> get _waiting => {..._waits};
+  bool waits(String id) => _waits.containsKey(id);
   Future<void> _keep(String id, Map<String, Object?>? how) {
-    final all = _waiting;
-    how == null ? all.remove(id) : all[id] = how;
-    return ark.vault.write(const [], local: {'cloud up': all});
+    how == null ? _waits.remove(id) : _waits[id] = how;
+    return ark.vault.write(const [], local: {'cloud up': {..._waits}});
   }
 
   /// Puts [c] in the cloud. Says what's wrong, or null; without a connection

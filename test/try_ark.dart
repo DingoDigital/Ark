@@ -13,6 +13,7 @@ import 'package:ark/study.dart';
 import 'package:ark/vault/join.dart';
 import 'package:ark/vault/vault.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'made_up_pubs.dart';
@@ -92,7 +93,12 @@ class TestNative extends Native {
     return installs.length == 1 ? 'allow' : 'asked';
   }
   @override
-  Future<(String, Uint8List)?> incoming() async => inbox.isEmpty ? null : inbox.removeAt(0);
+  Future<(String, Uint8List)?> incoming() async {
+    if (inbox.isEmpty) return null;
+    final f = inbox.removeAt(0);
+    return f.$1 == 'broken' ? throw PlatformException(code: 'read', message: 'That file is too large.') : f;
+  }
+
   final inbox = <(String, Uint8List)>[];
 
   /// As on a phone: a file can go straight to another app.

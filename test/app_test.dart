@@ -649,6 +649,19 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('many shared at once: a bad one stops no other, and no page opens for each', (t) async {
+    final native = TestNative(), ark = await open(t, phone, samples: false, native: native);
+    (String, Uint8List) file(int i) => ('File $i.txt', Uint8List.fromList(utf8.encode('Made-up words $i')));
+    native.inbox.addAll([file(0), file(1), ('broken', Uint8List(0)), file(2), ('Odd.pdf', Uint8List.fromList([1, 2, 3])), file(3)]);
+    native.ready!();
+    await settle(t, until: () => native.inbox.isEmpty && ark.own.length == 4);
+    await settle(t);
+    expect(ark.own.map((o) => o.name), unorderedEquals(['File 0', 'File 1', 'File 2', 'File 3']));
+    expect(find.textContaining('4 files added to the Library. 2 weren\'t.'), findsOneWidget);
+    expect(find.text('Library').hitTestable(), findsWidgets);
+    expect(native.inbox, isEmpty);
+  });
+
   testWidgets('a page that isn\'t seen isn\'t drawn again until it is', (t) async {
     final news = ValueNotifier(0), seen = ValueNotifier(true);
     var drawn = 0;

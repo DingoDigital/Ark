@@ -425,8 +425,7 @@ class Vault {
   String _blob(String name) => '$_path.files/$name';
 
   Future<String> keepFile(List<int> bytes) async {
-    final mac = await Hmac.sha256().calculateMac(bytes, secretKey: await _secret.key('file names'));
-    final name = base64Url.encode(mac.bytes).replaceAll('=', '');
+    final name = await beside(bytes.length, await _secret.key('file names'), (k) async => base64Url.encode((await Hmac.sha256().calculateMac(bytes, secretKey: k)).bytes).replaceAll('=', ''));
     final f = File(_blob(name));
     if (!await f.exists()) {
       await f.parent.create(recursive: true);

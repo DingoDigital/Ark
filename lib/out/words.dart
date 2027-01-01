@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -217,7 +218,8 @@ Uint8List asWord(Given g) {
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', types = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   String level(String kind, String text, [int deep = 0]) => '<w:lvl w:ilvl="$deep"><w:start w:val="1"/><w:numFmt w:val="$kind"/><w:lvlText w:val="$text"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl>';
   final zip = Archive();
-  void put(String name, List<int> bytes) => zip.addFile(ArchiveFile(name, bytes.length, bytes));
+  // Pictures don't get any smaller.
+  void put(String name, List<int> bytes) => zip.addFile(ArchiveFile(name, bytes.length, bytes)..compression = name.contains('/media/') ? CompressionType.none : null);
   void xml(String name, String s) => put(name, utf8.encode('$head$s'));
   xml('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/></Types>');
   xml('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="doc" Type="$types/officeDocument" Target="word/document.xml"/></Relationships>');
@@ -230,3 +232,7 @@ Uint8List asWord(Given g) {
   }
   return ZipEncoder().encodeBytes(zip);
 }
+
+/// Both beside the screen: with many pictures it takes a while.
+Future<Uint8List> wordFile(Given g) => Isolate.run(() => asWord(g));
+Future<Uint8List> pageFile(Given g) => Isolate.run(() => utf8.encode(asPage(g)));

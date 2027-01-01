@@ -207,17 +207,51 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   /// A backup or a publication shared to Ark, or opened with it.
   Future<void> _incoming() async {
+    if (_taking) return; // the one that's at it takes these as well
+    _taking = true;
     try {
-      // Several can be shared at once.
-      for (var f = await ark.native.incoming(); f != null; f = await ark.native.incoming()) {
-        if (mounted) await takeFile(_body.currentContext!, ark, f.$1, f.$2);
+      // Several can be shared at once. One for the library opens; many are all
+      // added, one after the other, and one that can't be read stops no other.
+      (String, Uint8List)? only;
+      Adding? many;
+      String? wrong;
+      for (var tries = 0; tries < 1000 && mounted; tries++) {
+        final (String, Uint8List)? f;
+        try {
+          f = await ark.native.incoming();
+        } on PlatformException catch (e) {
+          wrong = e.message;
+          many?.missed(wrong ?? 'It couldn\'t be read.');
+          continue;
+        }
+        if (f == null || !mounted) break;
+        final name = rightName(f.$1, f.$2);
+        if (!ownKinds.hasMatch(name)) {
+          await takeFile(_body.currentContext!, ark, f.$1, f.$2);
+        } else if (only == null && many == null) {
+          only = (name, f.$2);
+        } else {
+          if (many == null) {
+            many = Adding(ark);
+            if (wrong != null) many.missed(wrong);
+            await many.add(only!.$1, only.$2);
+            only = null;
+          }
+          await many.add(name, f.$2);
+        }
       }
-    } on PlatformException catch (e) {
-      if (mounted) say(context, e.message ?? 'The shared file couldn\'t be read. Try sharing it again.');
+      if (!mounted) return;
+      if (many != null) return many.done(_body.currentContext!);
+      if (only case final f?) await takeFile(_body.currentContext!, ark, f.$1, f.$2);
+      if (wrong != null && mounted) say(context, wrong);
     } catch (_) {
       if (mounted) say(context, 'The shared file couldn\'t be read. Try sharing it again.');
+    } finally {
+      _taking = false;
     }
   }
+
+  bool _taking = false;
 
   /// What was opened on each tab, the last on top. A [Lone] one there has the
   /// window to itself. Worked out from what's there, so Ark's bar can't stay

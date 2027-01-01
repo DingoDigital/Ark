@@ -53,8 +53,8 @@ class _ShareSheetState extends State<ShareSheet> {
     final g = await give(ark, widget.title, widget.rich, about: widget.about);
     return switch (k) {
       Kind.pdf => await asPdf(g, scale: const [1.0, 1.25, 1.6][_size]),
-      Kind.word => asWord(g),
-      Kind.page => utf8.encode(asPage(g)),
+      Kind.word => await wordFile(g),
+      Kind.page => await pageFile(g),
       Kind.text => utf8.encode(asText(g)),
     };
   }

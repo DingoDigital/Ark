@@ -407,23 +407,44 @@ Future<void> openOwn(BuildContext context, Ark ark, Future<(String, Uint8List)?>
 
 /// Adds one after the other, so only one is ever in memory, and says how it went.
 Future<void> addMany(BuildContext context, Ark ark, List<Future<(String, Uint8List)> Function()> all) async {
-  final not = <String>[];
-  var wrong = '';
+  final adding = Adding(ark);
   for (final get in all) {
-    var name = '';
     try {
-      final got = await get();
-      name = got.$1;
-      Covers.on(ark.shelf).forget(await ark.addOwn(rightName(name, got.$2), got.$2));
-    } catch (e) {
-      not.add(name);
-      wrong = e is ShelfError ? e.message : 'It couldn\'t be added.';
+      final (name, bytes) = await get();
+      await adding.add(name, bytes);
+    } catch (_) {
+      adding.missed('It couldn\'t be read.');
     }
   }
-  if (!context.mounted) return;
-  final n = all.length - not.length;
-  if (n > 0) Go.of(context).tab(Tab.library);
-  say(context, ['$n ${n == 1 ? 'file' : 'files'} added to the Library.', if (not.length == 1) '"${not.single}" wasn\'t: $wrong', if (not.length > 1) '${not.length} weren\'t. The last of them: $wrong'].join(' '));
+  if (context.mounted) adding.done(context);
+}
+
+/// Many files for the library, and how it went.
+class Adding {
+  Adding(this.ark);
+  final Ark ark;
+  final _not = <String>[];
+  var _wrong = '', _added = 0;
+
+  Future<void> add(String name, Uint8List bytes) async {
+    try {
+      Covers.on(ark.shelf).forget(await ark.addOwn(rightName(name, bytes), bytes));
+      _added++;
+    } catch (e) {
+      missed(e is ShelfError ? e.message : 'It couldn\'t be added.', name);
+    }
+  }
+
+  void missed(String why, [String name = '']) {
+    _not.add(name);
+    _wrong = why;
+  }
+
+  void done(BuildContext context) {
+    final n = _added, not = _not, wrong = _wrong;
+    if (n > 0) Go.of(context).tab(Tab.library);
+    say(context, ['$n ${n == 1 ? 'file' : 'files'} added to the Library.', if (not.length == 1) '${not.single.isEmpty ? 'One' : '"${not.single}"'} wasn\'t: $wrong', if (not.length > 1) '${not.length} weren\'t. The last of them: $wrong'].join(' '));
+  }
 }
 
 Future<void> dropFile(BuildContext context, Ark ark, OwnFile f) async {

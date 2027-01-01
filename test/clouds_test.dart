@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -5,6 +6,7 @@ import 'dart:typed_data';
 import 'package:ark/ark.dart';
 import 'package:ark/clouds.dart';
 import 'package:ark/player.dart';
+import 'package:ark/reader/shelf.dart';
 import 'package:ark/vault/relay.dart';
 import 'package:ark/vault/sync.dart';
 import 'package:flutter/material.dart';
@@ -228,6 +230,39 @@ void main() {
     await until(() => b.clips.every((c) => b.vault.holds(c.file)));
     // Its pieces go right after it's kept whole.
     await until(() => Directory('${dir.path}/b/coming').listSync().isEmpty);
+  });
+
+  test('several put there at once: every one is remembered', () async {
+    for (var n = 0; n < 5; n++) {
+      await a.addAudio(Uint8List.fromList([for (var i = 0; i < 3000; i++) i * (n + 3) & 255]), 'Talk', 'm4a');
+    }
+    a.clouds.resting = true; // nothing goes up meanwhile
+    await Future.wait([for (final c in a.clips) a.clouds.put(c)]);
+    expect((a.vault.local('cloud up')! as Map).keys, unorderedEquals([for (final c in a.clips) c.id]));
+  });
+
+  test('words of a file of his own are read once, not at every start, and go with it', () async {
+    await a.addOwn('A letter.txt', Uint8List.fromList(utf8.encode('The lighthouse keeper counted seven ships before the morning fog came in.')));
+    Future<int> found() async => (await a.shelf.told('lighthouse keeper counted seven ships').last).length;
+    await a.sayings;
+    expect(await found(), 1);
+    final f = a.own.single, held = (a.vault.local('own words 1')! as Map)[f.file] as String;
+    expect(await a.vault.hasFile(held), isTrue);
+    await a.close();
+    a = await other('a');
+    await a.start();
+    var read = 0;
+    a.shelf.ownBytes = (f) {
+      read++;
+      return a.vault.file(f);
+    };
+    await a.sayings;
+    expect((await found(), read), (1, 0));
+    // The file goes, and its words with it.
+    await a.dropOwn(a.own.single);
+    expect(await a.vault.hasFile(held), isFalse);
+    expect(a.vault.local('own words 1'), isEmpty);
+    expect(await found(), 0);
   });
 
   test('in a pocket no other one is begun', () async {

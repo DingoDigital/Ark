@@ -301,12 +301,14 @@ He may ask for as much as he likes; nothing is refused, and he needn't know what
   A job in it never waits for another one in the same `Hands`: that's for ever.
 - What was asked for is remembered (`look into`, `bibles wanted`, `cloud down`, `cloud up`) and comes by itself: after a lost
   connection less and less often, and after Ark was closed. What can't work (no room, damaged) isn't tried for ever.
+- The words of his own files are kept too (`own words 1`), sealed and only there, so a start doesn't read every PDF anew. Another number
+  when they're read in another way.
 - A list like that lives in memory and is written from there: read, changed and written back, two at once lose one.
 - Nothing ticks that isn't seen: no timer by the minute away from the screen, no redrawing for what hasn't changed (`Player.what`).
 - Pictures on a page go in `Near` (`lib/near.dart`): made while within a screen of being seen, let go further off, and not opened for
   flying past. `Lately` holds the last opened by size. Never ask for a picture (or any `Future`) while drawing: each letter would open all.
 - Lists that can be long: `NarrowRows`, rows or `cards`, so only what's seen is made. `Narrow` makes everything in it.
-- With a key, over 100 KB: `beside` (`lib/vault/keys.dart`), off the screen's thread.
+- With a key, over 100 KB: `beside` (`lib/vault/keys.dart`), off the screen's thread. Naming a file is work with a key as well.
 - `Study.from` after one change looks only at what changed; a highlight touches just the note on it. Measured with 7,000 notes and
   20,000 highlights. Something new in it gets a stamp, not a walk over everything.
 - The search in Notes keeps its last index until three seconds after the writing stopped; what it found shows what it says now.

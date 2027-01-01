@@ -2277,8 +2277,15 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (still) return page;
     return DropTarget(
       onDragDone: (d) async {
-        for (final f in d.files) {
-          if (RegExp(r'\.(png|jpe?g|webp|gif|bmp|heic)$', caseSensitive: false).hasMatch(f.name)) await _picture(await f.readAsBytes());
+        final all = [for (final f in d.files) if (RegExp(r'\.(png|jpe?g|webp|gif|bmp|heic)$', caseSensitive: false).hasMatch(f.name)) f], told = ScaffoldMessenger.of(context);
+        if (all.length > 3) say(context, 'Putting in ${all.length} pictures. Stay on this page until they\'re there.');
+        for (final (i, f) in all.indexed) {
+          // Closed meanwhile: they'd be kept without being in anything.
+          if (!mounted) {
+            told.showSnackBar(SnackBar(content: Text('The study was closed, so ${all.length - i == 1 ? 'the last picture wasn\'t' : '${all.length - i} of the ${all.length} pictures weren\'t'} put in.')));
+            return;
+          }
+          await _picture(await f.readAsBytes());
         }
       },
       child: page,

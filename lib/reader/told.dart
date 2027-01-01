@@ -102,6 +102,12 @@ extension Telling on Shelf {
 
   Future<void> _lookInto(String key) async {
     if (own[key] case final OwnFile f) {
+      try {
+        if (await ownSaid?.call(f.file) case final Uint8List had) {
+          _ownWords[key] = await _unpacked(key, had);
+          return;
+        }
+      } catch (_) {} // damaged: read anew
       // Opened apart, so nothing that's being read is closed by it.
       final v = await _own(f), all = <Para>[], p = v._inside!;
       try {
@@ -118,6 +124,9 @@ extension Telling on Shelf {
         p.close();
       }
       _ownWords[key] = all;
+      try {
+        await keepOwnSaid?.call(f.file, await _packed(all));
+      } catch (_) {} // no room: read again next time
       return;
     }
     if (key.startsWith('own-')) return;
@@ -157,6 +166,11 @@ extension Telling on Shelf {
         JwPub.mix = mix;
         return await _eachSaid(key, p, parts, paths);
       });
+  static Future<Uint8List> _packed(List<Para> all) => Isolate.run(() => Uint8List.fromList(gzip.encode(utf8.encode(jsonEncode([for (final p in all) [p.document, p.title, p.paragraph, p.text]])))));
+  static Future<List<Para>> _unpacked(String key, Uint8List b) => Isolate.run(() => [
+        for (final p in jsonDecode(utf8.decode(gzip.decode(b))) as List)
+          if (p case [final int document, final String title, final int? paragraph, final String text]) (publication: key, document: document, title: title, paragraph: paragraph, text: text),
+      ]);
   static Future<(Uint8List, Uint8List)> _pressedPack(String path, List<({int document, String title})> parts, String mix) => Isolate.run(() async {
         JwPub.mix = mix;
         return _press(await _eachSaid('', OwnPages.pack(JwPub.at(path, const {})), parts, const {}, all: true));

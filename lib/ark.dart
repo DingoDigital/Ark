@@ -732,6 +732,9 @@ class Ark extends ChangeNotifier {
       final long = max(about.width, about.height), by = long > 1800 ? 1800 / long : 1.0;
       final codec = await about.instantiateCodec(targetWidth: max(1, (about.width * by).round()), targetHeight: max(1, (about.height * by).round()));
       shown = (await codec.getNextFrame()).image;
+      codec.dispose();
+      about.dispose();
+      data.dispose();
     } catch (_) {
       throw const VaultError('That isn\'t a picture Ark can open.');
     }
@@ -1252,7 +1255,34 @@ class Ark extends ChangeNotifier {
     ownNames = {for (final f in own) f.key: f.name};
     shelf
       ..own = {for (final f in own) f.key: f}
-      ..ownBytes = vault.file;
+      ..ownBytes = vault.file
+      ..ownSaid = _ownSaid
+      ..keepOwnSaid = _keepOwnSaid;
+  }
+
+  // The words of one's own files, sealed like the files are and as local: else
+  // each start would read all of them through again. By file, and by how
+  // they're read: another number here, and it's done anew.
+  static const _ownList = 'own words 1';
+  late final _ownWords = <String, String>{...?(vault.local(_ownList) as Map?)?.cast<String, String>()};
+  Future<Uint8List?> _ownSaid(String file) async {
+    final name = _ownWords[file];
+    if (name == null || !await vault.hasFile(name)) return null;
+    return vault.file(name);
+  }
+
+  Future<void> _keepOwnSaid(String file, Uint8List words) async {
+    final name = await vault.keepFile(words);
+    if (!own.any((o) => o.file == file)) return vault.dropFile(name); // gone meanwhile
+    _ownWords[file] = name;
+    await vault.write(const [], local: {_ownList: {..._ownWords}});
+  }
+
+  Future<void> _dropOwnSaid(String file) async {
+    final name = _ownWords.remove(file);
+    if (name == null) return;
+    await vault.write(const [], local: {_ownList: {..._ownWords}});
+    if (!_ownWords.containsValue(name)) await vault.dropFile(name);
   }
 
   Future<void> _keepOwn(List<OwnFile> all, String changed) async {
@@ -1288,7 +1318,10 @@ class Ark extends ChangeNotifier {
     final before = own.where((o) => o.key == key).firstOrNull;
     if (before != null && !before.parts.any((p) => f.parts.any((q) => q.document == p.document))) key = 'own-${file.replaceAll(RegExp('[^A-Za-z0-9]'), '').substring(0, 12)}|0';
     await _keepOwn([for (final o in own) if (o.key != key) o, f.filed(key, file)], key);
-    if (before != null && before.key == key) await vault.dropFile(before.file);
+    if (before != null && before.key == key) {
+      await vault.dropFile(before.file);
+      await _dropOwnSaid(before.file);
+    }
     return key;
   }
 
@@ -1296,6 +1329,7 @@ class Ark extends ChangeNotifier {
   Future<void> dropOwn(OwnFile f) async {
     await _keepOwn([for (final o in own) if (o.key != f.key) o], f.key);
     await vault.dropFile(f.file);
+    await _dropOwnSaid(f.file);
     await _keep({
       'reading': [for (final r in reading) if (r.at.publication != f.key) [r.at.key, r.title, r.when]],
       'linked': [for (final r in linked) if (r.at.publication != f.key) [r.at.key, r.title, r.name, r.when]],

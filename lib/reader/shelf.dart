@@ -48,6 +48,10 @@ class Shelf {
   Map<String, OwnFile> own = const {};
   Future<Uint8List> Function(String file)? ownBytes;
 
+  /// The words of one as they were kept, and keeping them.
+  Future<Uint8List?> Function(String file)? ownSaid;
+  Future<void> Function(String file, Uint8List words)? keepOwnSaid;
+
   /// Opens what was opened before afresh, after a file came or went.
   void forget(String publication) {
     _let(publication);
