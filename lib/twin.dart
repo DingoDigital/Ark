@@ -156,14 +156,14 @@ class _HalvesState extends State<Halves> with SingleTickerProviderStateMixin {
 
 /// The second half: a small bar with where to start, and its own pages.
 class SecondHalf extends StatelessWidget {
-  const SecondHalf({super.key, required this.nav, required this.half, required this.at, required this.onAt, required this.onNew, required this.onClose, required this.start});
+  const SecondHalf({super.key, required this.nav, required this.half, required this.at, required this.onAt, required this.onClose, required this.start});
   final GlobalKey<NavigatorState> nav;
   final Half half;
 
   /// Which of the first pages: the Bible or the library.
   final ValueNotifier<int> at;
   final ValueChanged<int> onAt;
-  final VoidCallback onNew, onClose;
+  final VoidCallback onClose;
   final Widget Function(int at) start;
 
   @override
@@ -185,11 +185,7 @@ class SecondHalf extends StatelessWidget {
                           constraints: const BoxConstraints(maxWidth: 280),
                           child: ValueListenableBuilder(valueListenable: at, builder: (context, now, _) => Segments(all: const [(0, 'Bible', Icons.menu_book_outlined), (1, 'Library', Icons.auto_stories_outlined)], chosen: now, onPick: onAt)),
                         )
-                      : Row(children: [
-                          Flexible(child: Pill('Notes', icon: Icons.sticky_note_2_outlined, onTap: () => onAt(0))),
-                          const SizedBox(width: 8),
-                          Flexible(child: Pill('New study', icon: Icons.add_rounded, onTap: onNew)),
-                        ]),
+                      : Pill('All notes', icon: Icons.sticky_note_2_outlined, onTap: () => onAt(0)),
                 ),
               ),
               IconButton(tooltip: 'Close this half', icon: const Icon(Icons.close_rounded), onPressed: onClose),

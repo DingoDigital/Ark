@@ -115,7 +115,8 @@ void main() {
     await t.tap(find.text('New study').hitTestable().first);
     await settle(t);
     expect(find.descendant(of: half, matching: find.byType(PageEditor)), findsOneWidget);
-    await t.enterText(find.descendant(of: half, matching: find.byType(TextField)).first, 'Beside it');
+    await t.enterText(find.widgetWithText(TextField, 'Title'), 'Beside it');
+    t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await settle(t, until: () => ark.study.pages.isNotEmpty);
     expect(ark.study.pages.single.title, 'Beside it');
     // Back: the study first, then its half, then the page itself.

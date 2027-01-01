@@ -320,7 +320,6 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
         half: h,
         at: _secondAt,
         onAt: first,
-        onNew: () => _page(null),
         onClose: _unhalve,
         start: (i) => h == Half.writes ? NotesPage(ark: ark) : i == 0 ? BibleTab(ark: ark) : LibraryPage(ark: ark),
       );
