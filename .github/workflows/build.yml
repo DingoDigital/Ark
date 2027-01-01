@@ -280,8 +280,22 @@ jobs:
           PHONE=$(new "iPhone"); PAD=$(new "iPad")
           xcrun simctl boot "$PHONE"; xcrun simctl bootstatus "$PHONE" -b
           xcrun simctl privacy "$PHONE" grant microphone com.dingo.ark || true
-          flutter test integration_test/device_test.dart -d "$PHONE" --dart-define=JWPUB="$JWPUB"
-          flutter test integration_test/sound_test.dart -d "$PHONE" --reporter expanded
+          # One that hangs says where: its screen and what it logged, after a quarter of an hour.
+          try() {
+            "$@" & p=$!
+            for i in $(seq 90); do kill -0 $p 2>/dev/null || break; sleep 10; done
+            if kill -0 $p 2>/dev/null; then
+              xcrun simctl io "$PHONE" screenshot ios-stuck.png || true
+              xcrun simctl spawn "$PHONE" launchctl list | grep -i dingo || echo "Ark isn't running"
+              xcrun simctl spawn "$PHONE" log show --last 16m --style compact --predicate 'process == "Runner"' > ios-stuck.txt 2>/dev/null || true
+              grep -iE "flutter|error|crash|dart" ios-stuck.txt | tail -60 || true
+              ls -t ~/Library/Logs/DiagnosticReports 2>/dev/null | head; pkill -P $p || true; kill $p || true
+              echo "::error::It hung: $3"; return 1
+            fi
+            wait $p
+          }
+          try flutter test integration_test/device_test.dart -d "$PHONE" --reporter expanded --dart-define=JWPUB="$JWPUB"
+          try flutter test integration_test/sound_test.dart -d "$PHONE" --reporter expanded
           flutter build ios --simulator --debug --dart-define=BUILD="$BUILD" --dart-define=JWPUB="$JWPUB"
           for one in "phone $PHONE" "pad $PAD"; do
             set -- $one
