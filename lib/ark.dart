@@ -1562,21 +1562,28 @@ class Ark extends ChangeNotifier {
         for (final r in (vault.local('reading') as List?) ?? const [])
           if (r case [final String key, final String title, ...final more]) Read(Place.parse(key), title, when: more.firstOrNull as int? ?? 0),
       ];
-  void reads(Place at, String title) {
-    if (reading.firstOrNull?.at.key == at.key) return;
+  void reads(Place at, String title) => _noted(() {
+    if (reading.firstOrNull?.at.key == at.key) return null;
     final all = [[at.key, title, DateTime.now().millisecondsSinceEpoch], for (final r in reading) if (r.at.key != at.key) [r.at.key, r.title, r.when]];
-    unawaited(_keep({'reading': all.take(40).toList()}));
-  }
+    return {'reading': all.take(40).toList()};
+  });
+
+  /// One after another: two right after each other would start from the same
+  /// list, and the first of them be forgotten.
+  void _noted(Map<String, Object?>? Function() what) => unawaited(_noting = _noting.then((_) async {
+        if (what() case final w?) await _keep(w);
+      }).onError((_, _) {}));
+  Future<void> _noting = Future.value();
 
   /// What was linked to last, newest first. Only on this device, as [reading].
   List<Read> get linked => [
         for (final r in (vault.local('linked') as List?) ?? const [])
           if (r case [final String key, final String title, final String name, final int at]) Read(Place.parse(key), title, when: at, name: name),
       ];
-  void links(Place at, String title, String name) {
+  void links(Place at, String title, String name) => _noted(() {
     final all = [[at.key, title, name, DateTime.now().millisecondsSinceEpoch], for (final r in linked) if (r.at.key != at.key || r.name != name) [r.at.key, r.title, r.name, r.when]];
-    unawaited(_keep({'linked': all.take(40).toList()}));
-  }
+    return {'linked': all.take(40).toList()};
+  });
 
   /// How JW Library counts words, going by the highlights here themselves.
   ({Count count, int placed, int of}) get counting {

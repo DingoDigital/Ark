@@ -274,12 +274,26 @@ void main() {
         });
     await put(() => ark.reads(const Place.verse(19, 23), 'Psalms 23'));
     await put(() => ark.reads(at(201, 20250100), 'An Older One'));
-    for (final (d, name) in const [(101, 'First'), (102, 'Second'), (103, 'Third'), (104, 'Fourth')]) {
-      await put(() => ark.reads(at(d), name));
-    }
+    // Right after each other: none is forgotten, and the order stays.
+    await put(() {
+      for (final (d, name) in const [(101, 'First'), (102, 'Second'), (103, 'Third'), (104, 'Fourth')]) {
+        ark.reads(at(d), name);
+      }
+    });
+    await t.runAsync(() async {
+      for (var i = 0; i < 200 && ark.reading.length < 6; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
+    expect([for (final r in ark.reading) r.title], ['Fourth', 'Third', 'Second', 'First', 'An Older One', 'Psalms 23']);
     // Just linked: that's what comes first then.
     await put(() => ark.links(at(201, 20250100), 'An Older One', 'w25.01 2'));
     await put(() => ark.links(const Place.verse(45, 12), 'Romans 12', 'Romans 12:2'));
+    await t.runAsync(() async {
+      for (var i = 0; i < 200 && ark.linked.length < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    });
     await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
     await settle(t);
     final older = find.text('The Watchtower, January 2025'), newer = find.text('The Watchtower, February 2026');
