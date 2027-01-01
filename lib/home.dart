@@ -207,8 +207,21 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   /// A backup or a publication shared to Ark, or opened with it.
   Future<void> _incoming() async {
-    if (_taking) return; // the one that's at it takes these as well
+    _asked = true;
+    if (_taking) return; // the one that's at it goes round again
     _taking = true;
+    try {
+      while (_asked && mounted) {
+        _asked = false;
+        await _takeAll();
+      }
+    } finally {
+      _taking = false;
+    }
+  }
+
+  bool _taking = false, _asked = false;
+  Future<void> _takeAll() async {
     try {
       // Several can be shared at once. One for the library opens; many are all
       // added, one after the other, and one that can't be read stops no other.
@@ -246,12 +259,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
       if (wrong != null && mounted) say(context, wrong);
     } catch (_) {
       if (mounted) say(context, 'The shared file couldn\'t be read. Try sharing it again.');
-    } finally {
-      _taking = false;
     }
   }
-
-  bool _taking = false;
 
   /// What was opened on each tab, the last on top. A [Lone] one there has the
   /// window to itself. Worked out from what's there, so Ark's bar can't stay

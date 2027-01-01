@@ -30,10 +30,13 @@ Ask for anything, in any number: nothing is refused, and it's done bit by bit (`
 - A sentence looked for in 70 real publications: 870 ms of work, now 146, with the same best find 20 times out of 20.
 - A study with 40 pictures: all opened again at each letter, now none; about six are held instead of all.
 - A highlight, with 20,000 there: 141 ms, now 58. Merging a tag on 500 notes: 178, now 70.
-Three readers with fresh eyes found 12, 11 and 8 things; what he'd notice is fixed, with tests (`test/modest_test.dart`,
-`test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`, `test/clouds_test.dart`).
+- Six recordings put in the cloud at once: one was remembered, now all.
+- "Also in a folder of yours" copied his own files too, sealed; now only pictures and recordings go there, and what an older Ark
+  put there of his own goes again at the next backup (not of files he had removed from Ark by then: nobody knows those any more).
+Five readers with fresh eyes found 12, 11, 8, 7 and 4 things; what he'd notice is fixed, with tests (`test/modest_test.dart`,
+`test/idle_test.dart`, `test/sound_test.dart`, `test/many_pictures_test.dart`, `test/clouds_test.dart`, `test/app_test.dart`).
 Left: comparing a backup from JW Library is on the screen's thread, about a third of a second once a week here, more on a tablet; the
-battery itself can only be seen on his devices.
+battery itself can only be seen on his devices. What a JW Library held at each taking in (2 MB with 7,000 notes) is never cleared away.
 ## The two deep dives of 2027-01-01, in short (0.15.2)
 **Years of use, and nothing lost or moved.** Goal: every note, highlight, tag, bookmark and answer ends up once, newest, in place.
 A simulator with an outside record (`test/years.dart`) found faults in most early runs; now 218 of 220 runs of 60 days are

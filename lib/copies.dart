@@ -159,16 +159,27 @@ class Copies extends ChangeNotifier {
   }
 
   /// The chosen folder also gets the pictures and recordings, sealed as they
-  /// lie here. Files of one's own aren't among them.
+  /// lie here, and nothing else that's stored: not JW Library's backups, which
+  /// would pile up, and never a file of one's own or its words.
   Future<void> _mirror(Directory dir) async {
     if (!await dir.exists()) throw const FileSystemException('Gone');
     await _put(dir, await ark.vault.copy(away: true));
     final from = Directory('${ark.folder}/ark.vault.files'), to = Directory('${dir.path}/files');
     if (!await from.exists()) return;
     await to.create(recursive: true);
+    final r = ark.records, goes = <String>{
+      for (final p in r.everyone('picture')) p.id,
+      for (final a in r.everyone('audio')) if (a['file'] case final String f) f,
+      for (final m in r.everyone('media')) ...?(m['parts'] as List?)?.cast<String>(),
+    };
     await for (final f in from.list()) {
       final name = f.uri.pathSegments.last, there = File('${to.path}/$name');
-      if (f is! File || name.endsWith('.part') || await there.exists()) continue;
+      if (ark.staysHere(name)) {
+        // An Ark before 0.15.4 did put them there.
+        if (await there.exists()) await there.delete();
+        continue;
+      }
+      if (f is! File || !goes.contains(name) || await there.exists()) continue;
       await (await f.copy('${there.path}.part')).rename(there.path);
     }
   }

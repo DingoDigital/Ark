@@ -649,6 +649,24 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('one shared while the last is still being added is taken too', (t) async {
+    final native = TestNative(), ark = await open(t, phone, samples: false, native: native);
+    (String, Uint8List) file(int i) => ('File $i.txt', Uint8List.fromList(utf8.encode('Made-up words $i')));
+    native.inbox.add(file(0));
+    native.ready!();
+    for (var i = 1; i < 6; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+      await t.pump();
+      native.inbox.add(file(i));
+      native.ready!();
+    }
+    for (var i = 0; i < 5 && ark.own.length < 6; i++) {
+      await settle(t, until: () => ark.own.length == 6);
+    }
+    expect(ark.own.map((o) => o.name), unorderedEquals([for (var i = 0; i < 6; i++) 'File $i']));
+    expect(native.inbox, isEmpty);
+  });
+
   testWidgets('many shared at once: a bad one stops no other, and no page opens for each', (t) async {
     final native = TestNative(), ark = await open(t, phone, samples: false, native: native);
     (String, Uint8List) file(int i) => ('File $i.txt', Uint8List.fromList(utf8.encode('Made-up words $i')));

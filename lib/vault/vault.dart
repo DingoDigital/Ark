@@ -425,6 +425,12 @@ class Vault {
   String _blob(String name) => '$_path.files/$name';
 
   Future<String> keepFile(List<int> bytes) async {
+    // A piece of something large would take all of it along to where it's sealed.
+    if (bytes is Uint8List && bytes.length != bytes.buffer.lengthInBytes) bytes = Uint8List.fromList(bytes);
+    return _keepFile(bytes);
+  }
+
+  Future<String> _keepFile(List<int> bytes) async {
     final name = await beside(bytes.length, await _secret.key('file names'), (k) async => base64Url.encode((await Hmac.sha256().calculateMac(bytes, secretKey: k)).bytes).replaceAll('=', ''));
     final f = File(_blob(name));
     if (!await f.exists()) {

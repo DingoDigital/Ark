@@ -46,7 +46,7 @@ Reading says how many fit.
 - The words of what was read are kept apart (`words/`, never tidied away: he asked for them), so a remembered sentence is found
   (`told.dart`: most of its words, near each other, in any order). Beside each lies a `.pairs`: which words, twos and threes are
   in it, in 32 or 64 KB. So most are never unpacked, the likeliest come first, and it stops once nothing better can come.
-  It may say yes wrongly, never no (`test/modest_test.dart`). His own files' words only in memory. `delve.dart` fetches more
+  It may say yes wrongly, never no (`test/modest_test.dart`). His own files' words are kept sealed, on that device only. `delve.dart` fetches more
   when he asks: a magazine is 4 requests and about 0.4 MB, 35 KB of words and its `.pairs` stay.
 - At most four requests to jw.org at once, and everything nobody waits for goes through `hands`: see NOTES, "Battery".
 - Not every publication is offered as EPUB: those open in JW Library.

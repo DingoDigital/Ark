@@ -1260,6 +1260,9 @@ class Ark extends ChangeNotifier {
       ..keepOwnSaid = _keepOwnSaid;
   }
 
+  /// Whether that stored file is one of his own, or its words: those go nowhere.
+  bool staysHere(String stored) => own.any((o) => o.file == stored) || _ownWords.containsValue(stored);
+
   // The words of one's own files, sealed like the files are and as local: else
   // each start would read all of them through again. By file, and by how
   // they're read: another number here, and it's done anew.
@@ -1297,7 +1300,17 @@ class Ark extends ChangeNotifier {
 
   /// Adds a file. Gives back what it is called on the shelf; a [ShelfError]
   /// says why it can't be.
-  Future<String> addOwn(String name, Uint8List bytes) async {
+  Future<String> addOwn(String name, Uint8List bytes) => _ownInTurn(() => _addOwn(name, bytes));
+
+  // One after the other: each writes the whole list, and two at once would lose one.
+  Future<void> _ownTurn = Future.value();
+  Future<T> _ownInTurn<T>(Future<T> Function() work) {
+    final mine = _ownTurn.then((_) => work());
+    _ownTurn = mine.then((_) {}, onError: (_) {});
+    return mine;
+  }
+
+  Future<String> _addOwn(String name, Uint8List bytes) async {
     if (name.toLowerCase().endsWith('.jwpub') && !JwPub.can) throw const ShelfError('This copy of Ark can\'t read .jwpub files.');
     // A PDF has a thread of its own, which must be the one that shows it later.
     final f = name.toLowerCase().endsWith('.pdf') ? await OwnFile.read(name, bytes, print: await _printOf(bytes)) : await _readOwn(name, bytes), file = await vault.keepFile(bytes);
@@ -1326,7 +1339,8 @@ class Ark extends ChangeNotifier {
   }
 
   /// Takes the file off this device. What was marked on it stays.
-  Future<void> dropOwn(OwnFile f) async {
+  Future<void> dropOwn(OwnFile f) => _ownInTurn(() => _dropOwn(f));
+  Future<void> _dropOwn(OwnFile f) async {
     await _keepOwn([for (final o in own) if (o.key != f.key) o], f.key);
     await vault.dropFile(f.file);
     await _dropOwnSaid(f.file);

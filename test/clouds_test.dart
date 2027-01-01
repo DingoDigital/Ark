@@ -232,6 +232,31 @@ void main() {
     await until(() => Directory('${dir.path}/b/coming').listSync().isEmpty);
   });
 
+  test('a folder of his choice gets pictures and recordings, and never a file of his own', () async {
+    final away = Directory('${dir.path}/away')..createSync();
+    await a.addOwn('A letter.txt', Uint8List.fromList(utf8.encode('The lighthouse keeper counted seven ships before the morning fog came in.')));
+    await a.sayings;
+    final mine = a.own.single.file, words = (a.vault.local('own words 1')! as Map)[mine] as String;
+    final loose = await a.vault.keepFile([1, 2, 3]); // stored, and not known to be anything yet
+    // As an older Ark left it there.
+    Directory('${away.path}/files').createSync();
+    File('${away.path}/files/$mine').writeAsBytesSync([1]);
+    await a.choose('copies folder', away.path);
+    await a.copies.make();
+    expect(a.copies.wrong, '');
+    final there = {for (final f in Directory('${away.path}/files').listSync()) f.uri.pathSegments.last};
+    expect(there, {a.clips.single.file});
+    expect(there, isNot(anyOf(contains(mine), contains(words), contains(loose))));
+  });
+
+  test('two piles of files at once: none is lost from the library', () async {
+    Uint8List words(int i) => Uint8List.fromList(utf8.encode('Made-up words number $i'));
+    await Future.wait([for (var i = 0; i < 8; i++) a.addOwn('File $i.txt', words(i))]);
+    expect(a.own.map((o) => o.name), unorderedEquals([for (var i = 0; i < 8; i++) 'File $i']));
+    await Future.wait([a.dropOwn(a.own.first), a.addOwn('More.txt', words(9))]);
+    expect(a.own, hasLength(8));
+  });
+
   test('several put there at once: every one is remembered', () async {
     for (var n = 0; n < 5; n++) {
       await a.addAudio(Uint8List.fromList([for (var i = 0; i < 3000; i++) i * (n + 3) & 255]), 'Talk', 'm4a');
