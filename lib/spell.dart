@@ -118,6 +118,7 @@ class Speller extends ChangeNotifier {
     if (f == null) return;
     final part = File('${f.path}.part');
     await (_writing = _writing.then((_) async {
+      if (_shut) return;
       await part.writeAsString(jsonEncode({'from': [..._from.where((s) => !s.startsWith('own '))], 'words': [..._learned.values]}));
       await part.rename(f.path);
     }).onError((_, _) {}));
@@ -348,4 +349,11 @@ class Speller extends ChangeNotifier {
   }
 
   Future<void> settled() => _writing;
+
+  /// Ark closes: what's being written is finished, and nothing after it.
+  bool _shut = false;
+  Future<void> close() {
+    _shut = true;
+    return _writing;
+  }
 }

@@ -47,6 +47,18 @@ class Copies extends ChangeNotifier {
   String wrong = '';
   bool busy = false;
 
+  // Ark closes: what's being written is finished, and nothing after it.
+  bool _shut = false;
+  Future<void> _writing = Future.value();
+  Future<void> close() async {
+    _shut = true;
+    await _writing.onError((_, _) {}); // said already
+    dispose();
+  }
+
+  @override
+  void notifyListeners() => _shut ? null : super.notifyListeners();
+
   Directory get _home => Directory('${ark.folder}/copies');
   bool get on => ark.choice('copies', true);
 
@@ -67,14 +79,16 @@ class Copies extends ChangeNotifier {
   }
 
   Future<void> make() async {
-    if (busy) return;
+    if (busy || _shut) return;
     busy = true;
     wrong = '';
     notifyListeners();
     try {
-      await _put(_home, await ark.vault.copy(away: false));
+      final bytes = await ark.vault.copy(away: false);
+      if (_shut) return;
+      await (_writing = _put(_home, bytes));
       all = await Copy.all(_home);
-      if (away.isNotEmpty) {
+      if (away.isNotEmpty && !_shut) {
         try {
           await _mirror(Directory(away));
         } on FileSystemException {
@@ -95,12 +109,13 @@ class Copies extends ChangeNotifier {
   /// Opens the newest backup with the key, as a new device would, and compares
   /// every change in it with what's here. One that isn't right is made again.
   Future<void> prove() async {
-    if (proving || busy || all.isEmpty) return;
+    if (proving || busy || _shut || all.isEmpty) return;
     proving = true;
     notifyListeners();
     try {
       for (var again = false;; again = true) {
         final right = await _right(all.first.file.path, ark.secretBytes, ark.records.since(const {}));
+        if (_shut) break;
         if (right) {
           if (wrong == _bad) wrong = '';
           await ark.choose('copy proved', DateTime.now().millisecondsSinceEpoch);

@@ -1806,9 +1806,10 @@ class Ark extends ChangeNotifier {
     _came?.cancel();
     clouds.close();
     updates.dispose();
-    copies.dispose();
     folderOfJw.dispose();
     await _hangUp();
     await _vault?.close();
+    // Things that can be made again: nobody waits long for those.
+    await Future.wait([copies.close(), words.close(), ?_shelf?.close()]).timeout(const Duration(seconds: 1), onTimeout: () => const []);
   }
 }

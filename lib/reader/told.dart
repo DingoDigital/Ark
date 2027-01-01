@@ -88,7 +88,7 @@ extension Telling on Shelf {
       }
       add(c.document, c.title, a);
     }
-    await Shelf._keep(_words(key), await _pressed(all));
+    await _keep(_words(key), await _pressed(all));
     // Only its words were wanted: the file itself goes again, if nobody reads it.
     if (v._inside != null && !had && !open) {
       _let('${Shelf._home(key)} packed');
@@ -124,7 +124,7 @@ extension Telling on Shelf {
   }
 
   /// Nothing to read there, on jw.org or here: it isn't asked for again.
-  Future<void> nothingIn(String key) => Shelf._keep(_words(key), gzip.encode(utf8.encode('[]')));
+  Future<void> nothingIn(String key) => _keep(_words(key), gzip.encode(utf8.encode('[]')));
 
   /// All that were looked into.
   Future<Set<String>> lookedIntoAll() async => {..._ownWords.keys, for (final (key, _) in await _kept()) key};

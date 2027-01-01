@@ -521,7 +521,26 @@ class Shelf {
   /// The same file may be wanted from two places at once: each writes its own
   /// part, and the last one stays.
   static var _nth = 0;
-  static Future<void> _keep(File f, List<int> bytes) async {
+  Future<void> _keep(File f, List<int> bytes) async {
+    if (_shut) return;
+    final now = _write(f, bytes);
+    _writing.add(now);
+    try {
+      await now;
+    } finally {
+      _writing.remove(now);
+    }
+  }
+
+  // Ark closes: what's being written is finished, and nothing after it.
+  bool _shut = false;
+  final _writing = <Future<void>>{};
+  Future<void> close() {
+    _shut = true;
+    return Future.wait([for (final w in _writing) w.onError((_, _) {})]);
+  }
+
+  static Future<void> _write(File f, List<int> bytes) async {
     await f.parent.create(recursive: true);
     final part = File('${f.path}.${_nth++}.part');
     await part.writeAsBytes(bytes, flush: true);
