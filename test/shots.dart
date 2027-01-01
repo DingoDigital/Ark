@@ -96,7 +96,7 @@ void main() {
       final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1);
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
-        {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
+        {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 1}}, {'insert': 'And what comes of it'}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 2}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
       ];
       await t.runAsync(() async {
         final r = Rich.ops(rich);

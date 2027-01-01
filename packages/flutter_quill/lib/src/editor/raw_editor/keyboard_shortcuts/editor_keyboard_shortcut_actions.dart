@@ -38,6 +38,9 @@ class QuillEditorDeleteTextAction<T extends DirectionalTextEditingIntent>
     final selection = state.textEditingValue.selection;
     assert(selection.isValid);
 
+    // Ark: first the bullet, then the line.
+    if (!intent.forward && state.controller.takeSign()) return null;
+
     Object? execute() {
       if (!selection.isCollapsed) {
         return Actions.invoke(

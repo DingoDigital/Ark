@@ -550,7 +550,7 @@ class StickyText extends StatelessWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(16.0 * ((l.block['indent'] as int?) ?? 0), 2, 0, 2),
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              SizedBox(width: 29, child: Text(list == 'bullet' ? '•' : l.sign(_nth(lines, i)).trim(), textAlign: TextAlign.center, style: words.copyWith(color: look.accent, fontWeight: FontWeight.w700))),
+              SizedBox(width: 29, child: list == 'bullet' ? Center(heightFactor: 1, child: Bullet((l.block['indent'] as int?) ?? 0, words.copyWith(color: look.accent, fontWeight: FontWeight.w700))) : Text(l.sign(_nth(lines, i)).trim(), textAlign: TextAlign.center, style: words.copyWith(color: look.accent, fontWeight: FontWeight.w700))),
               Expanded(child: Cited(l.words, most: 2, style: words)),
             ]),
           )
@@ -582,7 +582,7 @@ class PageText extends StatelessWidget {
 /// One JW Library note on its own page or pane. Its place is on top, the words
 /// under it, and whether they're kept at the foot, where they're written.
 class NotePage extends StatefulWidget {
-  const NotePage({super.key, required this.ark, required this.id, this.note, this.onDone, this.put, this.quote = '', this.cursor, this.onWhole});
+  const NotePage({super.key, required this.ark, required this.id, this.note, this.onDone, this.put, this.quote = '', this.cursor, this.onWhole, this.onLeave});
   final Ark ark;
   final String id;
   final Note? note;
@@ -598,6 +598,10 @@ class NotePage extends StatefulWidget {
   final Put? put;
   final String quote;
   final TextSelection? cursor;
+
+  /// Told as it goes. Back: where the cursor was, to go on between the verses.
+  /// Null when it was closed.
+  final void Function(({TextSelection cursor, Future<void> saved})? back)? onLeave;
   @override
   State<NotePage> createState() => _NotePageState();
 }
@@ -607,7 +611,24 @@ class _NotePageState extends State<NotePage> {
   late final Sheet _sheet = NoteForm.sheetFor(widget.ark, widget.note, reading: widget.note != null && widget.cursor == null, put: widget.note == null ? widget.put : null);
   final _form = GlobalKey<NoteFormState>();
   NoteFormState? get _it => _form.currentState;
-  void _close() => widget.onDone == null ? Navigator.of(context).maybePop() : widget.onDone!();
+  void _close() {
+    if (widget.onDone != null) return widget.onDone!();
+    if (widget.onLeave != null) return _shut();
+    Navigator.of(context).maybePop();
+  }
+
+  bool _left = false;
+  void _leave({bool back = false}) {
+    if (_left || widget.onLeave == null) return;
+    _left = true;
+    final it = _it;
+    widget.onLeave!(!back || it == null || it.moved ? null : (cursor: _sheet.control.selection, saved: it.keep()));
+  }
+
+  void _shut() {
+    _leave();
+    Navigator.of(context).pop();
+  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) => _page(context, box.maxWidth));
@@ -644,7 +665,7 @@ class _NotePageState extends State<NotePage> {
     );
     final page = Scaffold(
       backgroundColor: back,
-      appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: !pane && widget.cursor == null, titleSpacing: pane || widget.cursor != null ? 16 : 0, title: Align(alignment: Alignment.centerLeft, child: place), actions: [
+      appBar: low ? null : AppBar(backgroundColor: back, automaticallyImplyLeading: !pane && (widget.cursor == null || widget.onLeave != null), titleSpacing: pane || widget.cursor != null && widget.onLeave == null ? 16 : 0, title: Align(alignment: Alignment.centerLeft, child: place), actions: [
         turn,
         Tops([
           if (!slim) PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)),
@@ -656,7 +677,7 @@ class _NotePageState extends State<NotePage> {
       body: SafeArea(
         top: low,
         child: Column(children: [
-          if (low) Row(children: [const SizedBox(width: 6), Expanded(child: tools), turn, PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)), more, IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close), const SizedBox(width: 6)]),
+          if (low) Row(children: [if (widget.onLeave != null) const BackButton() else const SizedBox(width: 6), Expanded(child: tools), turn, PaletteButton(chosen: _colour, none: _it?.plain ?? n?.mark == null, onPick: (c) => _it?.paint(c)), more, IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: _close), const SizedBox(width: 6)]),
           Expanded(
             child: LayoutBuilder(builder: (context, box) => CustomScrollView(slivers: [
               if (!below && !low) RibbonTop(sheet: _sheet, child: tools),
@@ -665,7 +686,7 @@ class _NotePageState extends State<NotePage> {
                 sliver: SliverToBoxAdapter(child: Center(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: ark.sheet),
-                  child: NoteForm(key: _form, ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? widget.put ?? const Put(null) : null, quote: widget.quote, cursor: widget.cursor, low: low, big: true, onDone: widget.onDone ?? () => Navigator.of(context).pop(), onWhole: (now, put, cursor) => widget.onWhole?.call(NotePage(ark: ark, id: widget.id, note: now, put: put, quote: widget.quote, cursor: _sheet.reading.value ? null : cursor))),
+                  child: NoteForm(key: _form, ark: ark, id: widget.id, note: n, sheet: _sheet, onColour: (c) => setState(() => _colour = c), put: n == null ? widget.put ?? const Put(null) : null, quote: widget.quote, cursor: widget.cursor, low: low, big: true, onDone: widget.onDone ?? _shut, onWhole: (now, put, cursor) => widget.onWhole?.call(NotePage(ark: ark, id: widget.id, note: now, put: put, quote: widget.quote, cursor: _sheet.reading.value ? null : cursor))),
                 ),
               )),
               ),
@@ -675,6 +696,6 @@ class _NotePageState extends State<NotePage> {
         ]),
       ),
     );
-    return _colour == 0 ? page : On(colour: back, child: page);
+    return PopScope(onPopInvokedWithResult: (gone, _) => gone ? _leave(back: true) : null, child: _colour == 0 ? page : On(colour: back, child: page));
   }
 }

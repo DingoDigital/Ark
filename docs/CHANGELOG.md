@@ -265,3 +265,6 @@
 101. [x] 2027-01-01 (0.15.1). "sometimes when i drag to highlight some text, hotkeys dont work" and "text formatting like bold or
    underline feels too sticky": dragging gives the editor the keyboard; the look of letters never comes from the line above;
    Copy with the right button leaves the words marked (`packages/flutter_quill/ARK.md`, `test/desk_write_test.dart`).
+102. [x] 2027-01-01 (0.15.1). Six on notes: three bullets by depth; Backspace takes the bullet first; a back arrow from the whole
+   screen to the half-size note, still being written; the cursor in a long note beside the text (it was off by as much as
+   the text had waited at its end) and a smaller give when it's pressed; "Hide the notes" closes and saves; less room under the notes.

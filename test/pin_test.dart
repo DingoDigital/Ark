@@ -1,4 +1,5 @@
 import 'package:ark/bubble.dart';
+import 'package:ark/reading.dart' show Bullet;
 import 'package:ark/rich.dart';
 import 'package:ark/writing.dart' show PageEditor;
 import 'package:flutter/material.dart';
@@ -135,7 +136,7 @@ void main() {
       await t.pump(const Duration(seconds: 1));
       await settle(t);
       expect(ark.study.page('n')!.rich.lines.first.block['list'], 'bullet');
-      expect(find.text('•').hitTestable(), findsOneWidget);
+      expect(find.byType(Bullet).hitTestable(), findsOneWidget);
       expect(t.takeException(), isNull);
     });
   }

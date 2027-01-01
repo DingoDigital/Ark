@@ -183,6 +183,39 @@ void main() {
     expect(t.takeException(), isNull);
   }, variant: desk);
 
+  testWidgets('Backspace takes the bullet first and then the line, and each depth has its own', (t) async {
+    final c = await study(t, words: 'One');
+    await t.tapAt(at(t, 3), kind: PointerDeviceKind.mouse);
+    await t.pumpAndSettle();
+    await type(t, '\n');
+    c.formatSelection(Attribute.ul);
+    await t.pumpAndSettle();
+    Object? list(int i) => c.document.collectStyle(i, 0).attributes['list']?.value;
+    expect(list(4), 'bullet');
+    await back(t);
+    expect((c.document.toPlainText(), list(4), c.selection.baseOffset), ('One\n\n', null, 4));
+    await back(t);
+    expect((c.document.toPlainText(), c.selection.baseOffset), ('One\n', 3));
+    // As a phone's keyboard does it, with words behind the cursor and further in.
+    await type(t, '\n');
+    await type(t, 'two');
+    c.formatSelection(Attribute.ol);
+    c.indentSelection(true);
+    c.updateSelection(const TextSelection.collapsed(offset: 4), ChangeSource.local);
+    c.replaceText(3, 1, '', const TextSelection.collapsed(offset: 3));
+    expect((c.document.toPlainText(), list(4), c.document.collectStyle(4, 0).containsKey('indent'), c.selection.baseOffset), ('One\ntwo\n', null, false, 4));
+    c.replaceText(3, 1, '', const TextSelection.collapsed(offset: 3));
+    expect(c.document.toPlainText(), 'Onetwo\n');
+    // The Delete key at the end of the line above takes the line, as ever.
+    c.replaceText(3, 0, '\n', const TextSelection.collapsed(offset: 4));
+    c.formatText(4, 0, Attribute.ul);
+    c.updateSelection(const TextSelection.collapsed(offset: 3), ChangeSource.local);
+    c.replaceText(3, 1, '', const TextSelection.collapsed(offset: 3));
+    expect(c.document.toPlainText(), 'Onetwo\n');
+    await t.pumpAndSettle();
+    expect(t.takeException(), isNull);
+  }, variant: desk);
+
   testWidgets('every kind of look lets go of the next line, and a heading is a heading from its first letter', (t) async {
     final c = await study(t, words: 'Words');
     for (final a in [Attribute.italic, Attribute.underline, Attribute.strikeThrough, Attribute.fromKeyValue('color', '#FF0000')!, Attribute.fromKeyValue('background', '#FFFF00')!, Attribute.fromKeyValue('size', 'large')!]) {

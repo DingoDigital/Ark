@@ -13,6 +13,7 @@ import '../document/attribute.dart';
 import '../document/document.dart';
 import '../document/nodes/embeddable.dart';
 import '../document/nodes/leaf.dart';
+import '../document/nodes/line.dart';
 import '../document/structs/doc_change.dart';
 import '../document/style.dart';
 import '../editor/config/editor_config.dart';
@@ -285,6 +286,16 @@ class QuillController extends ChangeNotifier {
       }
     }
 
+    // Ark: as a phone's keyboard says it: back over the end of the line above.
+    if (data == '' &&
+        len == 1 &&
+        selection.isCollapsed &&
+        selection.start == index + 1 &&
+        textSelection?.baseOffset == index &&
+        takeSign()) {
+      return;
+    }
+
     if (onReplaceText != null && !onReplaceText!(index, len, data)) {
       return;
     }
@@ -491,6 +502,25 @@ class QuillController extends ChangeNotifier {
 
     _isDisposed = true;
     super.dispose();
+  }
+
+  /// Ark: Backspace at the start of a line with a bullet, number or tick takes
+  /// that away first, and the line stays. False if there's none.
+  bool takeSign() {
+    final at = document.queryChild(selection.start), line = at.node;
+    if (!selection.isCollapsed ||
+        line is! Line ||
+        at.offset != 0 ||
+        !line.collectStyle(0, 0).containsKey(Attribute.list.key)) {
+      return false;
+    }
+    final look = _inline(getSelectionStyle()), to = selection;
+    document
+      ..format(to.start, 0, Attribute.clone(Attribute.list, null))
+      ..format(to.start, 0, Attribute.clone(Attribute.indent, null));
+    _updateSelection(to, keep: onEmptyLine ? look : null);
+    notifyListeners();
+    return true;
   }
 
   /// Ark: whether the cursor is on a line without anything in it.

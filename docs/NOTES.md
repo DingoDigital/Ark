@@ -90,7 +90,8 @@ How each area works and why. Read the section before changing it.
   itself) isn't shown again under the quotation; one that holds them and more needs
   no quotation (`Echo` in `lib/reading.dart`). Only the look: the title itself stays.
   Writing, a tap on the quotation or "Add a title" opens it, chosen, to type over.
-- "The whole screen" is `Go.whole`: a `NotePage` in the same tab without Ark's bar.
+- "The whole screen" is `Go.whole`: a `NotePage` in the same tab without Ark's bar. The note it came from stays open
+  under it (`NoteFormState._lent`): Back goes on writing there (`goOn`), the cross closes both.
   Under 480 high everything about the note goes below its words.
 
 ## Writing a note without anything moving

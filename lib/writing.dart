@@ -1357,7 +1357,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
         _echo &= Echo.of(n.title, _quote) == Echo.same;
         if (rich.rich.kept != _sheet.rich.kept) {
           _sheet.renew(rich.rich);
-          bothKept();
+          if (!_lent) bothKept();
         }
       }
       if (colour) _sheet.colour.value = _colour = _hadColour = n.colour;
@@ -1379,6 +1379,28 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
       if (at == null && to != null && to.start >= 0) _sheet.control.updateSelection(TextSelection(baseOffset: to.baseOffset.clamp(0, end), extentOffset: to.extentOffset.clamp(0, end)), ChangeSource.local);
     });
   }
+
+  /// It's being written on a page of its own: what changes comes from there.
+  bool _lent = false;
+
+  /// Back from there.
+  void goOn(TextSelection cursor) {
+    if (ark.records['note/${widget.id}'] case final r? when !r.gone) _fresh = false;
+    kept();
+    _lent = false;
+    final end = _sheet.control.document.length - 1;
+    _sheet.control.updateSelection(TextSelection(baseOffset: cursor.baseOffset.clamp(0, end), extentOffset: cursor.extentOffset.clamp(0, end)), ChangeSource.local);
+    _sheet.focus.requestFocus();
+  }
+
+  /// All that's written is on its way to the disk; done when it's there.
+  Future<void> keep() {
+    saveNow();
+    return _last;
+  }
+
+  /// It went to another place.
+  bool get moved => !identical(_put, widget.put);
 
   @override
   void dispose() {
@@ -1493,6 +1515,7 @@ class NoteFormState extends State<NoteForm> with WidgetsBindingObserver, SavesIt
     // Not saved: it stays here, where the words are.
     if (!mounted || saved.value == 'Not saved') return;
     Grow.leave(widget.big ? Scaffold.of(context).context : context);
+    _lent = !widget.big;
     widget.onWhole!(ark.study.notes.where((n) => n.id == widget.id).firstOrNull, _put, _sheet.control.selection);
   }
 

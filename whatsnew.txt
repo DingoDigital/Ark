@@ -2,3 +2,6 @@ Read for the midweek meeting: Ark takes the week's chapters from the workbook an
 A reminder for the daily reading, at the time you choose. It stays quiet on days when it's done. Each device has its own.
 On a computer, words you mark by dragging listen to the keyboard straight away: Ctrl+B, Ctrl+C and the rest.
 Bold, underline, colour and size no longer creep in from the line above. What you turn off on a new line stays off.
+Bullets change with their depth: a dot, a ring, a square. Backspace takes away the bullet first and leaves the line.
+From the whole screen, the back arrow brings you back to the note between the verses, still being written. The cross closes it.
+Notes beside the text: the cursor lands where you click, also in very long ones; they stop scrolling near their end; and hiding the notes closes and saves the one that's open.

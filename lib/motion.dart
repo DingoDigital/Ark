@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -153,10 +155,17 @@ class Give extends StatefulWidget {
 
 class _GiveState extends State<Give> with SingleTickerProviderStateMixin {
   AnimationController? _c;
+  double _to = 1;
   void _turn(bool down) {
     if (still(context)) return;
+    // Something tall gives way by as much as a button does, not by a share of
+    // its height: a long note would move by half a line and more.
+    if (down) _to = max(widget.to, 1 - 10 / max(1, context.size?.longestSide ?? 1));
     final c = _c;
-    if (c != null) return down ? c.forward().ignore() : c.reverse().ignore();
+    if (c != null) {
+      if (down) setState(() {});
+      return down ? c.forward().ignore() : c.reverse().ignore();
+    }
     if (!down) return;
     // Made at the first touch: a long list has none of them until then.
     setState(() => _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 90), reverseDuration: const Duration(milliseconds: 220)));
@@ -177,7 +186,7 @@ class _GiveState extends State<Give> with SingleTickerProviderStateMixin {
       onPointerUp: (_) => _turn(false),
       onPointerCancel: (_) => _turn(false),
       // The same shape of tree either way, so what's inside keeps its state.
-      child: ScaleTransition(scale: c == null ? const AlwaysStoppedAnimation(1) : c.drive(Tween(begin: 1.0, end: widget.to).chain(CurveTween(curve: Curves.easeOut))), child: widget.child),
+      child: ScaleTransition(scale: c == null ? const AlwaysStoppedAnimation(1) : c.drive(Tween(begin: 1.0, end: _to).chain(CurveTween(curve: Curves.easeOut))), child: widget.child),
     );
   }
 }

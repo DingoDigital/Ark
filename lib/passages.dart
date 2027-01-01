@@ -70,7 +70,7 @@ class Passages extends StatefulWidget {
 
 class _PassagesState extends State<Passages> with TickerProviderStateMixin, WidgetsBindingObserver, Picking {
   final _target = GlobalKey();
-  ({int at, String id, Note? note, Put? put, String quote, Offset? tapped, Sheet sheet, GlobalKey key})? _open;
+  ({int at, String id, Note? note, Put? put, String quote, Offset? tapped, Sheet sheet, GlobalKey<NoteFormState> key})? _open;
 
   /// Each note keeps its place on the page, read or written.
   final _slots = <String, GlobalKey>{};
@@ -83,6 +83,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
   @override
   void initState() {
     super.initState();
+    _shown = widget.ark.notesShown;
     WidgetsBinding.instance.addObserver(this);
     _scroll.addListener(_makeRoom);
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -196,7 +197,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     _wasNotes = _side.offset;
     _toNotes = _wasNotes.clamp(0.0, f.most);
     _toText = min(_toNotes, f.textMost);
-    if (still(context) || (_toText - _wasText).abs() + (_toNotes - _wasNotes).abs() < 1) return setState(_together);
+    if (_quick || still(context) || (_toText - _wasText).abs() + (_toNotes - _wasNotes).abs() < 1) return setState(_together);
     _back.forward(from: 0);
   }
 
@@ -284,12 +285,32 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
   /// [p] as it is now: what's drawn may be from before a change.
   Passage _now(int i, Passage p) => i < widget.all.length && widget.all[i].id == p.id ? widget.all[i] : p;
 
+  /// The notes were just hidden: the one that's open closes with them, and is
+  /// saved as always when it goes.
+  late bool _shown;
+  @override
+  void didUpdateWidget(Passages old) {
+    super.didUpdateWidget(old);
+    final was = _shown;
+    _shown = widget.ark.notesShown;
+    if (!was || _shown || _open == null) return;
+    _back.stop();
+    // The buttons over the page go with it.
+    if (!_apart && _above && _scroll.hasClients) _scroll.position.correctPixels(max(0, _scroll.offset - Tools.height));
+    _apart = _joining = false;
+    _open = null;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _makeRoom());
+  }
+
   double? _topOf(GlobalKey? k) => switch (k?.currentContext?.findRenderObject()) { final RenderBox b when b.attached => b.localToGlobal(Offset.zero).dy, _ => null };
   bool get _above => !toolsUnder(context, widget.ark);
 
   Timer? _toForm;
   void _write(Passage p, [Note? n, Put? put, String? quote]) {
-    final key = GlobalKey(), id = n?.id ?? Ark.newId(), slot = _slots[id] ??= GlobalKey(), was = n == null ? null : _topOf(slot);
+    final key = GlobalKey<NoteFormState>(), id = n?.id ?? Ark.newId(), slot = _slots[id] ??= GlobalKey(), was = n == null ? null : _topOf(slot);
+    // Where in the note it was tapped, wherever the note comes to stand. Asked before
+    // anything moves: beside longer notes the text waits at its end.
+    final box = slot.currentContext?.findRenderObject(), tap = n == null || _tap == null || box is! RenderBox || !box.attached ? null : box.globalToLocal(_tap!);
     // The bar with the buttons takes room at the top; the page, or the notes
     // alone, give way by just as much, so what was tapped stays under the finger.
     _together();
@@ -298,8 +319,6 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
       final more = _above ? Tools.height : 0.0;
       _roomBeside && widget.ark.notesShown ? _part(more) : _scroll.position.correctPixels(_scroll.offset + more);
     }
-    // Where in the note it was tapped, wherever the note comes to stand.
-    final box = slot.currentContext?.findRenderObject(), tap = n == null || _tap == null || box is! RenderBox || !box.attached ? null : box.globalToLocal(_tap!);
     setState(() => _open = (at: p.id, id: id, note: n, put: put ?? p.put, quote: quote ?? _quote(p, n?.mark ?? put?.mark), tapped: tap, sheet: NoteForm.sheetFor(widget.ark, n, put: put ?? p.put), key: key));
     _tap = null;
     // Another note further up may just have closed.
@@ -337,14 +356,25 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
   void _whole(Note? now, Put? put, TextSelection cursor) {
     final o = _open;
     if (o == null) return;
-    final page = NotePage(ark: widget.ark, id: o.id, note: now, put: put, quote: o.quote, cursor: cursor), go = Go.of(context);
+    final page = NotePage(ark: widget.ark, id: o.id, note: now, put: put, quote: o.quote, cursor: cursor, onLeave: (back) => _return(o.sheet, back)), go = Go.of(context);
     go.whole == null ? Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page)).ignore() : go.whole!(page);
-    // Here it closes once it's covered: nothing under the page that opens moves.
-    Timer(takes(context, 420), () => mounted && _open?.id == o.id && identical(_open?.sheet, o.sheet) ? _done() : null);
   }
 
-  void _done() {
+  /// Back from there it's still being written here, with the cursor where it
+  /// was. Closed there, it's closed here too, before the page is gone.
+  Future<void> _return(Sheet sheet, ({TextSelection cursor, Future<void> saved})? back) async {
+    bool same() => mounted && identical(_open?.sheet, sheet);
+    if (!same()) return;
+    if (back == null) return _done(quick: true);
+    await back.saved;
+    if (same()) _open!.key.currentState?.goOn(back.cursor);
+  }
+
+  /// Nobody sees it: then nothing glides.
+  bool _quick = false;
+  void _done({bool quick = false}) {
     if (_open == null) return;
+    _quick = quick;
     final less = _above ? Tools.height : 0.0;
     // The two sides glide back by themselves: the bar is there at once.
     if (_apart && (_away || _folding.isAnimating)) {
@@ -375,7 +405,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
   Future<void> _settle() async {
     if (!mounted || !_scroll.hasClients) return;
     final most = max(0.0, _scroll.position.maxScrollExtent - _more);
-    if (_open == null && _scroll.offset > most) await _scroll.animateTo(most, duration: takes(context, 240) + const Duration(milliseconds: 1), curve: Curves.easeOutCubic);
+    if (_open == null && _scroll.offset > most) _quick ? _scroll.jumpTo(most) : await _scroll.animateTo(most, duration: takes(context, 240) + const Duration(milliseconds: 1), curve: Curves.easeOutCubic);
     if (mounted) setState(() => _settling = false);
   }
 
@@ -512,7 +542,7 @@ class _PassagesState extends State<Passages> with TickerProviderStateMixin, Widg
     Widget slot(String id, Widget child) => RepaintBoundary(key: _slots[id] ??= GlobalKey(), child: Padding(padding: const EdgeInsets.only(bottom: 8), child: child));
     Widget? form;
     if (open != null) {
-      form = _keep('form', [open, look, ark.noteLetters, ark.noteFace, ark.spacing, ark.bible, ark.bubbles, widget.preview, _above], () => NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, foot: _above, onDone: _done, onWhole: widget.preview ? null : _whole));
+      form = _keep('form', [open, look, ark.noteLetters, ark.noteFace, ark.spacing, ark.bible, ark.bubbles, widget.preview, _above], () => NoteForm(key: open.key, ark: ark, id: open.id, note: open.note, put: open.note == null ? open.put : null, sheet: open.sheet, quote: open.quote, tapped: open.tapped, foot: _above, onDone: () => _done(), onWhole: widget.preview ? null : _whole));
       if (open.note == null) form = Arrive(unfold: true, child: form);
       form = slot(open.id, form);
     }

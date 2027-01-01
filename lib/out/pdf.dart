@@ -116,7 +116,7 @@ class _Paper {
           case 'ordered':
             _write(_words([Bit('${l.n}.', bold: true, ink: '68519A')], size), at, base, 0);
           case 'bullet':
-            _dot(at + size * .35, base - size * .28, size * .16, true);
+            l.indent % 3 == 2 ? page.writeln('${_rgb('68519A')} rg ${_n(at + size * .22)} ${_n(_h - base + size * .15)} ${_n(size * .26)} ${_n(size * .26)} re f') : _dot(at + size * .35, base - size * .28, size * .16, l.indent % 3 == 0);
           default:
             _dot(at + size * .45, base - size * .3, size * .36, l.list == 'checked');
         }

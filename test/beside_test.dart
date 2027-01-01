@@ -161,9 +161,24 @@ void main() {
       expect(t.getSize(find.byType(SheetField).hitTestable()).width, greaterThan(size.width - 60));
       q.replaceText(6, 0, 'And more. ', const TextSelection.collapsed(offset: 16));
       await t.pump();
-      await t.binding.handlePopRoute();
+      // Back: the same note is still being written between the verses.
+      size.height < 480 || size.width > 700 ? await press(t, find.byType(BackButton)) : await t.binding.handlePopRoute();
       await settle(t, until: () => ark.study.notes.any((n) => n.text.contains('And more')));
       expect(ark.study.notes.firstWhere((n) => n.id == 'n2').text, 'More. And more. Line 0 of it');
+      expect(find.textContaining('another device'), findsNothing);
+      expect(find.byType(NotePage), findsNothing);
+      final here = t.widget<SheetField>(find.byType(SheetField).hitTestable()).sheet;
+      expect((here.control.document.toPlainText(), here.control.selection.baseOffset, here.focus.hasFocus), ('More. And more. Line 0 of it\n', 16, true));
+      here.control.replaceText(16, 0, 'Still. ', const TextSelection.collapsed(offset: 23));
+      await settle(t, until: () => ark.study.notes.any((n) => n.text.contains('Still')));
+      // The cross closes it altogether, and nothing is lost.
+      await press(t, find.byTooltip('Write on the whole screen'));
+      await settle(t);
+      t.widget<SheetField>(find.byType(SheetField).hitTestable()).sheet.control.replaceText(0, 0, 'Top. ', const TextSelection.collapsed(offset: 5));
+      await press(t, find.byTooltip('Close'));
+      await settle(t, until: () => ark.study.notes.any((n) => n.text.contains('Top')));
+      expect(ark.study.notes.firstWhere((n) => n.id == 'n2').text, 'Top. More. And more. Still. Line 0 of it');
+      expect((find.byType(NoteForm).evaluate().length, find.byType(NotePage).evaluate().length), (0, 0));
       expect(find.byType(size.width >= 720 ? InkWell : NavigationBar), findsWidgets);
       expect(find.byType(Passages), findsOneWidget);
     });
@@ -189,8 +204,6 @@ void main() {
       await goes();
       await settle(t);
       // Turned while it's open: the page behind it has the new room when it's back.
-      await press(t, words('Note on 2'));
-      await settle(t);
       await press(t, find.byTooltip('Write on the whole screen'));
       await settle(t);
       t.view.physicalSize = Size(size.height, size.width) * t.view.devicePixelRatio;
@@ -205,6 +218,92 @@ void main() {
       expect(ark.study.notes, hasLength(3));
     });
   }
+
+  testWidgets('a new note comes back from the whole screen and goes on', (t) async {
+    final ark = await chapter(t, const Size(1280, 800));
+    await press(t, find.bySemanticsLabel('Verse 7, write a note'));
+    await settle(t);
+    await press(t, find.byTooltip('Write on the whole screen'));
+    await settle(t);
+    t.widget<SheetField>(find.byType(SheetField).hitTestable()).sheet.control.replaceText(0, 0, 'New', const TextSelection.collapsed(offset: 3));
+    await press(t, find.byType(BackButton));
+    await settle(t, until: () => ark.study.notes.length == 4);
+    final c = t.widget<SheetField>(find.byType(SheetField).hitTestable()).sheet.control;
+    expect((c.document.toPlainText(), c.selection.baseOffset), ('New\n', 3));
+    c.replaceText(3, 0, 'er', const TextSelection.collapsed(offset: 5));
+    await settle(t, until: () => ark.study.notes.any((n) => n.text == 'Newer'));
+    final all = ark.study.notes.where((n) => n.text.startsWith('New'));
+    expect([for (final n in all) (n.text, n.verse)], [('Newer', 7)]);
+  });
+
+  testWidgets('hiding the notes closes and saves the one that is open', (t) async {
+    final ark = await chapter(t, const Size(1280, 800));
+    await press(t, words('Note on 2'));
+    await settle(t);
+    final c = t.widget<SheetField>(find.byType(SheetField)).sheet.control;
+    c.replaceText(0, 0, 'Kept. ', const TextSelection.collapsed(offset: 6));
+    await t.pump();
+    await press(t, find.byTooltip('Hide the notes'));
+    await settle(t, until: () => ark.study.notes.any((n) => n.text.startsWith('Kept')));
+    expect((find.byType(NoteForm).evaluate().length, find.byType(Tools).evaluate().length), (0, 0));
+    await press(t, find.byTooltip('Show the notes'));
+    await settle(t);
+    expect(words('Kept. Line 0 of it'), findsOneWidget);
+    expect(find.byType(NoteForm), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('in a note far longer than the text, the cursor goes where the mouse was', (t) async {
+    final ark = await open(t, const Size(1280, 800), samples: false, bible: true);
+    await t.runAsync(() => ark.saveNote('long', title: 'Long', text: [for (var i = 0; i < 150; i++) 'Line number $i here'].join('\n'), put: Put(const Place.verse(5, 6), block: const [2, 3])));
+    Go.of(t.element(find.byType(Scaffold).last)).verse(5, 6);
+    await settle(t);
+    await press(t, find.bySemanticsLabel('Show the whole note'));
+    await settle(t);
+    final page = t.getRect(find.byType(Passages)), right = page.topRight + const Offset(-200, 300);
+    Future<void> wheel(double by) async {
+      await t.sendEventToBinding((TestPointer(1, PointerDeviceKind.mouse)..hover(right)).scroll(Offset(0, by)));
+      await t.pumpAndSettle();
+    }
+
+    final f = t.renderObject<RenderBeside>(find.byWidgetPredicate((w) => w.runtimeType.toString() == '_Field'));
+    await wheel(f.textMost + 900);
+    expect(f.held, greaterThan(600));
+    Future<void> tapOn(int n) async {
+      final line = words('Line number $n here'), g = await t.startGesture(t.getCenter(line), kind: PointerDeviceKind.mouse);
+      // A tall note gives way by a few points, no more.
+      await t.pump(const Duration(milliseconds: 120));
+      await t.pump(const Duration(milliseconds: 120));
+      expect(t.getRect(find.ancestor(of: line, matching: find.byType(Material)).first).height, greaterThan(t.getSize(find.ancestor(of: line, matching: find.byType(Material)).first).height - 11));
+      await g.up();
+      await settle(t);
+    }
+
+    String at() {
+      final c = t.widget<SheetField>(find.byType(SheetField)).sheet.control, text = c.document.toPlainText(), i = c.selection.baseOffset;
+      return text.substring(text.lastIndexOf('\n', i - 1) + 1, text.indexOf('\n', i));
+    }
+
+    final shown = [for (var i = 0; i < 150; i++) if (words('Line number $i here').hitTestable().evaluate().isNotEmpty) i], first = shown[shown.length ~/ 2];
+    final was = top(t, words('Line number $first here'));
+    await tapOn(first);
+    expect(at(), 'Line number $first here');
+    final e = t.widget<SheetField>(find.byType(SheetField)).sheet;
+    double line(int n) => e.editor.currentState!.renderEditor.localToGlobal(e.editor.currentState!.renderEditor.getLocalRectForCaret(TextPosition(offset: e.control.document.toPlainText().indexOf('Line number $n here') + 3)).center).dy;
+    expect(line(first), closeTo(was + 10, 12), reason: 'and it stays under the mouse');
+    // Already being written, further down still.
+    await wheel(1500);
+    for (final y in [200.0, 420.0, 600.0]) {
+      final n = [for (var i = 0; i < 150; i++) i].reduce((a, b) => (line(a) - y).abs() < (line(b) - y).abs() ? a : b);
+      await t.tapAt(Offset(right.dx - 100, line(n)), kind: PointerDeviceKind.mouse);
+      await settle(t);
+      expect(at(), 'Line number $n here');
+    }
+    // At its end the note ends near the bottom.
+    await wheel(90000);
+    expect(page.bottom - t.getRect(find.byType(NoteForm)).bottom, inInclusiveRange(20, 60));
+    expect(t.takeException(), isNull);
+  });
 
   testWidgets('a new note takes its verse along to the whole screen', (t) async {
     final ark = await chapter(t, const Size(1280, 800));

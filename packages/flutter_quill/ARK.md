@@ -10,6 +10,7 @@ editor these things are different: words that replace everything ("Select all", 
 typing) no longer get lost (`replaceText`, `test/words_test.dart`).
 
 And at a desk (`test/desk_write_test.dart`):
+- Backspace at the start of a line with a bullet, number or tick takes that first (`takeSign`).
 - Dragging over words gives the editor the keyboard; Copy in the menu leaves them marked.
 - Bold, colour and the like never come from the line above. Enter takes along what
   the buttons show, an emptied line keeps it, and nothing else does (`collectStyle`,

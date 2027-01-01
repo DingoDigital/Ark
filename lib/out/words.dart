@@ -86,7 +86,7 @@ String asPage(Given g, {String Function(GPicture)? picture, (String, String)? up
     } else if (l.list.isEmpty) {
       out.writeln('$beside<p$style>$words</p>');
     } else {
-      out.writeln('<li${l.list == 'ordered' ? ' value="${l.n}"' : l.list == 'bullet' ? '' : ' class="${l.list}"'}$style>$beside$words</li>');
+      out.writeln('<li${l.list == 'ordered' ? ' value="${l.n}"' : l.list == 'bullet' ? const ['', ' type="circle"', ' type="square"'][l.indent % 3] : ' class="${l.list}"'}$style>$beside$words</li>');
     }
   }
   close();
@@ -202,7 +202,7 @@ Uint8List asWord(Given g) {
     line(
       [
         if (l.head > 0) '<w:pStyle w:val="Heading${l.head}"/>' else if (l.quote) '<w:pStyle w:val="Quote"/>',
-        if (l.list == 'bullet') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>' else if (l.list == 'ordered') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${within[l.indent]! + 1}"/></w:numPr>',
+        if (l.list == 'bullet') '<w:numPr><w:ilvl w:val="${l.indent % 3}"/><w:numId w:val="1"/></w:numPr>' else if (l.list == 'ordered') '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${within[l.indent]! + 1}"/></w:numPr>',
         if (l.list.isNotEmpty) '<w:ind w:left="${360 + step}" w:hanging="360"/>' else if (step > 0) '<w:ind w:left="$step"/>',
         if (l.align != 'left') '<w:jc w:val="${l.align == 'justify' ? 'both' : l.align}"/>',
       ].join(),
@@ -215,7 +215,7 @@ Uint8List asWord(Given g) {
 
   String style(String id, String name, String line, String how, {String type = 'paragraph', bool usual = false}) => '<w:style w:type="$type"${usual ? ' w:default="1"' : ''} w:styleId="$id"><w:name w:val="$name"/>${usual ? '' : '<w:basedOn w:val="Normal"/>'}<w:qFormat/><w:pPr>$line</w:pPr><w:rPr>$how</w:rPr></w:style>';
   const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"', types = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-  String level(String kind, String text) => '<w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="$kind"/><w:lvlText w:val="$text"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl>';
+  String level(String kind, String text, [int deep = 0]) => '<w:lvl w:ilvl="$deep"><w:start w:val="1"/><w:numFmt w:val="$kind"/><w:lvlText w:val="$text"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl>';
   final zip = Archive();
   void put(String name, List<int> bytes) => zip.addFile(ArchiveFile(name, bytes.length, bytes));
   void xml(String name, String s) => put(name, utf8.encode('$head$s'));
@@ -223,7 +223,7 @@ Uint8List asWord(Given g) {
   xml('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="doc" Type="$types/officeDocument" Target="word/document.xml"/></Relationships>');
   xml('word/_rels/document.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="$types/styles" Target="styles.xml"/><Relationship Id="numbers" Type="$types/numbering" Target="numbering.xml"/>${[for (final (i, l) in links.indexed) '<Relationship Id="link${i + 1}" Type="$types/hyperlink" Target="${_x(l)}" TargetMode="External"/>'].join()}${[for (final (i, p) in pictures.indexed) '<Relationship Id="picture${i + 1}" Type="$types/image" Target="media/picture${i + 1}.${p.kind}"/>'].join()}</Relationships>');
   xml('word/styles.xml', '<w:styles $w><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia" w:cs="Georgia" w:eastAsia="Georgia"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="80" w:line="300" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>${style('Normal', 'Normal', '', '', usual: true)}${style('Title', 'Title', '<w:spacing w:after="160"/>', '<w:b/><w:sz w:val="44"/>')}${style('Heading1', 'heading 1', '<w:keepNext/><w:spacing w:before="280"/><w:outlineLvl w:val="0"/>', '<w:b/><w:sz w:val="36"/>')}${style('Heading2', 'heading 2', '<w:keepNext/><w:spacing w:before="220"/><w:outlineLvl w:val="1"/>', '<w:b/><w:sz w:val="30"/>')}${style('Heading3', 'heading 3', '<w:keepNext/><w:spacing w:before="160"/><w:outlineLvl w:val="2"/>', '<w:b/><w:sz w:val="26"/>')}${style('Quote', 'Quote', '<w:pBdr><w:left w:val="single" w:sz="18" w:space="10" w:color="B9A9DC"/></w:pBdr><w:ind w:left="240"/>', '')}${style('About', 'About', '', '<w:color w:val="6E6880"/><w:sz w:val="20"/>')}</w:styles>');
-  xml('word/numbering.xml', '<w:numbering $w><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${level('bullet', '•')}</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${level('decimal', '%1.')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${[for (final (i, n) in starts.indexed) '<w:num w:numId="${i + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="$n"/></w:lvlOverride></w:num>'].join()}</w:numbering>');
+  xml('word/numbering.xml', '<w:numbering $w><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="hybridMultilevel"/>${level('bullet', '•')}${level('bullet', '◦', 1)}${level('bullet', '▪', 2)}</w:abstractNum><w:abstractNum w:abstractNumId="1"><w:multiLevelType w:val="hybridMultilevel"/>${level('decimal', '%1.')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num>${[for (final (i, n) in starts.indexed) '<w:num w:numId="${i + 2}"><w:abstractNumId w:val="1"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="$n"/></w:lvlOverride></w:num>'].join()}</w:numbering>');
   xml('word/document.xml', '<w:document $w xmlns:r="$types" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>$body<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="700" w:footer="700" w:gutter="0"/></w:sectPr></w:body></w:document>');
   for (final (i, p) in pictures.indexed) {
     put('word/media/picture${i + 1}.${p.kind}', p.bytes);

@@ -330,7 +330,7 @@ class ListSign extends StatelessWidget {
   Widget build(BuildContext context) {
     final look = Look.of(context), size = style.fontSize!, done = list == 'checked', room = size * 1.5;
     if (list == 'bullet' || list == 'ordered') {
-      return SizedBox(width: room, child: Text(list == 'bullet' ? '•' : _said, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)));
+      return SizedBox(width: room, child: list == 'bullet' ? Bullet(deep, style.copyWith(color: look.accent, fontWeight: FontWeight.w700)) : Text(_said, maxLines: 1, softWrap: false, overflow: TextOverflow.visible, style: style.copyWith(color: look.accent, fontWeight: FontWeight.w700)));
     }
     // In the middle of the first line, as large as the words are shown.
     final large = MediaQuery.textScalerOf(context).scale(size), sign = Padding(padding: EdgeInsets.only(top: (large * (style.height ?? 1.4) - size) / 2), child: Align(alignment: Alignment.topLeft, heightFactor: 1, child: Icon(done ? Icons.check_circle_rounded : Icons.circle_outlined, size: size, color: look.accent, semanticLabel: done ? 'Done' : 'To do')));
@@ -338,6 +338,45 @@ class ListSign extends StatelessWidget {
   }
 
   String get _said => numbered(number, deep);
+}
+
+/// A bullet: a dot, further in a ring, further in again a square. Drawn, so
+/// they belong together: Ark's letters have only the dot, each in its own size.
+class Bullet extends StatelessWidget {
+  const Bullet(this.deep, this.style, {super.key});
+  final int deep;
+  final TextStyle style;
+  @override
+  Widget build(BuildContext context) {
+    // As high as a line, and as wide as the dot.
+    final scaler = MediaQuery.textScalerOf(context), dot = TextPainter(text: TextSpan(text: '•', style: DefaultTextStyle.of(context).style.merge(style)), textDirection: TextDirection.ltr, textScaler: scaler)..layout();
+    final up = dot.computeDistanceToActualBaseline(TextBaseline.alphabetic), box = dot.size;
+    dot.dispose();
+    return Align(alignment: Alignment.topLeft, widthFactor: 1, heightFactor: 1, child: CustomPaint(size: box, painter: _Bullet(deep % 3, style.color!, scaler.scale(style.fontSize!), up)));
+  }
+}
+
+class _Bullet extends CustomPainter {
+  const _Bullet(this.kind, this.colour, this.size, this.up);
+  final int kind;
+  final Color colour;
+
+  /// How large the letters are, and how far down they stand.
+  final double size, up;
+  @override
+  void paint(Canvas canvas, Size box) {
+    final at = Offset(box.width / 2, up - size * .3);
+    switch (kind) {
+      case 0:
+        canvas.drawCircle(at, size * .15, Paint()..color = colour);
+      case 1:
+        canvas.drawCircle(at, size * .15, Paint()..color = colour..style = PaintingStyle.stroke..strokeWidth = size * .085);
+      default:
+        canvas.drawRect(Rect.fromCenter(center: at, width: size * .27, height: size * .27), Paint()..color = colour);
+    }
+  }
+  @override
+  bool shouldRepaint(_Bullet old) => old.kind != kind || old.colour != colour || old.size != size || old.up != up;
 }
 
 /// A formatted note, to read. Scriptures in it open the floating verse box.
