@@ -165,6 +165,35 @@ void main() {
     });
   }
 
+  testWidgets('a tick is drawn the moment it is tapped, while it is read and while it is written', (t) async {
+    final ark = await open(t, phone, samples: false);
+    final two = Rich([RichLine([const Piece('Call them', {})], const {'list': 'unchecked'}), RichLine([const Piece('Read it', {})], const {'list': 'unchecked'})]);
+    await t.runAsync(() => ark.savePage('n', title: 'Remember', text: two.text, rich: two.kept));
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('n')))).ignore();
+    await settle(t);
+    final tick = find.descendant(of: find.byType(PageEditor), matching: find.byType(Tick)), drawn = find.descendant(of: tick, matching: find.byType(CustomPaint));
+    for (final writing in [false, true]) {
+      if (writing) {
+        await t.tap(find.byTooltip('Write').hitTestable());
+        await settle(t);
+      }
+      expect((tick.evaluate().length, drawn.evaluate().length), (2, 0));
+      await t.tap(tick.last);
+      // A first tap may wait to see whether it's a double one; no longer than that.
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      expect(drawn, findsOneWidget, reason: 'being drawn, writing: $writing');
+      await t.pump(Duration(milliseconds: writing ? 60 : 200));
+      expect(drawn, findsOneWidget, reason: 'still being drawn, not begun anew or cut short');
+      await settle(t);
+      await t.pump(const Duration(milliseconds: 600));
+      await settle(t);
+      expect(drawn, findsNothing);
+      expect(t.widget<Tick>(tick.last).on, !writing);
+    }
+    expect(t.takeException(), isNull);
+  });
+
   for (final size in [phone, surface]) {
     testWidgets('a note stands in a study with all of it, or as a link (${size.width})', (t) async {
       final ark = await open(t, size, samples: false, bible: true);

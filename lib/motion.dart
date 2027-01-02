@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -191,14 +192,34 @@ class _GiveState extends State<Give> with SingleTickerProviderStateMixin {
   }
 }
 
+/// A tap beside a window closes it at once. By itself Flutter takes that for
+/// the back button, which in a window with steps goes back only one.
+mixin _Shuts<T> on ModalRoute<T> {
+  @override
+  Widget buildModalBarrier() {
+    final b = super.buildModalBarrier();
+    if (b is! AnimatedModalBarrier) return b;
+    return AnimatedModalBarrier(
+      color: b.color,
+      dismissible: b.dismissible,
+      semanticsLabel: b.semanticsLabel,
+      barrierSemanticsDismissible: b.barrierSemanticsDismissible,
+      clipDetailsNotifier: b.clipDetailsNotifier,
+      semanticsOnTapHint: b.semanticsOnTapHint,
+      onDismiss: () => isCurrent ? navigator?.pop() : null,
+    );
+  }
+}
+
+class _Window<T> = RawDialogRoute<T> with _Shuts<T>;
+class _Lifted<T> = ModalBottomSheetRoute<T> with _Shuts<T>;
+
 /// A window in the middle: it comes forward out of the page, and goes back
 /// into it.
 /// [under]: only over the page, so Ark's floating boxes still come on top.
 Future<T?> pop<T>({required BuildContext context, required WidgetBuilder builder, bool barrierDismissible = true, bool under = false}) {
   final dark = Theme.of(context).brightness == Brightness.dark, look = Theme.of(context);
-  return showGeneralDialog<T>(
-    context: context,
-    useRootNavigator: !under,
+  return Navigator.of(context, rootNavigator: !under).push<T>(_Window(
     barrierDismissible: barrierDismissible,
     barrierLabel: 'Close',
     barrierColor: Colors.black.withValues(alpha: dark ? .55 : .3),
@@ -208,7 +229,7 @@ Future<T?> pop<T>({required BuildContext context, required WidgetBuilder builder
       final eased = CurvedAnimation(parent: a, curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic);
       return FadeTransition(opacity: eased, child: ScaleTransition(scale: Tween(begin: .93, end: 1.0).animate(eased), child: child));
     },
-  );
+  ));
 }
 
 /// The keyboard's room is made already, so nothing inside makes it again.
@@ -233,21 +254,23 @@ Future<T?> lift<T>({required BuildContext context, required WidgetBuilder builde
       ),
     );
   }
-  return showModalBottomSheet<T>(
-    context: context,
+  final nav = Navigator.of(context, rootNavigator: true), said = MaterialLocalizations.of(context);
+  return nav.push<T>(_Lifted(
+    capturedThemes: InheritedTheme.capture(from: context, to: nav.context),
+    barrierLabel: said.scrimLabel,
+    barrierOnTapHint: said.scrimOnTapHint(said.bottomSheetLabel),
     isScrollControlled: true,
-    useRootNavigator: true,
     useSafeArea: true,
     showDragHandle: true,
     backgroundColor: card,
-    barrierColor: Colors.black.withValues(alpha: .3),
+    modalBarrierColor: Colors.black.withValues(alpha: .3),
     constraints: BoxConstraints(maxHeight: size.height * tall),
     shape: const RoundedSuperellipseBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
     clipBehavior: Clip.antiAlias,
     sheetAnimationStyle: AnimationStyle(duration: takes(context, 300), reverseDuration: takes(context, 220), curve: Curves.easeOutCubic, reverseCurve: Curves.easeInCubic),
     // Clear of the keyboard, and of the buttons to find one's way at the foot.
     builder: (context) => Padding(padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom), child: SafeArea(top: false, child: _clear(context, builder))),
-  );
+  ));
 }
 
 /// A page that grows out of what it was opened from, and goes back into it.
@@ -387,14 +410,19 @@ class Tick extends StatefulWidget {
   final Color? empty;
   final String? label;
 
-  /// Does [f] for a finger. What's ticked is often drawn by another one of these
-  /// then, which knows by its [id] that it was this one.
+  /// Does [f] for a finger. The tick is drawn at once: keeping it can take a
+  /// while. What's ticked is often drawn by another one of these then, which
+  /// knows by its [id] that it was this one, and goes on where that was.
   static void by(VoidCallback f, Object? id) {
     _tapped = (id, DateTime.now());
+    for (final s in [..._all]) {
+      if (s.widget.id == id) s._tap();
+    }
     f();
   }
 
   static (Object?, DateTime)? _tapped;
+  static final _all = <_TickState>{};
 
   @override
   State<Tick> createState() => _TickState();
@@ -403,36 +431,63 @@ class Tick extends StatefulWidget {
 class _TickState extends State<Tick> with SingleTickerProviderStateMixin {
   AnimationController? _c;
 
+  /// What it was tapped to, until that's kept. If it never is, the tick goes again.
+  bool? _to;
+  Timer? _never;
+  bool get _on => _to ?? widget.on;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_seen) _look();
+    if (!_seen) {
+      Tick._all.add(this);
+      _look();
+    }
     _seen = true;
+  }
+
+  void _tap() {
+    setState(() => _to = !_on);
+    _never?.cancel();
+    _never = Timer(const Duration(seconds: 4), () => mounted ? setState(() => _to = null) : null);
+    _play();
   }
 
   bool _seen = false;
   void _look() {
-    final at = Tick._tapped;
-    if (at == null || at.$1 != widget.id || DateTime.now().difference(at.$2).inMilliseconds > 250) return;
+    final at = Tick._tapped, since = at == null ? 0 : DateTime.now().difference(at.$2).inMilliseconds;
+    if (at == null || at.$1 != widget.id || since > 300) return;
     Tick._tapped = null;
-    _play();
+    _play(since / (widget.on ? 340 : 180));
   }
 
   @override
   void didUpdateWidget(Tick old) {
     super.didUpdateWidget(old);
-    if (old.id != widget.id) _c?.value = widget.on ? 1 : 0;
-    if (old.on != widget.on || old.id != widget.id) _look();
+    if (old.id == widget.id) {
+      if (old.on == widget.on) return;
+      final drawn = _to == widget.on;
+      _never?.cancel();
+      _to = null;
+      if (!drawn) _look();
+      return;
+    }
+    _never?.cancel();
+    _to = null;
+    _c?.value = widget.on ? 1 : 0;
+    _look();
   }
 
-  void _play() {
-    if (still(context)) return;
+  void _play([double by = 0]) {
+    if (by >= 1 || still(context)) return;
     final c = _c ??= AnimationController(vsync: this, duration: const Duration(milliseconds: 340), reverseDuration: const Duration(milliseconds: 180))..addStatusListener((s) => s.isAnimating || !mounted ? null : setState(() {}));
-    (widget.on ? c.forward(from: 0) : c.reverse(from: 1)).ignore();
+    (_on ? c.forward(from: by) : c.reverse(from: 1 - by)).ignore();
   }
 
   @override
   void dispose() {
+    Tick._all.remove(this);
+    _never?.cancel();
     _c?.dispose();
     super.dispose();
   }
@@ -440,7 +495,7 @@ class _TickState extends State<Tick> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final c = _c, w = widget;
-    if (c == null || !c.isAnimating) return Icon(w.on ? Icons.check_circle_rounded : Icons.circle_outlined, size: w.size, color: w.on ? w.colour : w.empty ?? w.colour, semanticLabel: w.label);
+    if (c == null || !c.isAnimating) return Icon(_on ? Icons.check_circle_rounded : Icons.circle_outlined, size: w.size, color: _on ? w.colour : w.empty ?? w.colour, semanticLabel: w.label);
     return Semantics(label: w.label, child: RepaintBoundary(child: CustomPaint(size: Size.square(w.size), painter: _Ticked(c, w.colour, w.empty ?? w.colour))));
   }
 }

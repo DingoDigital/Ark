@@ -1,34 +1,6 @@
-Read and write side by side: the button with two halves, in a chapter, a publication or a study. Put a verse into your study with a tap, or drag it there.
-Catch a thought: share words, a link or pictures to Ark, hold Ark's icon, or press Ctrl+Alt+A on Windows. It all waits in your Inbox, even with the lock on.
-Take a note or study along: a button puts it in a small window that stays with you through the Bible, publications and everything else. Tap the arrow and it is only a small pill until you need it.
-Sticky notes open to read now: scriptures open at the first tap and points can be ticked off. Tap anywhere else in it to write.
-Notes inside a study look nicer, and come in two ways: with everything in them, or only a link.
-A new study can start from a pattern: talk, personal study, meeting part, research, or any study of yours.
-More that moves like the marker does: a new colour flows over a highlight, taking one off wipes it away, ticks are written, bookmarks drop in, and a verse flies into your study.
-In the format bar the link button is the one place for scriptures and publications, as words or as a bubble.
-Recordings write themselves down: words as they're said, who says them, all on your device. Turn it on once in Audio; it works for recordings you have, too.
-In a recording: tap a word to hear it, search what's said, fix a word, name the voices, pass over silence, cut a piece out, make a study of it.
-Record right in a study: + and then Record. It stands there from the first second.
-Go on with anything while it records: a small window shows how it is. Tap it for the whole screen, drag it out of the way.
-If Ark is closed in the middle of a recording, what was recorded is kept.
-A highlight with a note says so with a pencil.
-Hold a reference, or right-click it, to edit it right where it is: another paragraph, other words, or step up to the issue, the year and every other one. Verses work the same way, up to the chapter and the book.
-Its words can go under a reference without changing the link.
-Romans 12:2b: part a, b or c of a verse is marked and kept in the name.
-Many more ways of writing a reference are understood: w26 12/1 page 3, w91 Dec. 15 pg 8 par 2, Insight volume 1 page 300.
-Older Watchtowers counted their pages through the whole year: w55 174 opens the right issue.
-Publications that didn't open from the link window: a lost connection gets a second try, and there's a button to try again.
-Tab puts in a real tab.
-Easier on the battery, above all while a recording plays and while Ark isn't on the screen.
-Ask for as many downloads as you like: they come bit by bit, and go on by themselves after a lost connection.
-Finding a sentence takes far less work.
-No more hitch when Ark looks at what's new in JW Library, and it no longer fills up your storage.
-Share or drop as many files as you like: one that can't be read no longer stops the others.
-A backup folder of yours gets only pictures and recordings, never files of your own.
-Studies with many pictures stay quick to write in, and highlighting is quicker.
-A talk left open on the table lets the screen go dark after half an hour.
-Your recovery key can be printed as a page, with a code that a new phone scans. Settings, Security.
-Mark a line in any note as a question, next to the ticks. What you still have to look up stands together, one tap from Home.
-Prepare a meeting in one place: every part with its text, your notes and room for a comment, and a tick when it's ready. Under This week. Say which days your meetings are, and on that day it comes first on Home, in large letters for at the meeting.
-Lock a folder: hold it in Notes and choose Lock this folder. It opens with your fingerprint, face or PIN, closes when you leave it, and what's in it stays out of Home, lists and search.
-Restoring to JW Library is safer: if that device's last backup isn't from just now, Ark asks for a new one first. A note you share no longer names a file of your own.
+A verse with a part, like 1 Peter 4:7a, opens in its box again. It was a grey block.
+Right-clicking a reference shows one menu, with Open first and Edit the reference in it. A left click only offers to open it.
+A tap beside a window, such as the one to link a reference, closes it at once.
+On Android, going back closes the window, menu or box on top, and the page under it stays.
+A tick is drawn the moment you tap it.
+On Windows, Ark looks for JW Library's notes in more places, and Test it in Settings says what it found if they aren't there.

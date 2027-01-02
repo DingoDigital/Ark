@@ -14,6 +14,7 @@ import 'finder.dart' show editRef;
 import 'inside.dart';
 import 'look.dart';
 import 'motion.dart';
+import 'options.dart' show deskMenus;
 import 'rich.dart';
 
 export 'package:flutter_quill/flutter_quill.dart' show FlowText;
@@ -647,7 +648,8 @@ class PieceBar extends StatelessWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           if (p is Picture) button(Icons.zoom_out_map_rounded, 'Look at it larger', () => lookAt(context, p)),
           if (p is Picture) button(Icons.short_text_rounded, 'Words under it', () => edit(() => askPicture(context, p, sizes: id == null))),
-          if (p is Bubble && Refers.of(context) != null)
+          // With a mouse that's in the menu of the right button.
+          if (p is Bubble && !deskMenus && Refers.of(context) != null)
             TextButton.icon(
               onPressed: () {
                 final at = id == null ? (what as GripState).widget.at() : page.control!.at(id), sheet = Refers.of(context)!, over = Navigator.of(context).context;

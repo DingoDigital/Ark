@@ -13,6 +13,7 @@ import 'asked.dart';
 import 'bible_looks.dart';
 import 'bookmarks.dart';
 import 'audio.dart';
+import 'backing.dart';
 import 'backups.dart';
 import 'find_page.dart';
 import 'book_map.dart';
@@ -126,7 +127,15 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   /// being written would take it for itself.
   KeyEventResult _early(KeyEvent e) => HardwareKeyboard.instance.isAltPressed ? _late(e) : KeyEventResult.ignored;
 
+  /// Whose page Android's swipe may pull away.
+  late final _backing = Backing((n) {
+    if (n == Navigator.of(context)) return true;
+    if (_boxed || !(ModalRoute.of(context)?.isCurrent ?? true)) return false;
+    return n == (_halved && _inSecond ? _secondNav : _navs[_tab]!).currentState;
+  });
+
   void _back() {
+    if (Backing.shut()) return;
     if (_boxed) return _close(_boxes.lastWhere((b) => !_going.contains(b.place)).place);
     if (_halved || _tab != Tab.home || (_deep[_tab] ?? false)) Navigator.of(context).maybePop();
   }
@@ -159,6 +168,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
     FocusManager.instance
       ..removeEarlyKeyEventHandler(_early)
       ..removeLateKeyEventHandler(_late);
+    _backing.dispose();
     ark.reminder.end();
     _wanted.removeListener(_want);
     _secondAt.dispose();
@@ -181,6 +191,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _backing;
     _hourly;
     _watch();
     _front;
@@ -647,6 +658,7 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           canPop: _tab == Tab.home && !_boxed && !_halved && !(_deep[_tab] ?? false),
           onPopInvokedWithResult: (popped, _) {
             if (popped) return;
+            if (Backing.shut()) return;
             if (_boxed) return _back();
             // The half that was touched last goes back, and then goes away.
             final nav = _navs[_tab]!.currentState!, second = _halved ? _secondNav.currentState : null;

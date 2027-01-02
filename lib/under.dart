@@ -11,7 +11,7 @@ import 'package:flutter_quill/src/editor/widgets/box.dart' show RenderContentPro
 import 'package:flutter_quill/src/editor/widgets/text/text_line.dart' show RenderEditableTextLine;
 
 import 'ark.dart';
-import 'finder.dart' show editRef;
+import 'backing.dart';
 import 'go.dart';
 import 'look.dart';
 import 'motion.dart';
@@ -95,7 +95,13 @@ class _UnderlinedState extends State<Underlined> {
     // A finger that stays down chooses the word: the editor's menu is for that.
     if (e.kind == PointerDeviceKind.touch && e.timeStamp - _when > kLongPressTimeout) return;
     // Known before the editor hears of it, so that only one menu opens.
-    sheet.spelling = _right && _at(e.position)?.$1.what is Flaw;
+    final on = _right ? _at(e.position) : null;
+    sheet.spelling = on?.$1.what is Flaw;
+    // On a reference the right button gives the editor's menu, which is then about that one.
+    if (on case (final f, final start, _, _) when f.what is! Flaw) {
+      sheet.pointed = (at: TextSelection(baseOffset: start + f.from, extentOffset: start + f.to), to: f.what);
+      return;
+    }
     // The editor puts the cursor there first.
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
@@ -154,7 +160,7 @@ class _UnderlinedState extends State<Underlined> {
           delegate: _Under(spot),
           child: TapRegion(
             onTapOutside: (_) => _close(),
-            child: ExcludeFocus(
+            child: Shuts(onBack: _close, child: ExcludeFocus(
               child: Arrive(
                 child: Material(
                   color: look.card,
@@ -170,11 +176,6 @@ class _UnderlinedState extends State<Underlined> {
                           Pill('Open ${switch (what) { final Cite c => c.name, final PubCite p => p.name, _ => '' }}', icon: Icons.menu_book_rounded, onTap: () {
                             _close();
                             go!.open(what);
-                          }),
-                        if (flaw == null)
-                          Pill('Edit', icon: Icons.edit_location_alt_outlined, onTap: () {
-                            _close();
-                            editRef(this.context, sheet, from, word.length, what).ignore();
                           }),
                         for (final b in better) Pill(b, onTap: () => _put(from, word, b)),
                         if (flaw != null && !flaw.grammar) ...[
@@ -194,7 +195,7 @@ class _UnderlinedState extends State<Underlined> {
                   ),
                 ),
               ),
-            ),
+            )),
           ),
         );
       },
@@ -209,6 +210,7 @@ class _UnderlinedState extends State<Underlined> {
             _down = e.position;
             _when = e.timeStamp;
             _right = e.buttons & kSecondaryButton != 0;
+            sheet.pointed = null;
           },
           onPointerUp: _tap,
           child: ListenableBuilder(

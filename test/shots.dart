@@ -822,6 +822,15 @@ void main() {
         await t.tap(find.textContaining('Waiting').hitTestable().last);
         await shot(t, '$name-99h-asked');
       });
+      // Only a part of a verse is meant.
+      await part('abc', () async {
+        final verses = ark.boxBible!.chapter(1, 1);
+        for (final l in ['a', 'b']) {
+          Go.of(t.element(find.byType(Scaffold).last)).open([for (final v in verses.keys.where((v) => v > 1)) citesIn('Gen 1:$v$l').single].firstWhere((c) => c.part(c.first, verses[c.first]!) != null));
+          await settle(t);
+          await shot(t, '$name-99p-part-$l');
+        }
+      });
       await part('shut', () async {
         ownerSays = (_) async => true;
         await t.runAsync(() async {

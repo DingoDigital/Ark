@@ -314,3 +314,9 @@
 132. [x] -> 0.15.4, 2027-01-01. Planner `meeting-prep`: a week's parts with their text, his notes and boxes, ticked when prepared; large letters at the meeting; first on Home on the day (`lib/prepare.dart`).
 133. [x] -> 0.15.4, 2027-01-01. Planner `locked-folder`: one folder that asks for a finger each time, kept out of every list, search and Home, closed when it's left (`lib/shut.dart`).
 134. [x] -> 0.15.4, 2027-01-01. Planner `restore-guard`: when a device's last backup is over an hour old, a new one is asked for before a file to restore is made. `own-files-names`: a shared note says "From a file of mine", never the file's name (my pick; Luca can still say otherwise).
+135. [~] 2027-01-02 (0.15.5). "bug on verse popout": the box of a verse with a letter (7a) was a grey block; where each verse's words begin was counted wrongly (`lib/verse_box.dart`). Every letter is now opened in `test/box_marks_test.dart`.
+136. [~] Right-clicking a reference shows only the normal menu, with "Open" first; "Edit the reference" is there and no longer with the left click (2027-01-02). 0.15.5.
+137. [~] A tap beside a window closes it on the first try, also when it has steps (the window to link). 0.15.5.
+138. [~] Android: back closed the page under a pop-up instead of the pop-up. The swipe asked every page there is (`lib/backing.dart`). 0.15.5.
+139. [~] A tick is drawn at once. It only played if it was kept within 250 ms, and reading waits 300. 0.15.5.
+140. [~] "No userData.db found in any JW Library folder" on the PC: looks deeper, on another drive and beside Packages, and the test says what is there. Waits for what his PC says. 0.15.5.

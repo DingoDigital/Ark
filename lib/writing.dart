@@ -249,6 +249,9 @@ class Sheet {
   /// A word with a red line was pressed: what's said about it comes instead of
   /// the editor's own menu.
   bool spelling = false;
+
+  /// The reference that was clicked with the right button: the menu is about it, whatever is chosen.
+  ({TextSelection at, Object to})? pointed;
   late StreamSubscription<void> _news;
   late String _start;
 
@@ -498,7 +501,7 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           final deep = (c.attrs['indent']?.value as int?) ?? 0;
           return Padding(
             padding: EdgeInsets.only(left: size * deep),
-            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, id: node.documentOffset, onTick: Ask.isAsk(c.attribute.value) ? () => sheet.control.formatText(node.documentOffset, 0, ListAttribute(ticked(c.attribute.value))) : c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
+            child: ListSign(c.attribute.value, number: c.attribute.value == 'ordered' ? numberOf(node) : 1, deep: deep, style: style, id: (sheet, node.documentOffset), onTick: Ask.isAsk(c.attribute.value) ? () => sheet.control.formatText(node.documentOffset, 0, ListAttribute(ticked(c.attribute.value))) : c.lineSize == null || c.enabled == false ? null : () => c.onCheckboxTap(!c.value)),
           );
         },
         // The menu's own place is gone by the time one of these is done.
@@ -509,21 +512,22 @@ class _SheetFieldState extends State<SheetField> with WidgetsBindingObserver {
           }
           // On a reference the menu is about that one.
           final chosen = sheet.control.selection, on = chosen.isValid ? refOn(widget.ark, sheet.control.document.toPlainText(), (chosen.start + chosen.end) ~/ 2) : null;
-          final ref = on != null && chosen.start >= on.at.start && chosen.end <= on.at.end ? on : null;
+          final ref = sheet.pointed ?? (on != null && chosen.start >= on.at.start && chosen.end <= on.at.end ? on : null);
           return WordMenu(s.contextMenuAnchors, [
           // Without anything chosen there's nothing to cut or copy.
           for (final i in s.contextMenuButtonItems) if (!sheet.control.selection.isCollapsed || (i.type != ContextMenuButtonType.cut && i.type != ContextMenuButtonType.copy)) i,
-        ], gone: () => s.mounted ? s.hideToolbar(false) : null, more: [
-          if (ref != null) ...[
+        ], gone: () => s.mounted ? s.hideToolbar(false) : null, first: [
+            if (ref != null) Opt(Icons.picture_in_picture_alt_rounded, 'Open', () {
+              s.hideToolbar();
+              Go.of(context).open(ref.to);
+            }),
+          ], more: [
+          if (ref != null)
             Opt(Icons.edit_location_alt_outlined, 'Edit the reference', () {
               s.hideToolbar();
               editRef(context, sheet, ref.at.start, ref.at.end - ref.at.start, ref.to);
             }),
-            Opt(Icons.picture_in_picture_alt_rounded, 'Look it up', () {
-              s.hideToolbar();
-              Go.of(context).open(ref.to);
-            }),
-          ] else if (!sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a reference', () {
+          if (ref == null && !sheet.control.selection.isCollapsed) Opt(Icons.link_rounded, 'Link a reference', () {
             s.hideToolbar();
             putLink(context, sheet);
           }),
@@ -2270,6 +2274,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     final l = _sheet.rich.lines.elementAtOrNull(i), lines = [for (final n in _sheet.control.document.root.children) ...switch (n) { final QuillLine l => [l], final QuillBlock b => b.children.whereType<QuillLine>(), _ => const <QuillLine>[] }], at = lines.elementAtOrNull(i);
     if (l == null || at == null || at.style.attributes['list']?.value != l.block['list']) return;
     _sheet.control.formatText(at.documentOffset, 0, ListAttribute(ticked(l.block['list'])));
+    _sheet.quiet.value++; // the words are struck through with the tick, not after the pause for typing
     saveNow();
   }
 

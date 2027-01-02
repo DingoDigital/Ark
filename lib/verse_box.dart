@@ -218,7 +218,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     var i = 0;
     for (final v in keys) {
       final number = at;
-      if (v > 0) at += spans[i++].text!.length;
+      if (v > 0) at += spans[i++].toPlainText().length;
       final words = at;
       at += spans[i++].toPlainText().length;
       if (widget.cite.has(v)) {
@@ -321,9 +321,9 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final out = <int, int>{}, spans = _spans(text, Look.of(context), 0);
     var at = 0, i = 0;
     for (final v in text.keys) {
-      if (v > 0) at += spans[i++].text!.length;
+      if (v > 0) at += spans[i++].toPlainText().length;
       out[v] = at;
-      at += spans[i++].text!.length;
+      at += spans[i++].toPlainText().length;
     }
     return out;
   }

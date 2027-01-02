@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'ark.dart';
+import 'backing.dart';
 import 'bookmarks.dart';
 import 'bubble.dart';
 import 'jw/place.dart';
@@ -83,7 +84,7 @@ mixin Picking<T extends StatefulWidget> on State<T> {
   }
 
   /// The colours and buttons by what's picked, over a page that scrolls.
-  Widget bar(Picked k, Listenable moving, Rect Function() now) => MarkBar(
+  Widget bar(Picked k, Listenable moving, Rect Function() now) => Shuts(onBack: unpick, child: MarkBar(
         key: ValueKey((k.at, k.mark?.id)),
         at: k.at,
         moving: moving,
@@ -104,7 +105,7 @@ mixin Picking<T extends StatefulWidget> on State<T> {
               }
             : null,
         onRemove: k.mark == null ? null : () => remove(k.mark!),
-      );
+      ));
 
   void watch(ValueListenable<SelectableRegionSelectionStatus>? s) {
     if (identical(s, _status)) return;

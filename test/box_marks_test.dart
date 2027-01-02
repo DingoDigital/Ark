@@ -33,6 +33,37 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('part a, b or c of a verse opens in its box, and its words can be marked', (t) async {
+    for (final size in [surface, phone]) {
+      final ark = await open(t, size, samples: false, bible: true), verses = ark.boxBible!.chapter(1, 1), box = find.byType(VerseBox);
+      var parts = 0;
+      for (final name in [for (final v in verses.keys.where((v) => v > 0).take(8)) for (final l in ['a', 'b', 'c']) 'Gen 1:$v$l', 'Gen 1:2b-4a']) {
+        final c = citesIn(name).single;
+        if (verses.keys.every((v) => c.part(v, verses[v]!) == null)) continue;
+        parts++;
+        Go.of(t.element(find.byType(Scaffold).last)).open(c);
+        await settle(t);
+        expect(t.takeException(), isNull, reason: name);
+        expect(find.descendant(of: box, matching: find.byType(ErrorWidget)), findsNothing, reason: name);
+        expect(find.descendant(of: box, matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains(verses[c.first]!))), findsWidgets, reason: name);
+      }
+      expect(parts, greaterThan(2));
+
+      // Behind a verse of which only a part is meant, letters are still counted right.
+      final c = [for (final v in verses.keys.where((v) => v > 0)) citesIn('Gen 1:${v}b').single].firstWhere((c) => c.part(c.first, verses[c.first]!) != null), text = verses[c.first]!;
+      Go.of(t.element(find.byType(Scaffold).last)).open(c);
+      await settle(t);
+      final (from, to) = c.part(c.first, text)!;
+      final word = RegExp(r'\w{4,}').firstMatch(text.substring(from, to))!;
+      final a = from + word.start, r = await over(t, box, word[0]!, '${c.first}\u00a0${text.substring(0, a)}');
+      await choose(t, r);
+      await t.tap(inBar('Green'));
+      await settle(t);
+      final m = ark.study.marks.single;
+      expect((m.verse, text.substring(ark.counting.count.span(text, m.start, m.end)!.$1).startsWith(word[0]!)), (c.first, true));
+    }
+  });
+
   testWidgets('words in a verse box take a colour, change it, lose it and get a note', (t) async {
     for (final size in [surface, phone]) {
       final ark = await open(t, size, samples: false, bible: true);

@@ -254,7 +254,8 @@ How each area works and why. Read the section before changing it.
   the log in in memory. Never opens the database in place, never writes there.
 - Every 15 minutes (or as chosen) and when Ark comes to the front. It only offers;
   taking in is a tap, and goes through the same `takeIn` as a backup.
-- "Test it" in Settings makes a report of sizes and counts, no words.
+- "Test it" in Settings makes a report of sizes and counts, no words. Without notes it names
+  the folders there are (`jwLook`). Where the JW Library of 2027 keeps them isn't known yet.
 
 ## Keys, window, files (`lib/desktop.dart`, `lib/window.dart`)
 - Ark's keys are heard after the page had its turn; those with Alt before it.
@@ -487,3 +488,9 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 - `Study.pages` never holds what's in one, open or not: lists, search, Home and taking everything out need no check of their own. `Study.kept` is what's in an open one, `Study.closed` in a closed one. `Study.page(id)` only knows the first two, so **null can mean locked**: ask `ark.hides(record)` before treating it as gone or new (a link, a pin, `go.page`).
 - `Shut` covers an editor whose folder closed, with what was typed still under it.
 - It hides, it doesn't encrypt apart: everything in Ark is encrypted on the disk with the same key already.
+
+## Going back (`lib/backing.dart`)
+- Android's swipe asks every page there is, also those under a window of another navigator. Only the
+  page `_backing` in `home.dart` names takes it; otherwise it's an ordinary back, which closes what's on
+  top. A small bar that back should close first is wrapped in `Shuts`.
+- A tap beside a window (`pop`, `lift` in `motion.dart`) closes it, whatever steps it has.

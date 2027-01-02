@@ -26,30 +26,40 @@ class Taken {
   final int log;
 }
 
+final _ours = RegExp(r'watchtower|jw[ ._-]?library|org\.jw', caseSensitive: false);
+final _kept = RegExp(r'^user[ _-]?data\w*\.(db|sqlite3?)$', caseSensitive: false);
+
+// Thousands of files without a note in them.
+final _dull = RegExp(r'^(publications?|media|images?|ac|tempstate|inetcache|.*cache2?|ebwebview)$', caseSensitive: false);
+
+String _nameOf(FileSystemEntity f) => f.uri.pathSegments.lastWhere((s) => s.isNotEmpty, orElse: () => '');
+
+/// What's in [d]. A folder that Windows keeps on another drive is a link here.
+List<FileSystemEntity> _in(Directory d) {
+  try {
+    return [for (final f in d.listSync(followLinks: false)) f is! Link ? f : FileSystemEntity.isDirectorySync(f.path) ? Directory(f.path) : File(f.path)];
+  } on FileSystemException {
+    return const []; // Not ours to look into.
+  }
+}
+
+/// JW Library's folders on this PC. As an app from the store it has one in
+/// Packages ([roots]' first); made in the ordinary way, one beside that.
+List<Directory> jwPlaces(List<String> roots) => [for (final r in roots) for (final d in _in(Directory(r))) if (d is Directory && _ours.hasMatch(_nameOf(d))) d];
+
 /// Where JW Library may keep its notes, the last written first.
-List<File> jwFolders(String packages) {
-  final out = <File>[], root = Directory(packages);
+List<File> jwFolders(String packages, [List<String> others = const []]) {
+  final out = <File>[];
   void into(Directory d, int deep) {
-    try {
-      for (final f in d.listSync(followLinks: false)) {
-        final name = f.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
-        if (f is File && name.toLowerCase() == 'userdata.db') out.add(f);
-        if (f is Directory && deep > 0) into(f, deep - 1);
-      }
-    } on FileSystemException {
-      // Not ours to look into.
+    for (final f in _in(d)) {
+      final name = _nameOf(f);
+      if (f is File && _kept.hasMatch(name)) out.add(f);
+      if (f is Directory && deep > 0 && (!_dull.hasMatch(name) || name.toLowerCase() == 'localcache')) into(f, deep - 1);
     }
   }
 
-  try {
-    for (final d in root.listSync(followLinks: false)) {
-      if (d is! Directory || !d.path.toLowerCase().contains('watchtowerbible')) continue;
-      for (final part in const ['LocalState', 'LocalCache']) {
-        into(Directory('${d.path}${Platform.pathSeparator}$part'), 3);
-      }
-    }
-  } on FileSystemException {
-    return const [];
+  for (final d in jwPlaces([packages, ...others])) {
+    into(d, 7);
   }
   DateTime at(File f) {
     try {
@@ -105,13 +115,17 @@ Future<String> glance(String path) => Isolate.run(() async {
 /// Looks into JW Library's folder now and then, and says if there's something
 /// new. Nothing comes in until it's asked for.
 class JwFolder extends ChangeNotifier {
-  JwFolder(this.ark, {String? packages, bool? possible, String? host, this.wait = const Duration(milliseconds: 700)})
+  JwFolder(this.ark, {String? packages, List<String>? others, bool? possible, String? host, this.wait = const Duration(milliseconds: 700)})
       : possible = possible ?? Platform.isWindows,
         packages = packages ?? '${Platform.environment['LOCALAPPDATA']}\\Packages',
+        others = others ?? (packages != null ? const [] : [for (final v in const ['LOCALAPPDATA', 'APPDATA', 'PROGRAMDATA']) ?Platform.environment[v], if (Platform.environment['LOCALAPPDATA'] case final l?) '$l\\Programs']),
         host = host ?? Platform.localHostname;
   final Ark ark;
   final bool possible;
   final String packages, host;
+
+  /// Where else it may have a folder of its own.
+  final List<String> others;
   final Duration wait;
 
   // How it was when it was last read whole, and when that was.
@@ -154,7 +168,7 @@ class JwFolder extends ChangeNotifier {
     busy = true;
     if (again) notifyListeners();
     try {
-      final f = await Isolate.run(_finder(packages));
+      final f = await Isolate.run(_finder(packages, others));
       if (f.isEmpty) throw const BackupError('JW Library wasn\'t found on this PC.');
       // Reading all of it, twice, every quarter of an hour is a lot for nothing.
       final now = await glance(f.first).then<String?>((g) => '${f.first} $g').onError((_, _) => null);
@@ -220,11 +234,11 @@ class JwFolder extends ChangeNotifier {
 
   /// For finding out whether it works on this PC: names no note, no person.
   Future<String> report() async {
-    final out = ['Ark, reading JW Library\'s folder'], all = await Isolate.run(_finder(packages));
-    if (all.isEmpty) out.add('No userData.db found in ${Directory(packages).existsSync() ? 'any JW Library folder' : 'Packages: that folder isn\'t there'}.');
+    final out = ['Ark, reading JW Library\'s folder'], all = await Isolate.run(_finder(packages, others));
+    if (all.isEmpty) out.addAll(await Isolate.run(_looker(packages, others)));
     for (final path in all) {
       final f = File(path), watch = Stopwatch()..start();
-      out.add('Found: ${path.substring(packages.length + 1)}');
+      out.add('Found: ${_short(path, [packages, ...others])}');
       try {
         out.add('Size ${f.lengthSync()}, written ${f.lastModifiedSync().toIso8601String().split('.').first}${[for (final end in const ['-wal', '-shm', '-journal']) if (File('$path$end').existsSync()) ', $end ${File('$path$end').lengthSync()}'].join()}');
         final t = (await readFolder(path, wait: wait))!, d = await difference(ark.vault, source: source.$1, holding: t.holding);
@@ -243,6 +257,44 @@ class JwFolder extends ChangeNotifier {
     return out.join('\n');
   }
 
-  static List<String> Function() _finder(String packages) => () => [for (final f in jwFolders(packages)) f.path];
+  static List<String> Function() _looker(String packages, List<String> others) => () => jwLook(packages, others);
+  static List<String> Function() _finder(String packages, List<String> others) => () => [for (final f in jwFolders(packages, others)) f.path];
 }
 
+/// Without what comes before, which has the name of who uses this PC in it.
+String _short(String path, List<String> roots) {
+  final at = (roots.where(path.startsWith).toList()..sort((a, b) => b.length - a.length)).firstOrNull;
+  return at == null ? path.split(Platform.pathSeparator).last : path.substring(at.length + 1);
+}
+
+/// What there is instead, where no notes were found: folders, and files that
+/// could be a database. No publication, no note.
+List<String> jwLook(String packages, [List<String> others = const []]) {
+  final roots = [packages, ...others], places = jwPlaces(roots), out = <String>[];
+  if (places.isEmpty) return ['No folder of JW Library found${Directory(packages).existsSync() ? '' : ', and no Packages folder'}.'];
+  out.add('No userData.db found. What is there:');
+  void into(Directory d, int deep) {
+    final all = _in(d), name = _nameOf(d), dull = _dull.hasMatch(name) && name.toLowerCase() != 'localcache';
+    out.add('${_short(d.path, roots)}: ${all.whereType<Directory>().length} folders, ${all.whereType<File>().length} files');
+    if (dull || deep == 0) return;
+    for (final f in all.whereType<File>()) {
+      final n = _nameOf(f);
+      if (RegExp(r'\.(db|sqlite3?|dat|redb|realm)(-wal)?$', caseSensitive: false).hasMatch(n)) out.add('  $n, ${f.lengthSync()}');
+    }
+    final dirs = all.whereType<Directory>().toList();
+    // Many alike are publications or the like: how many is enough.
+    if (dirs.length > 12) return;
+    for (final c in dirs) {
+      into(c, deep - 1);
+    }
+  }
+
+  for (final d in places) {
+    try {
+      into(d, 5);
+    } on FileSystemException catch (e) {
+      out.add('Not all could be looked at: ${e.osError?.message ?? 'not allowed'}');
+    }
+  }
+  return out.length > 90 ? [...out.take(90), 'And ${out.length - 90} more lines.'] : out;
+}

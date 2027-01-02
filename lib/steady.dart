@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import 'backing.dart';
+
 /// Keeps what can't be seen, or is about to be covered, as it was laid out.
 ///
 /// When a page takes the window to itself, or the keyboard comes up, the room
@@ -38,6 +40,19 @@ class Under extends StatefulWidget {
 class _UnderState extends State<Under> {
   // One opened from a lone page in the ordinary way has its room too.
   bool? _lone;
+  late final _guard = SwipeGuard(widget.route);
+  @override
+  void initState() {
+    super.initState();
+    widget.route.registerPopEntry(_guard);
+  }
+
+  @override
+  void dispose() {
+    widget.route.unregisterPopEntry(_guard);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final room = context.dependOnInheritedWidgetOfExactType<Room>(), lone = _lone ??= widget.route is Lone || (room?.alone ?? false);

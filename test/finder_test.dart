@@ -2,18 +2,23 @@ import 'package:ark/ark.dart';
 import 'package:ark/bubble.dart' show BubbleView;
 import 'package:ark/finder.dart';
 import 'package:ark/jw/place.dart';
+import 'package:ark/loose.dart' show PieceBar;
 import 'package:ark/notes.dart' show NotePage;
+import 'package:ark/options.dart';
+import 'package:ark/parts.dart' show Pill;
 import 'package:ark/reader/seek.dart';
 import 'package:ark/reading.dart' show RichView;
 import 'package:ark/scripture.dart' show Cite;
 import 'package:ark/reader/shelf.dart' show Telling;
 import 'package:ark/rich.dart';
 import 'package:ark/soft.dart';
+import 'package:ark/verse_box.dart' show VerseBox;
 import 'package:ark/writing.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
-import 'package:flutter_quill/flutter_quill.dart' show QuillEditor;
+import 'package:flutter_quill/flutter_quill.dart' show ChangeSource, QuillEditor;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'made_up_pubs.dart' as pubs;
@@ -548,6 +553,122 @@ void main() {
       await settle(t);
       expect(low(), lessThanOrEqualTo(size.height - 320));
       expect(t.getRect(box).top, greaterThanOrEqualTo(24));
+    });
+  }
+
+  testWidgets('the right button on a reference gives one menu, with Open first; the left one only opens', (t) async {
+    final was = deskMenus;
+    deskMenus = true;
+    addTearDown(() => deskMenus = was);
+    final ark = await open(t, const Size(1280, 800), samples: false, bible: true);
+    await t.runAsync(() async {
+      final r = Rich.ops([{'insert': 'Some words and Genesis 1:2 and '}, {'insert': const Bubble(Cite(1, 1, [(4, 4)], 0, 0)).op}, {'insert': ' at the end\n'}]);
+      await ark.savePage('s', title: 'S', text: r.text, rich: r.kept);
+    });
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('s')))).ignore();
+    await settle(t);
+    List<String> menu() => [for (final o in t.widgetList<MenuCard>(find.byType(MenuCard)).expand((m) => m.all)) if (o is Opt) o.name];
+    Future<void> click(Offset at, int button) async {
+      final g = await t.startGesture(at, kind: PointerDeviceKind.mouse, buttons: button);
+      await t.pump(const Duration(milliseconds: 40));
+      await g.up();
+      await settle(t);
+      await t.pump(const Duration(milliseconds: 400));
+      await settle(t);
+    }
+
+    Future<void> away() async {
+      await click(const Offset(640, 700), kPrimaryButton);
+      expect(find.byType(MenuCard), findsNothing);
+      expect(find.byType(Pill).hitTestable().evaluate().where((e) => (e.widget as Pill).text.startsWith('Open ')), isEmpty);
+    }
+
+    // Read.
+    final p = t.renderObject<RenderParagraph>(find.descendant(of: find.byType(RichView), matching: find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('Genesis 1:2 and'))).first);
+    await click(p.localToGlobal(p.getBoxesForSelection(const TextSelection(baseOffset: 17, extentOffset: 20)).first.toRect().center), kSecondaryButton);
+    expect(find.byType(MenuCard), findsOneWidget);
+    expect((menu().first, menu().contains('Edit the reference')), ('Open', true));
+    await t.tap(find.text('Open').hitTestable());
+    await settle(t);
+    expect(find.byType(VerseBox), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(VerseBox), matching: find.byIcon(Icons.close_rounded)));
+    await settle(t);
+
+    // Written in, whatever is chosen elsewhere.
+    await t.tap(find.byTooltip('Write').hitTestable());
+    await settle(t);
+    final sheet = t.widget<SheetField>(find.byType(SheetField)).sheet, e = sheet.editor.currentState!.renderEditor;
+    Offset at(int n) => e.localToGlobal(e.getLocalRectForCaret(TextPosition(offset: n)).center) + const Offset(2, 0);
+    for (final chosen in [const TextSelection.collapsed(offset: 2), const TextSelection(baseOffset: 0, extentOffset: 4)]) {
+      sheet.control.updateSelection(chosen, ChangeSource.local);
+      await settle(t);
+      await click(at(19), kSecondaryButton);
+      expect(find.byType(MenuCard), findsOneWidget);
+      expect(find.byType(Pill).evaluate().where((e) => (e.widget as Pill).text.startsWith('Open ')), isEmpty, reason: 'one menu, not two');
+      expect(menu().first, 'Open');
+      expect(menu(), containsAll(['Paste', 'Select all', 'Edit the reference']));
+      expect(menu(), isNot(contains('Link a reference')));
+      await away();
+    }
+    await click(at(19), kSecondaryButton);
+    await t.tap(find.text('Edit the reference').hitTestable());
+    await settle(t);
+    expect(find.text('Editing Genesis 1:2'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    await click(at(19), kSecondaryButton);
+    await t.tap(find.text('Open').hitTestable());
+    await settle(t);
+    expect(find.byType(VerseBox), findsOneWidget);
+    await t.tap(find.descendant(of: find.byType(VerseBox), matching: find.byIcon(Icons.close_rounded)));
+    await settle(t);
+
+    // The left button only offers to open it.
+    await click(at(19), kPrimaryButton);
+    expect(find.byType(MenuCard), findsNothing);
+    expect([for (final p in t.widgetList<Pill>(find.byType(Pill))) p.text], allOf(contains('Open Genesis 1:2'), isNot(contains('Edit'))));
+    await away();
+
+    // Away from a reference the menu is what it was.
+    await click(at(7), kSecondaryButton);
+    expect(menu(), isNot(anyOf(contains('Open'), contains('Edit the reference'))));
+    await away();
+
+    // A bubble: one menu too.
+    await click(t.getCenter(find.descendant(of: find.byType(SheetField), matching: find.byType(BubbleView)).first), kSecondaryButton);
+    expect((find.byType(MenuCard).evaluate().length, find.byType(PieceBar).evaluate().length), (1, 0));
+    expect((menu().first, menu().contains('Edit the reference')), ('Open', true));
+    await away();
+    await click(t.getCenter(find.descendant(of: find.byType(SheetField), matching: find.byType(BubbleView)).first), kPrimaryButton);
+    expect(find.descendant(of: find.byType(PieceBar), matching: find.text('Edit')), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
+  for (final size in [const Size(390, 844), const Size(1280, 800)]) {
+    testWidgets('a tap beside the finder closes it at once, however deep; back goes up one step (${size.width.toInt()})', (t) async {
+      await note(t, size);
+      final box = find.byType(LinkFinder);
+      Future<void> deep() async {
+        await t.tap(find.byTooltip('Link a scripture or publication').hitTestable());
+        await settle(t);
+        await look(t, 'Genesis 1');
+        await t.tap(find.descendant(of: box, matching: find.textContaining('Genesis 1', findRichText: true)).last);
+        await settle(t);
+        expect(find.descendant(of: box, matching: find.byIcon(Icons.arrow_back_rounded)), findsOneWidget);
+      }
+
+      await deep();
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(box, findsOneWidget);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(box, findsNothing);
+      await deep();
+      await t.tapAt(const Offset(12, 40));
+      await settle(t);
+      expect(box, findsNothing);
+      expect(find.byType(SheetField), findsOneWidget);
     });
   }
 

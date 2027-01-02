@@ -237,13 +237,13 @@ class More extends StatelessWidget {
 /// The menu for words that are chosen: copy, paste and so on. Under the mouse
 /// a card; over the finger a bar.
 class WordMenu extends StatelessWidget {
-  const WordMenu(this.at, this.items, {super.key, required this.gone, this.more = const []});
+  const WordMenu(this.at, this.items, {super.key, required this.gone, this.first = const [], this.more = const []});
 
   /// Puts it away: a tap beside it does.
   final VoidCallback gone;
   final TextSelectionToolbarAnchors at;
   final List<ContextMenuButtonItem> items;
-  final List<Opt> more;
+  final List<Opt> first, more;
 
   static IconData _icon(ContextMenuButtonType t) => switch (t) {
         ContextMenuButtonType.cut => Icons.content_cut_rounded,
@@ -259,7 +259,7 @@ class WordMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final all = [for (final i in items) Opt(_icon(i.type), AdaptiveTextSelectionToolbar.getButtonLabel(context, i), i.onPressed ?? () {}), ...more];
+    final all = [...first, for (final i in items) Opt(_icon(i.type), AdaptiveTextSelectionToolbar.getButtonLabel(context, i), i.onPressed ?? () {}), ...more];
     if (all.isEmpty) return const SizedBox.shrink();
     return TapRegion(
       onTapOutside: (e) {
@@ -412,7 +412,7 @@ List<Object?> pubOptions(BuildContext context, String publication) {
 List<Object?> citeOptions(BuildContext context, Ark ark, Object c, {VoidCallback? edit}) {
   final go = Go.of(context);
   return [
-    Opt(Icons.picture_in_picture_alt_rounded, 'Look it up here', () => go.open(c)),
+    Opt(Icons.picture_in_picture_alt_rounded, 'Open', () => go.open(c)),
     if (edit != null) Opt(Icons.edit_location_alt_outlined, 'Edit the reference', edit),
     if (c is Cite) Opt(Icons.menu_book_rounded, 'Open in the Bible', () => go.verse(c.book, c.chapter, c.verses.isEmpty ? null : c.first)),
     if (c is PubCite && c.document != null) Opt(Icons.auto_stories_rounded, 'Open the article', () => go.document(c.publication, c.document!, paragraph: c.first)),
