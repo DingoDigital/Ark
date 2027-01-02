@@ -53,6 +53,8 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     dir.deleteSync(recursive: true);
   });
+  // A day of a backup that's newer than what was read from the folder just now, whenever this runs.
+  const later = 40000;
   Future<Intake> take(Ark to, int day, void Function(Database db)? also, {String device = 'Test phone', bool ours = true}) async => to.take(await Ark.look(madeUp(device: device, made: DateTime.utc(2027, 1, day), also: also)), ours: ours);
 
   test('a picture put in a study on one device while the other writes in it', () async {
@@ -241,7 +243,7 @@ void main() {
     expect(a.records.of('bookmark').single['title'], 'Read up to here');
     // A file made from the last full backup would set that bookmark back.
     await expectLater(a.make(a.sources.single), throwsA(isA<BackupError>()));
-    await take(a, 2, (db) => db.execute("update Bookmark set LocationId = 2, Title = 'Read up to here', BlockType = 1, BlockIdentifier = 9"));
+    await take(a, later, (db) => db.execute("update Bookmark set LocationId = 2, Title = 'Read up to here', BlockType = 1, BlockIdentifier = 9"));
     final f = await a.make(a.sources.single);
     expect(Backup.open(f.bytes).read().entries.firstWhere((e) => e.key.startsWith('bookmark/')).value['title'], 'Read up to here');
   });
@@ -255,7 +257,7 @@ void main() {
     expect((got.missing.length, a.records.of('note').length), (0, notes));
     // It says what to do, and after a full backup all is as ever.
     await expectLater(a.make(a.sources.single), throwsA(isA<BackupError>()));
-    await take(a, 2, null);
+    await take(a, later, null);
     await a.make(a.sources.single);
   });
 
