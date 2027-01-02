@@ -557,6 +557,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
         await _start();
       case _Next.again || _Next.done:
         ark.choose('talk now $_id', '').ignore();
+        ark.choose('talk last', '').ignore();
         setState(() {
           _before = _last = 0;
           _began = 0;
@@ -708,6 +709,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     if (_on) await _start();
     // Left at the end instead of finished: what it took is known all the same.
     if (_started && _whole > 0 && _gone > _whole * .8) _keepTimes();
+    // He left it himself: Home only offers what stopped against his will.
+    if (_started) ark.choose('talk last', '').ignore();
     if (mounted) Navigator.of(context).pop();
   }
 

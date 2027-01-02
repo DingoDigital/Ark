@@ -13,7 +13,8 @@ final _said = RegExp(
   '(?:(\\d{1,4})\\s*(?:$_second)\\.?)?\$',
   caseSensitive: false,
 );
-final _about = RegExp(r'^(?:about|approx(?:imately)?\.?|around|circa|ca?\.|max\.?|up to|~|≈)\s*', caseSensitive: false);
+final _about = RegExp(r'^(?:(?:time|length)\s*:\s*)?(?:about|approx(?:imately)?\.?|around|circa|ca?\.|max(?:imum|\.)?:?|up to|at most|no more than|not more than|less than|under|~|≈)?\s*', caseSensitive: false);
+final _orLess = RegExp(r'\s*,?\s*(?:or (?:less|fewer|under)|at (?:the )?most|max(?:imum|\.)?|in all|in total|total|each)\s*$', caseSensitive: false);
 final _range = RegExp(r'^\d{1,3}\s*(?:-|–|—|to)\s*(?=\d)');
 
 /// The same without brackets: only at the end, and with its unit, so "Matthew
@@ -25,7 +26,7 @@ final _bare = RegExp(
 
 /// What [said] comes to in minutes, or null if it isn't a length of time.
 double? minutesIn(String said) {
-  final t = said.trim().replaceFirst(_about, '').replaceFirst(_range, '').trim();
+  final t = said.trim().replaceFirst(_about, '').replaceFirst(_orLess, '').replaceFirst(_range, '').trim();
   if (_clock.firstMatch(t) case final m?) {
     final a = int.parse(m[1]!), b = int.parse(m[2]!), c = m[3] == null ? null : int.parse(m[3]!);
     if (b > 59 || (c ?? 0) > 59) return null;

@@ -36,6 +36,9 @@ void main() {
       expect(long(said), want == null ? isNull : closeTo(want, .001), reason: said);
       if (want != null) expect(pointsOf(Rich.ops([{'insert': said}, {'insert': '\n', 'attributes': {'header': 1}}])).single.name, 'A', reason: said);
     }
+    for (final (said, want) in const [('INTRODUCTION (3 min. or less)', 3.0), ('A (Time: 3 min.)', 3.0), ('A (No more than 4 min.)', 4.0), ('A (4 min. max.)', 4.0), ('A (maximum 5 minutes)', 5.0), ('A (under 2 min.)', 2.0), ('A (or less)', null), ('A (in total)', null)]) {
+      expect(long(said), want, reason: said);
+    }
     // Without headings: a short line that ends in a time, or one in bold.
     final plain = pointsOf(Rich.ops([{'insert': 'Opening (6:45)\nSome words that take (2 min) to say.\n'}, {'insert': 'The middle, 3 mins', 'attributes': {'bold': true}}, {'insert': '\nIt took him 3 mins\n'}]));
     expect([for (final p in plain) (p.name, p.minutes)], [('Opening', 6.75), ('The middle', 3.0)]);

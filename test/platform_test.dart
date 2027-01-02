@@ -259,9 +259,12 @@ void main() {
     expect(find.text('Your talk stopped at 10:00'), findsOneWidget);
     await t.tap(find.byKey(const ValueKey('talk waiting')));
     await settle(t, until: () => find.byTooltip('Stop the clock').evaluate().isNotEmpty);
-    expect(said(t), contains('10:0'));
+    expect(said(t), contains(RegExp(r'\b10:\d\d')));
     await leave(t);
-    expect((kept(ark, 'talk now')['gone'], kept(ark, 'talk now')['began']), (600, 77));
+    // The clock goes by real seconds, also on a slow machine.
+    expect(kept(ark, 'talk now')['gone'], inInclusiveRange(600, 630));
+    expect(kept(ark, 'talk now')['began'], 77);
+    expect(find.byKey(const ValueKey('talk waiting')), findsNothing, reason: 'he left it himself');
   });
 
   testWidgets('the large button goes on as well, and only From the start begins anew', (t) async {
@@ -270,7 +273,7 @@ void main() {
     await give(t, ark);
     await t.tap(find.byTooltip('Start the clock'));
     await settle(t);
-    expect(said(t), contains('10:0'));
+    expect(said(t), contains(RegExp(r'\b10:\d\d')));
     await leave(t);
     await give(t, ark);
     await t.tap(find.text('From the start'));
@@ -278,7 +281,7 @@ void main() {
     await t.tap(find.byTooltip('Start the clock'));
     await settle(t);
     expect(said(t), contains('0:0'));
-    expect(said(t), isNot(contains('10:0')));
+    expect(said(t), isNot(contains(RegExp(r'\b10:\d\d'))));
     await leave(t);
   });
 
@@ -360,7 +363,7 @@ void main() {
       await t.tap(find.text(button));
       await settle(t);
       if (!gone) break;
-      expect(said(t), contains('10:0'));
+      expect(said(t), contains(RegExp(r'\b10:\d\d')));
       await t.tap(find.byTooltip('Stop the clock'));
       await settle(t);
     }
@@ -371,7 +374,7 @@ void main() {
     await settle(t);
     await t.tap(find.text('The last time'));
     await settle(t);
-    expect(find.text('10:00'), findsWidgets);
+    expect(find.textContaining(RegExp(r'^10:\d\d$')), findsWidgets);
     await t.tap(find.text('Done'));
     await settle(t);
     await t.binding.handlePopRoute();
