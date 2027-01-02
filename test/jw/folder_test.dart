@@ -46,7 +46,7 @@ Future<T> does<T>(WidgetTester t, Future<T> Function() work) async {
     got = v;
     done = true;
   }).ignore();
-  await settle(t, until: () => done);
+  await settle(t, until: () => done, sure: true);
   return got as T;
 }
 

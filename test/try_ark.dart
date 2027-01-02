@@ -266,14 +266,16 @@ Future<void> show(WidgetTester t, Ark ark, Size size) async {
 }
 
 /// Lets real saving happen, however slow the disk, then draws again.
-Future<void> settle(WidgetTester t, {bool Function()? until}) async {
+/// [sure]: [until] comes, so it's waited for even while nothing is seen to happen.
+Future<void> settle(WidgetTester t, {bool Function()? until, bool sure = false}) async {
   final ark = t.widgetList<App>(find.byType(App)).firstOrNull?.ark;
   bool saving() => ark != null && ark.stage == Stage.open && ark.vault.busy;
-  for (var i = 0; i < 200; i++) {
+  for (var i = 0; i < 1200; i++) {
     await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
     await t.pump(const Duration(milliseconds: 25));
     if (!saving() && (until?.call() ?? i > 3)) break;
-    if (until != null && i >= 60 && !saving()) break;
+    // Something still turning is work that isn't done: a slow PC gets its time.
+    if (until != null && !sure && i >= 60 && !saving() && !t.binding.hasScheduledFrame) break;
   }
   await t.pumpAndSettle();
 }
