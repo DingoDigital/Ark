@@ -323,3 +323,9 @@
 141. [x] -> 0.15.5, Screenshot of a programme, "on Are highlights in place? page": highlights after a time of day were small bars. JW Library
    counts "10:00" as three words, Ark as one. All his highlights that can be opened fit now. The check no longer calls a
    title without the paragraph's number wrong, or one written by hand. 0.15.5.
+142. [~] Deep dive from the planner, "From an outline to the platform, without a snag" (2027-01-02). On the working branch for 0.15.6, waits for "push".
+   Giving: the same words stay in front (turning, letters, going on); a verse box as large and dark as the talk; nothing moves under a box, sheet or
+   picture; Go on from Home in one tap; the large button goes on too; short points keep their time; Finish can be taken back; the last times can be
+   seen again; recordings are put away while the times show; messages float above the clock; what isn't on the device is said before.
+   Preparing: pasting from Word, Google Docs and PDFs keeps its shape; a file of his own becomes a study; points can be dragged, taken out and gone
+   to; "Make a copy"; "(3 min. or less)". Meeting: numbers along the bottom, a question shows its paragraph. Printing: tall table rows and captions whole.

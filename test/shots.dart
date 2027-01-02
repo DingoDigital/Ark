@@ -696,6 +696,13 @@ void main() {
         await t.tap(find.byTooltip('Leave'));
         await settle(t);
         await back();
+        // As when the device gave up in the middle.
+        await t.runAsync(() async {
+          await ark.choose('talk now talk', jsonEncode({'gone': 312, 'left': DateTime.now().millisecondsSinceEpoch, 'spent': [120, 192, 0], 'points': ['Introduction', 'Why', 'What to do'], 'spot': null, 'began': 7}));
+          await ark.choose('talk last', 'talk');
+        });
+        await settle(t);
+        await shot(t, '$name-P5-home');
       });
       await part('loose', () async {
         const some = 'These words were made up to fill a paragraph, so there is somthing that goes around whatever lies on the page beside Romans 12:2. ';
