@@ -313,7 +313,10 @@ How each area works and why. Read the section before changing it.
   (`_front` looks through every navigator) the page doesn't move by itself, and a remote's key closes that first. Messages float above the clock: the talk has its own `ScaffoldMessenger`.
 - The point he goes to himself is the one (`_chosen`) till he scrolls; where everything is in sight the page keys go from point to point.
 - `talk now <id>` is where it stopped, `talk last` which talk stopped against his will (Home offers it, `TalkWaiting`). `talk times <id>` keeps the last ten, each
-  talk once (`at` is when it was begun). Finish changes nothing until "Once more" or "Done".
+  talk once (`at` is when it was begun). Finish changes nothing until "Once more" or "Done"; gone on with, it's recorded on, as soon as the last
+  recording is put away (`_recordOn`, `_putAway`).
+- A heading whose smaller headings share its minutes has none itself (`Point.holds`); what they leave over stays its own.
+- The points' sheet (`lib/points.dart`) reads the study again before it changes it: words from another device are never written over.
 - When it opens, what it cites is fetched, and what isn't there is said before it begins (`_ready`).
 - "A talk (30 min)" above points that add up to 30 is the whole, not a point.
 - `lib/points.dart`: the points of a study, to drag, take out or go to. A point takes what stands under it along.
@@ -322,7 +325,8 @@ How each area works and why. Read the section before changing it.
 - Pasting reads the HTML of Word, Google Docs and pages: headings, lists, tables, bold and marks stay, letters, sizes and colours don't. Plain words:
   signs and numbers become lists, and lines broken by a PDF are whole again. Ordinary notes get a table as lines.
 - "Make a study of it" on a file of his own (`studyOf`). The file's name never becomes the title: a study goes to the other devices.
-- "Make a copy" (`copyStudy` in `lib/options.dart`) is for giving it again.
+- A numbered list stays a list only where it would count the same here (`countedRight`); otherwise its numbers are words.
+- "Make a copy" (`copyStudy` in `lib/options.dart`) is for giving it again: sticky notes and studies inside it are copied too, with ids of their own.
 
 ## Settings (`lib/settings.dart`, `lib/find_setting.dart`)
 - `Room` is the list of pages. A new setting gets a line in `settings`, with other
@@ -498,7 +502,7 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 ## Preparing a meeting
 - At the meeting the numbers along the bottom go to a question (coloured: something is written there), and a tap on a question shows its paragraph with the highlights.
 - `Part.of` takes the article apart: in the workbook every heading with a number, in a study article every question with its paragraphs, and the box at the end. Songs and the words at the start and the end aren't parts.
-- What he types are JW Library's own boxes (`AnswerBox`) and ordinary notes at the paragraph, so it all goes back to JW Library. Ticks are `setting/prep:<document>` (a field for each part, and `all`), the days `setting/meeting days` (`mid`, `end`); without a day set, the one of the reading plan counts.
+- What he types are JW Library's own boxes (`AnswerBox`) and ordinary notes at the paragraph, so it all goes back to JW Library. Without the article (no connection) what he wrote is shown by itself (`_written`); on its day Home fetches it. Ticks are `setting/prep:<document>` (a field for each part, and `all`), the days `setting/meeting days` (`mid`, `end`); without a day set, the one of the reading plan counts.
 
 ## A locked folder
 - `folder/<path>` has `locked`, so it's locked on every device (a folder in it too). Which are open now is only known here (`Ark._opened`), and ends when another folder or tab is opened, or after "lock after" away.

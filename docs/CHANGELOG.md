@@ -329,3 +329,6 @@
    seen again; recordings are put away while the times show; messages float above the clock; what isn't on the device is said before.
    Preparing: pasting from Word, Google Docs and PDFs keeps its shape; a file of his own becomes a study; points can be dragged, taken out and gone
    to; "Make a copy"; "(3 min. or less)". Meeting: numbers along the bottom, a question shows its paragraph. Printing: tall table rows and captions whole.
+   Later rounds: the recording goes on after Finish and Go on; Android's back keeps the times like the cross; numbers of a pasted list stay what they
+   were; a copy has its own sticky notes and inner studies; minutes at two levels count once; at the meeting his answers and notes show without the
+   article too, and notes on the whole article; a point moved while words came from another device never writes over them; a tall picture fits in Word.
