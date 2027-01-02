@@ -24,8 +24,10 @@ sends to TestFlight.
 
 ## TestFlight
 Needs four secrets in GitHub: `APPSTORE_KEY` (the whole text of the .p8 file, role Admin), `APPSTORE_KEY_ID`,
-`APPSTORE_ISSUER_ID`, `APPLE_TEAM_ID`. Then a person makes the app in App Store Connect (the build says how), and adds the tester.
+`APPSTORE_ISSUER_ID`, `APPLE_TEAM_ID`. All four are in and work (2027-01-02); ask again without sending anything: run Build
+by hand with "keys" ticked. Then a person makes the app in App Store Connect (the build says how), and adds the tester.
 
 **Encryption.** Ark encrypts what it keeps with well-known methods that it brings along itself, not Apple's. Apple's help says of
 that kind: the French form is needed if the app is offered in the App Store in France, and names no other paper. So the build no
 longer says "uses none": App Store Connect asks at each build until Luca has answered, and the answer can then go in `Info.plist`.
+**France is left out** (Luca, 2027-01-02): untick it under Availability when the app is made.

@@ -19,8 +19,8 @@ in debug) is the layout itself.
 
 **0.15.1** (build 55, CHANGELOG 98 to 110) **0.15.2** (build 61, 111 and 112) and **0.15.3** (build 63, 113) are out.
 Build the branch before every push to `main`: two tries of 0.15.2 stopped at the check, on things only a slow machine shows.
- TestFlight waits for the four secrets and a push with `[ios]` (`docs/IPHONE.md`); he's asked about France
-(the encryption form). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
+ TestFlight: the four secrets work, France is left out (Luca, 2027-01-02). Still needed: `com.dingo.ark` registered at
+Apple, the app made by him in App Store Connect, and a push with `[ios]` (`docs/IPHONE.md`). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
 **0.15.4** (CHANGELOG 114 to 134) went to `main` on his word of 2027-01-01. The iPhone try-out hung once in the simulator (run 53207006009, a very slow machine) and passed whole the next time with the same app (53214194877, recorder too). If it hangs again, the build shows the screen and the log. Its recorder (NOTES "Recording, and words from speech") adds
 parts that aren't Dart: run Build by hand with "sound" ticked after changing them.
