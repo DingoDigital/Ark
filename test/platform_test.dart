@@ -1,4 +1,5 @@
 import 'package:ark/ark.dart';
+import 'package:ark/points.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/talk.dart';
 import 'package:ark/verse_box.dart';
@@ -175,5 +176,65 @@ void main() {
     await t.tap(find.text('Once more'));
     await settle(t);
     expect(page(t).offset, 0);
+  });
+
+  test('a point goes with what stands under it, and the start stays first', () {
+    Rich r(List<(int, String)> all) => Rich.ops([for (final (h, t) in all) ...[{'insert': t}, {'insert': '\n', if (h > 0) 'attributes': {'header': h}}]]);
+    final all = pointsOf(r(const [(0, 'Welcome'), (1, 'A (2 min)'), (0, 'a'), (2, 'A1'), (0, 'a1'), (1, 'B'), (0, 'b'), (1, 'C'), (0, 'c')]));
+    List<String>? names(int from, int to) => movedPoint(all, from, to)?.map((p) => p.name).toList();
+    expect(names(1, 4), ['', 'B', 'A', 'A1', 'C']);
+    expect(names(1, 5), ['', 'B', 'C', 'A', 'A1']);
+    expect(names(4, 1), ['', 'C', 'A', 'A1', 'B']);
+    expect([names(1, 2), names(1, 3), names(1, 0), names(0, 3)], [null, null, null, null]);
+    expect(joined(movedPoint(all, 1, 4)!).text, 'Welcome\nB\nb\nA (2 min)\na\nA1\na1\nC\nc');
+  });
+
+  testWidgets('ten minutes before: a point is cut and another moved, without selecting a word', (t) async {
+    final ark = await start(t, const Size(390, 844));
+    t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('talk')))).ignore();
+    await settle(t);
+    Future<void> points() async {
+      await t.tap(find.byTooltip('More to do').hitTestable());
+      await settle(t);
+      await t.tap(find.text('Its points'));
+      await settle(t);
+    }
+
+    await points();
+    expect(find.text('Together 32:00'), findsOneWidget);
+    await t.tap(find.byTooltip('Take out Point 3'));
+    await settle(t);
+    expect(find.text('Together 28:00'), findsOneWidget);
+    await t.tap(find.byTooltip('Take out Point 4'));
+    await settle(t);
+    await t.tap(find.text('Undo'));
+    await settle(t);
+    final from = t.getCenter(find.byIcon(Icons.drag_indicator_rounded).at(1)), g = await t.startGesture(from);
+    await t.pump(const Duration(milliseconds: 50));
+    for (var i = 0; i < 6; i++) {
+      await g.moveBy(const Offset(0, 10));
+      await t.pump(const Duration(milliseconds: 50));
+    }
+    await g.up();
+    await settle(t);
+    await t.tap(find.text('Point 7'));
+    await settle(t);
+    expect(t.getTopLeft(find.textContaining('Point 7', findRichText: true).first).dy, inInclusiveRange(60, 400));
+    await settle(t, until: () => ark.study.page('talk')!.text.contains('Point 4'));
+    final p = ark.study.page('talk')!;
+    expect([for (final x in pointsOf(p.rich)) x.name], ['', 'Point 1', 'Point 4', 'Point 2', 'Point 5', 'Point 6', 'Point 7', 'Point 8']);
+    expect(p.rich.kept, joined(pointsOf(p.rich)).kept);
+    expect(pointsOf(p.rich)[3].rich.lines.length, 7, reason: 'with all that stands under it');
+  });
+
+  testWidgets('what the talk refers to and isn\'t on the device is said before it begins', (t) async {
+    final ark = await start(t, const Size(390, 844), rich: Rich.plain('A talk\nSee w19.07 p. 5 and Romans 12:2.'));
+    await give(t, ark);
+    await settle(t, until: () => find.textContaining('Not on this device').evaluate().isNotEmpty);
+    expect(find.textContaining('with a connection: w19.07 p. 5'), findsOneWidget);
+    await t.tap(find.byTooltip('Start the clock'));
+    await settle(t);
+    expect(find.textContaining('Not on this device'), findsNothing);
+    await leave(t);
   });
 }

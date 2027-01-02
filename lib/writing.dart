@@ -31,6 +31,7 @@ import 'parts.dart';
 import 'pasted.dart';
 import 'patterns.dart';
 import 'player.dart';
+import 'points.dart';
 import 'reading.dart';
 import 'rich.dart';
 import 'scripture.dart';
@@ -315,6 +316,12 @@ class Sheet {
     final d = Document.fromJson(r.ops).toDelta();
     control.replaceText(0, control.document.length - 1, '', const TextSelection.collapsed(offset: 0));
     control.compose(d, const TextSelection.collapsed(offset: 0), ChangeSource.local);
+  }
+
+  /// Other words in the place of all of these, in one step back.
+  void instead(Rich r) {
+    final to = Document.fromJson(r.ops).toDelta()..delete(control.document.length);
+    control.compose(to, const TextSelection.collapsed(offset: 0), ChangeSource.local);
   }
 
   /// The buttons can be on their way out a moment longer than the note: what
@@ -2125,6 +2132,26 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (p != null && mounted) await giveTalk(context, ark, p);
   }
 
+  /// Its points, to move one, take it out or go there.
+  Future<void> _points() async {
+    if (pointsOf(_sheet.rich).length < 2) return say(context, 'It has no points yet. A heading begins one.');
+    await showPoints(context, now: () => _sheet.rich, put: (r) {
+      _sheet.instead(r);
+      _sheet.quiet.value++;
+      saveNow();
+    }, go: (p, nth) {
+      final words = p.rich.lines.first.words.trim();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final found = <Element>[];
+        void walk(Element e) => switch (e.widget) { RichText(:final text) when words.isNotEmpty && text.toPlainText().trim() == words => found.add(e), _ => e.visitChildren(walk) };
+        context.visitChildElements(walk);
+        if (found.isEmpty) return;
+        Scrollable.ensureVisible(found[min(nth, found.length - 1)], alignment: .06, duration: takes(context, 300), curve: Curves.easeInOutCubic).ignore();
+      });
+    });
+  }
+
   Future<void> _copy() async {
     final p = await _now();
     if (p != null && mounted) await copyStudy(context, ark, p);
@@ -2371,7 +2398,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
             const BesideButton(Half.reads),
             AlongButton(_along),
             if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
-            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.file_copy_outlined, 'Make a copy', _copy), (Icons.dashboard_customize_outlined, 'Make a pattern of this', _patternOf), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
+            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.toc_rounded, 'Its points', _points), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.file_copy_outlined, 'Make a copy', _copy), (Icons.dashboard_customize_outlined, 'Make a pattern of this', _patternOf), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
             if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
           ]),
         ],

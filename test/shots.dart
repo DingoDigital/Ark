@@ -16,7 +16,6 @@ import 'package:ark/safe.dart';
 import 'package:ark/taking_out.dart';
 import 'package:ark/written.dart';
 import 'package:ark/ark.dart';
-import 'package:ark/home.dart' show Dashboard;
 import 'package:ark/go.dart';
 import 'package:ark/book_map.dart';
 import 'package:ark/bible_looks.dart';
@@ -665,7 +664,16 @@ void main() {
           await ark.choose('talk light', 2);
           await ark.choose('talk letters', 30);
         });
-        giveTalk(t.element(find.byType(Dashboard)), ark, ark.study.page('talk')!).ignore();
+        t.state<NavigatorState>(find.byType(Navigator).last).push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('talk')))).ignore();
+        await settle(t);
+        await t.tap(find.byTooltip('More to do').hitTestable());
+        await settle(t);
+        await t.tap(find.text('Its points'));
+        await settle(t);
+        await shot(t, '$name-P4-points');
+        t.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(t);
+        giveTalk(t.element(find.byType(PageEditor)), ark, ark.study.page('talk')!).ignore();
         await settle(t);
         await shot(t, '$name-P0-before');
         await t.tap(find.byTooltip('Start the clock'));
@@ -687,6 +695,7 @@ void main() {
         await settle(t);
         await t.tap(find.byTooltip('Leave'));
         await settle(t);
+        await back();
       });
       await part('loose', () async {
         const some = 'These words were made up to fill a paragraph, so there is somthing that goes around whatever lies on the page beside Romans 12:2. ';
