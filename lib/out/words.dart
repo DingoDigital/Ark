@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:isolate';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -151,7 +152,8 @@ Uint8List asWord(Given g) {
   String drawing(GPicture p, double share, [Beside? free]) {
     pictures.add(p);
     id++;
-    final cx = (width * 635 * share).round(), cy = (cx * p.h / p.w).round();
+    // No taller than a page: a picture of a phone's screen would run off it.
+    final cx = (width * 635 * min(share, 13000 * p.w / (p.h * width))).round(), cy = (cx * p.h / p.w).round();
     final about = '<wp:docPr id="$id" name="Picture $id" descr="${_x(p.caption)}"/>', picture = '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="$id" name="Picture $id"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="picture${pictures.length}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>';
     if (free == null) return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="$cx" cy="$cy"/>$about$picture</wp:inline></w:drawing></w:r>';
     final x = (width * 635 * free.x).round(), y = (free.y * 17 * 12700).round();

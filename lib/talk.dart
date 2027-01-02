@@ -29,13 +29,16 @@ Future<void> giveTalk(BuildContext context, Ark ark, Leaf p, {bool on = false}) 
 
 /// A part of a talk: from one heading to the next.
 class Point {
-  const Point(this.name, this.minutes, this.rich);
+  const Point(this.name, this.minutes, this.rich, {this.holds = false});
 
   /// The heading without its minutes; empty for what stands before the first.
   final String name;
   final double? minutes;
   final Rich rich;
-  Point of(double? minutes) => Point(name, minutes, rich);
+
+  /// Its minutes are those of the smaller headings under it, so it has none itself.
+  final bool holds;
+  Point of(double? minutes) => Point(name, minutes, rich, holds: holds && minutes == null);
 }
 
 /// The points of [r]. Its headings are the points, and "(3 min)" or "(6:45)" in
@@ -67,6 +70,19 @@ List<Point> pointsOf(Rich r) {
   if (out.length > 2 && out.first.minutes != null) {
     final rest = out.skip(1).fold(0.0, (n, p) => n + (p.minutes ?? 0));
     if ((rest - out.first.minutes!).abs() < .01) out[0] = Point('', null, out.first.rich);
+  }
+  // "Main (20 min)" over smaller headings with minutes of their own: they're its
+  // minutes, not more of them.
+  int? deep(Point p) => p.name.isEmpty ? null : p.rich.lines.first.block['header'] as int?;
+  final own = [for (final p in out) p.minutes];
+  for (var i = 0; i < out.length; i++) {
+    final d = deep(out[i]);
+    if (d == null || own[i] == null) continue;
+    final under = <int>[for (var k = i + 1; k < out.length && (deep(out[k]) ?? 9) > d; k++) k];
+    final sum = under.fold(0.0, (n, k) => n + (own[k] ?? 0)), left = own[i]! - sum;
+    // More than it has: those aren't parts of it, whatever their headings.
+    if (sum == 0 || left < -.01) continue;
+    out[i] = left <= own[i]! * .2 ? Point(out[i].name, null, out[i].rich, holds: true) : Point(out[i].name, left, out[i].rich);
   }
   return out;
 }
@@ -152,7 +168,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       if (i > _at) break;
       // A few words before the first heading count with it.
       if (p.minutes == null) {
-        if (i == 0 && p.name.isEmpty && _points.length > 1) continue;
+        if (p.holds || i == 0 && p.name.isEmpty && _points.length > 1) continue;
         return null;
       }
       n += i == _at ? min(_spent[i], p.minutes! * 60) : p.minutes! * 60;
@@ -184,7 +200,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       // Changed since, such as a point that was cut: what's still there keeps its own.
       final names = was['points'] is List ? was['points']! as List<Object?> : spent.length == _names.length ? _names : const <Object?>[];
       double of(int i) => i >= 0 && i < spent.length && spent[i] is num ? (spent[i]! as num).toDouble() : 0;
-      _was = (gone: gone.toDouble(), spent: [for (final n in _names) of(names.indexOf(n))], spot: Spot.from(was['spot']), began: was['began'] is int ? was['began']! as int : 0);
+      _was = (gone: gone.toDouble(), spent: [for (final n in _names) of(names.indexOf(n))], spot: Spot.from(was['spot']), began: was['began'] is int ? was['began']! as int : 0, at: _names.indexOf('${was['at']}'));
     }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky).ignore();
   }
@@ -236,11 +252,11 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   }
 
   /// Where it was when it was left, or when the device gave up in the middle.
-  ({double gone, List<double> spent, Spot? spot, int began})? _was;
+  ({double gone, List<double> spent, Spot? spot, int began, int at})? _was;
   DateTime _noted = DateTime(2000);
   void _note() {
     _noted = DateTime.now();
-    ark.chooseQuietly('talk now $_id', jsonEncode({'gone': _gone.round(), 'left': _noted.millisecondsSinceEpoch, 'spent': [for (final s in _spent) s.round()], 'points': _names, 'spot': _places.now?.kept, 'began': _began})).ignore();
+    ark.chooseQuietly('talk now $_id', jsonEncode({'gone': _gone.round(), 'left': _noted.millisecondsSinceEpoch, 'spent': [for (final s in _spent) s.round()], 'points': _names, 'spot': _places.now?.kept, 'began': _began, 'at': _points.isEmpty ? '' : _names[_at]})).ignore();
   }
 
   void _resume() {
@@ -252,9 +268,11 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       _was = null;
       _warned = {...[for (final n in _marks()) if (w.gone >= n) 'all $n']};
     });
+    // The point as it was, also where all of them are in sight.
+    if (w.at >= 0) _chosen = _at = w.at;
     if (w.spot case final s?) {
       _places.put(s);
-      if (_names.indexOf(s.point) case final i when i >= 0) _chosen = _at = i;
+      if (_names.indexOf(s.point) case final i when i >= 0 && w.at < 0) _chosen = _at = i;
     }
   }
 
@@ -320,6 +338,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   /// The point he went to himself: it's that one until he goes on from there,
   /// however short it is.
   int? _chosen;
+  bool _onWay = false;
+  int _ways = 0;
   void _pick(int i) {
     _chosen = i;
     _atIs(i);
@@ -339,7 +359,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     _places.moved();
     if (_on && _rolls > 0 && !_roll.isActive && _scroll.position.extentAfter > 1) _rollOn();
     final view = _view.currentContext?.findRenderObject();
-    if (view is! RenderBox || !view.hasSize) return;
+    if (view is! RenderBox || !view.hasSize || _onWay && _chosen != null) return;
     if (_chosen case final c?) {
       // By itself the page is past it once the next has come to the top.
       final next = c + 1 < _keys.length ? _keys[c + 1].currentContext?.findRenderObject() : null;
@@ -366,6 +386,19 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   static bool _past(RenderObject? next, RenderBox view) => next is RenderBox && next.hasSize && next.localToGlobal(Offset.zero).dy < view.localToGlobal(Offset.zero).dy + 8;
 
   // One tap at a time: the microphone can take a moment.
+  /// Gone on with after the recording was put away, or had stopped: what's left of
+  /// the talk is recorded as well, as soon as the microphone is free.
+  Future<String?>? _putAway;
+  Future<void> _recordOn() async {
+    await _putAway;
+    if (!mounted || !_on || _recording || _ending) return;
+    final wrong = ark.tape.going ? 'Another recording is still going.' : await ark.tape.start(of: widget.page.name);
+    if (!mounted) return wrong == null ? ark.tape.stop().ignore() : null;
+    if (wrong != null) return say(_in, '$wrong The clock goes on.');
+    setState(() => _recording = true);
+    if (!_on) await ark.tape.hold();
+  }
+
   Future<void> _start() => _doing ??= _clock().whenComplete(() => _doing = null);
   Future<void> _clock() async {
     if (_on) {
@@ -386,6 +419,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       if (!mounted) return wrong == null ? ark.tape.stop().ignore() : null;
       if (wrong != null) return say(_in, wrong);
       _recording = true;
+    } else if (_record && !_recording) {
+      _recordOn().ignore();
     } else if (_recording && ark.tape.now == Taping.paused) {
       await ark.tape.on();
       if (!mounted) return;
@@ -477,7 +512,11 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   void _to(int i) {
     _pick(i);
     final c = _keys[i].currentContext;
-    if (c != null) Scrollable.ensureVisible(c, alignment: .02, duration: takes(context, 300), curve: Curves.easeInOutCubic).ignore();
+    if (c == null) return;
+    // What it goes past on the way isn't what he's at.
+    final way = ++_ways;
+    _onWay = true;
+    Scrollable.ensureVisible(c, alignment: .02, duration: takes(context, 300), curve: Curves.easeInOutCubic).whenComplete(() => way == _ways ? _onWay = false : null).ignore();
   }
 
   /// A verse box has the keys once it was tapped: they're still the talk's.
@@ -544,6 +583,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     if (!mounted) return;
     final told = ScaffoldMessenger.of(context), saved = _recording ? ark.tape.stop() : null, before = [for (final h in _had) if (h is Map && h['at'] != _began) h].lastOrNull;
     _recording = false;
+    _putAway = saved;
     saved?.then((wrong) => wrong == null ? null : told.showSnackBar(SnackBar(content: Text(wrong)))).ignore();
     if (_gone >= 10) _keepTimes();
     final next = await lift<_Next>(context: _in, builder: (context) => _Took(names: [for (final p in _points) p.name], of: [for (final p in _points) p.minutes], took: [for (final s in _spent) s.round()], whole: _whole, saved: saved, before: _tookOf(before)));
@@ -723,7 +763,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   Widget _page(BuildContext context) {
     final look = Look.of(context), wide = MediaQuery.sizeOf(context).width >= 700, words = TextStyle(fontFamily: ark.noteFace, fontSize: _letters, height: _apart, color: look.ink, letterSpacing: 0);
     return PopScope(
-      canPop: !_on,
+      canPop: !_started,
       onPopInvokedWithResult: (gone, _) => gone ? null : _leave(),
       child: Focus(
         focusNode: _keysIn,

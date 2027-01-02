@@ -4,6 +4,7 @@ import 'package:ark/jw/place.dart';
 import 'package:ark/motion.dart' show Tick;
 import 'package:ark/prepare.dart';
 import 'package:ark/reader/article.dart';
+import 'package:ark/reader/shelf.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -98,4 +99,48 @@ void main() {
     await settle(t);
     expect(ark.podium.letters, isNull);
   });
+
+  testWidgets('at the meeting nothing he wrote is missing: on a question, on all of it, and without the article', (t) async {
+    final ark = await open(t, phone, shelf: _Gone.new, native: TestNative()..phone = true), shelf = ark.shelf as _Gone;
+    const at = Place(symbol: 'w', issue: 20270100, document: 501);
+    await t.runAsync(() async {
+      await ark.saveAnswer(at, 'q1', 'My first answer');
+      await ark.saveNote('n1', title: 'On the question', text: 'Asked well', put: const Put(at, block: [1, 901]));
+      await ark.saveNote('n2', title: 'On all of it', text: 'The whole point', put: const Put(at));
+    });
+    Future<void> there() async {
+      openPrepare(t.element(find.byType(Dashboard)), ark, DateTime(2027, 1, 4), workbook: false, reading: true).ignore();
+      await settle(t, until: () => find.textContaining('My first answer', findRichText: true).evaluate().isNotEmpty);
+      for (final s in const ['My first answer', 'Asked well', 'The whole point']) {
+        expect(find.textContaining(s, findRichText: true, skipOffstage: false), findsWidgets, reason: s);
+      }
+    }
+
+    await there();
+    Navigator.of(t.element(find.byType(PreparePage))).pop();
+    await settle(t);
+    shelf.gone = true;
+    await there();
+    expect(find.text('Try again'), findsOneWidget);
+  });
+
+  testWidgets('on its day the article is fetched while there is a connection', (t) async {
+    final ark = await open(t, phone, shelf: _Gone.new, native: TestNative()..phone = true), shelf = ark.shelf as _Gone;
+    await t.runAsync(() => Prep(ark).setDay(false, DateTime.now().weekday));
+    await settle(t, until: () => shelf.asked > 0);
+    expect(shelf.asked, 1);
+  });
+}
+
+/// A study article with a number on its questions, that can be out of reach.
+class _Gone extends LongStudy {
+  _Gone(super.folder);
+  bool gone = false;
+  int asked = 0;
+  @override
+  Future<Article> article(Volume v, int id) async {
+    asked++;
+    if (gone) throw const ShelfError('There\'s no connection.');
+    return Article.read(id, '<html><body><h1 data-pid="3">How to Wait</h1><p class="qu" data-pid="901">1. What is asked?</p><div class="gen-field"><textarea id="q1"></textarea></div><p data-pid="4">Made-up words.</p></body></html>');
+  }
 }

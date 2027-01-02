@@ -5,6 +5,7 @@ import 'package:ark/go.dart';
 import 'package:ark/home.dart' show Dashboard;
 import 'package:ark/page_view.dart' show LivePage;
 import 'package:ark/pasted.dart';
+import 'package:ark/reader/article.dart' show Article;
 import 'package:ark/rich.dart';
 import 'package:ark/talk.dart';
 import 'package:ark/writing.dart';
@@ -158,5 +159,18 @@ void main() {
     expect(p.title, 'A Made-up Booklet');
     expect(shown(p.rich).first, endsWith('(Rom. 12:2) and the last one is short.'), reason: 'lines of the paper are whole again');
     expect(shown(p.rich).last, 'After the heading comes this.');
+  });
+
+  test('numbers stay what they were, also where a list doesn\'t count on from one', () {
+    List<String> of(String s) => shown(pastedHtml(s)!);
+    expect(of('<ol start="4"><li>Four</li><li>Five</li></ol>'), ['4. Four', '5. Five']);
+    expect(of('<ol><li>Main one<p>Some words</p></li><li>Main two</li></ol>').where((l) => l.contains('Main')), ['1. Main one', '2. Main two']);
+    expect([for (final l in pastedHtml('<ol><li>One</li><li>Two</li></ol>')!.lines) l.block['list']], ['ordered', 'ordered'], reason: 'a list that counts right stays one');
+    const at = 'class="MsoListParagraph" style="mso-list:l0 level1 lfo1"';
+    String word(String n, String t) => '<p $at><span style="mso-list:Ignore">$n<span>&nbsp;&nbsp;</span></span>$t</p>';
+    expect(of('${word('1.', 'One')}<p>Words</p>${word('2.', 'Two')}'), ['1. One', 'Words', '2. Two']);
+    expect(of('<h1 style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">2.<span>&nbsp;</span></span>Why it matters</h1><p>x</p>').first, '# 2. Why it matters');
+    final a = Article.read(1, '<div class="bodyTxt"><h1>Top</h1><ol><li><p>One</p></li><li><p>Two</p></li></ol><ol start="3"><li><p>Three</p></li></ol></div>', from: '');
+    expect([for (final l in studyOf(a.blocks).lines.skip(1)) l.block['list']], ['ordered', 'ordered', 'ordered'], reason: 'one, two, three as in the file');
   });
 }

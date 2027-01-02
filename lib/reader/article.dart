@@ -23,8 +23,11 @@ class Run {
 enum BlockKind { heading, subheading, small, question, text, item, caption, picture, answer }
 
 class Block {
-  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.aside = false, this.box = ''});
+  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.aside = false, this.box = '', this.count});
   final BlockKind kind;
+
+  /// Its number in a numbered list; the page shows it, its words don't have it.
+  final int? count;
 
   /// The paragraph's number in JW Library's own count.
   final int? pid;
@@ -205,7 +208,7 @@ class Article {
       }
       final runs = _runs(e);
       if (runs.isEmpty) return boxes(e);
-      blocks.add(Block(kind ?? (titled || name == 'legend' ? BlockKind.subheading : item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed, aside: apart));
+      blocks.add(Block(kind ?? (titled || name == 'legend' ? BlockKind.subheading : item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed, aside: apart, count: _countOf(e)));
       boxes(e);
     }
 
@@ -215,7 +218,7 @@ class Article {
       // and what's marked in the rest keeps its number.
       bool has(Block b) => b.kind != BlockKind.picture && b.kind != BlockKind.answer;
       var n = 0, late = blocks.where((b) => has(b) && !b.aside).length;
-      return Article(id, [for (final b in blocks) has(b) ? Block(b.kind, pid: b.aside ? ++late : ++n, runs: b.runs, number: b.number, boxed: b.boxed, aside: b.aside) : b], asides, refs: refs, pages: pages);
+      return Article(id, [for (final b in blocks) has(b) ? Block(b.kind, pid: b.aside ? ++late : ++n, runs: b.runs, number: b.number, boxed: b.boxed, aside: b.aside, count: b.count) : b], asides, refs: refs, pages: pages);
     }
     return Article(id, blocks, asides, refs: refs, pages: pages);
   }
@@ -260,4 +263,16 @@ class Article {
     }
     return out;
   }
+}
+
+/// The number a page shows before the first paragraph of a numbered item.
+int? _countOf(Element e) {
+  final li = e.localName == 'li' ? e : e.parent?.localName == 'li' && identical(e.parent!.children.first, e) ? e.parent! : null, list = li?.parent;
+  if (list == null || list.localName != 'ol') return null;
+  var n = (int.tryParse(list.attributes['start'] ?? '') ?? 1) - 1;
+  for (final c in list.children) {
+    if (c.localName == 'li') n = int.tryParse(c.attributes['value'] ?? '') ?? n + 1;
+    if (identical(c, li)) break;
+  }
+  return n;
 }

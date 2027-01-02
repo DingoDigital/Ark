@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:ark/ark.dart';
+import 'package:ark/home.dart' show Dashboard;
+import 'package:ark/options.dart' show copyStudy;
 import 'package:ark/parts.dart';
 import 'package:ark/points.dart';
 import 'package:ark/rich.dart';
@@ -414,14 +416,117 @@ void main() {
     await settle(t, until: () => find.byIcon(Icons.fiber_manual_record_rounded).evaluate().isNotEmpty);
     await t.tap(find.byTooltip('Stop the clock'));
     await settle(t);
+    // A wrong tap on the flag: what comes after it is recorded too.
+    await t.tap(find.byTooltip('Finish'));
+    await settle(t);
+    await t.tap(find.text('Go on'));
+    await settle(t, until: () => find.byIcon(Icons.fiber_manual_record_rounded).evaluate().isNotEmpty);
+    expect(find.byIcon(Icons.fiber_manual_record_rounded), findsOneWidget);
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
     final slow = sound.ends = Completer<void>();
     await t.tap(find.byTooltip('Finish'));
     await settle(t, until: () => find.text('Saving the recording…').evaluate().isNotEmpty);
     expect(find.text('Saving the recording…'), findsOneWidget);
     slow.complete();
     await settle(t, until: () => find.text('The recording is in Audio.').evaluate().isNotEmpty);
-    expect(ark.records.everyone('audio'), hasLength(2));
+    expect(ark.records.everyone('audio'), hasLength(3));
     await t.tap(find.text('Done'));
     await settle(t);
+  });
+
+  testWidgets('back while the clock stands leaves like the cross does', (t) async {
+    final ark = await start(t, const Size(390, 844));
+    await stopped(t, ark, 1900);
+    await give(t, ark);
+    await t.tap(find.text('Go on'));
+    await settle(t);
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    await t.binding.handlePopRoute();
+    await settle(t, until: () => find.byType(TalkPage).evaluate().isEmpty);
+    expect(ark.choice('talk last', ''), '');
+    expect(jsonDecode(ark.choice('talk times talk', '[]')) as List, hasLength(1));
+  });
+
+  testWidgets('going on is at the same point where all are in sight, and going back to a short one stays there', (t) async {
+    Rich r(List<String> all, int lines) => Rich.ops([for (final n in all) ...[{'insert': '$n (1 min)'}, {'insert': '\n', 'attributes': {'header': 2}}, {'insert': 'A few words.\n' * lines}]]);
+    final ark = await start(t, const Size(1280, 800), rich: r(const ['One', 'Two', 'Three'], 1));
+    Finder now(String n) => find.descendant(of: find.byType(Pill), matching: find.text(n));
+    await give(t, ark);
+    await t.tap(find.byTooltip('Start the clock'));
+    await settle(t);
+    for (var i = 0; i < 2; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await settle(t);
+    }
+    expect(now('Three'), findsOneWidget);
+    final kept = jsonDecode(ark.choice('talk now talk', '{}')) as Map<String, Object?>;
+    await leave(t);
+    await t.runAsync(() => ark.choose('talk now talk', jsonEncode({...kept, 'gone': 90})));
+    await give(t, ark);
+    await t.tap(find.text('Go on'));
+    await settle(t);
+    expect(now('Three'), findsOneWidget);
+    await leave(t);
+
+    final many = r(const ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'], 2);
+    await t.runAsync(() => ark.savePage('talk', text: many.text, rich: many.kept));
+    await t.runAsync(() => ark.choose('talk now talk', ''));
+    await settle(t);
+    // Opened anew: the page that's given is the one that was open.
+    t.state<NavigatorState>(find.byType(Navigator).last).pop();
+    await settle(t);
+    await give(t, ark);
+    for (final n in ['P7', 'P2']) {
+      await t.tap(find.descendant(of: find.byType(Pill), matching: find.textContaining(RegExp(r'^P\d$'))));
+      await settle(t);
+      await t.tap(find.text(n).last);
+      await settle(t);
+      expect(now(n), findsOneWidget);
+    }
+    await leave(t);
+  });
+
+  testWidgets('words that came from another device while the points are open aren\'t written over', (t) async {
+    final ark = await start(t, const Size(390, 844)), had = talk();
+    var now = had;
+    showPoints(t.element(find.byType(Dashboard)), now: () => now, put: (r) => now = r, go: (_, _) {}).ignore();
+    await settle(t);
+    now = Rich([...had.lines, ...Rich.plain('Typed on the tablet').lines]);
+    await t.tap(find.byTooltip('Take out Point 2'));
+    await settle(t);
+    expect(now.text, allOf(contains('Typed on the tablet'), contains('N2K1')));
+    expect(find.textContaining('changed on another device'), findsOneWidget);
+    await t.tap(find.byTooltip('Take out Point 2'));
+    await settle(t);
+    expect(now.text, allOf(contains('Typed on the tablet'), isNot(contains('N2K1'))));
+    expect(ark.study.pages, hasLength(1));
+  });
+
+  test('minutes at two levels are counted once', () {
+    Rich r(List<(int, String)> all) => Rich.ops([for (final (h, t) in all) ...[{'insert': t}, {'insert': '\n', if (h > 0) 'attributes': {'header': h}}]]);
+    final p = pointsOf(r(const [(1, 'Main (20 min)'), (0, 'x'), (2, 'A (10 min)'), (0, 'a'), (2, 'B (10 min)'), (0, 'b'), (1, 'End (5 min)'), (0, 'c')]));
+    List<(String, double?)> of(Rich r) => [for (final p in pointsOf(r)) (p.name, p.minutes)];
+    expect(of(r(const [(1, 'Intro (3 min)'), (0, 'x'), (2, 'A (10 min)'), (0, 'a')])), [('Intro', 3.0), ('A', 10.0)], reason: 'not parts of it');
+    expect(of(r(const [(1, 'Main (20 min)'), (0, 'x'), (2, 'A (5 min)'), (0, 'a'), (2, 'B'), (0, 'b')])), [('Main', 15.0), ('A', 5.0), ('B', null)]);
+    expect([for (final x in p) (x.name, x.minutes, x.holds)], [('Main', null, true), ('A', 10.0, false), ('B', 10.0, false), ('End', 5.0, false)]);
+  });
+
+  testWidgets('a copy has its own sticky notes and the studies in it', (t) async {
+    final ark = await start(t, const Size(390, 844), rich: Rich.ops([{'insert': const Pin('pin').op}, {'insert': 'Words\n'}, {'insert': const ScrollPart('in').op}, {'insert': '\n'}, {'insert': const ScrollPart('else').op}, {'insert': '\n'}]));
+    await t.runAsync(() async {
+      await ark.savePage('pin', text: 'Stick', sticky: true);
+      await ark.savePage('in', title: 'Inside', text: 'Deep', under: 'talk');
+      await ark.savePage('else', title: 'Elsewhere', text: 'Other');
+    });
+    copyStudy(t.element(find.byType(Dashboard)), ark, ark.study.page('talk')!).ignore();
+    await settle(t, until: () => find.byType(PageEditor).evaluate().isNotEmpty);
+    final copy = ark.study.pages.firstWhere((p) => p.name.endsWith('(copy)')), kept = copy.rich.kept;
+    expect(kept, allOf(isNot(contains('"pin":"pin"')), isNot(contains('"scroll":"in"')), contains('"scroll":"else"')));
+    final inside = ark.study.within(copy.id).single;
+    expect((inside.title, inside.text), ('Inside', 'Deep'));
+    expect(kept, contains('"scroll":"${inside.id}"'));
+    expect(ark.study.pages.where((p) => p.sticky && p.text == 'Stick'), hasLength(2));
   });
 }

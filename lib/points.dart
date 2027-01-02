@@ -48,18 +48,47 @@ class _Points extends StatefulWidget {
 }
 
 class _PointsState extends State<_Points> {
-  late List<Point> _all = pointsOf(widget.now());
+  late List<Point> _all;
+  late String _from;
   final _before = <Rich>[];
 
+  @override
+  void initState() {
+    super.initState();
+    final now = widget.now();
+    _all = pointsOf(now);
+    _from = now.kept;
+  }
+
+  /// Words came in from another device meanwhile: they're never written over.
+  bool _same() {
+    final now = widget.now();
+    if (now.kept == _from) return true;
+    setState(() {
+      _from = now.kept;
+      _all = pointsOf(now);
+      _before.clear();
+      _said = true;
+    });
+    return false;
+  }
+
+  bool _said = false;
+
   void _set(List<Point> to) {
+    if (!_same()) return;
+    _said = false;
     _before.add(widget.now());
     widget.put(joined(to));
+    _from = widget.now().kept;
     setState(() => _all = to);
   }
 
   void _back() {
+    if (!_same()) return;
     final r = _before.removeLast();
     widget.put(r);
+    _from = widget.now().kept;
     setState(() => _all = pointsOf(r));
   }
 
@@ -78,6 +107,7 @@ class _PointsState extends State<_Points> {
             TextButton(onPressed: _before.isEmpty ? null : _back, child: const Text('Undo')),
           ]),
         ),
+        if (_said) Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 8), child: Text('This study just changed on another device. These are its points now.', style: TextStyle(fontSize: 14.5, height: 1.35, color: look.quiet))),
         Flexible(
           child: ReorderableListView(
             shrinkWrap: true,

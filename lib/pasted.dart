@@ -24,7 +24,7 @@ Rich? pastedHtml(String source, {bool parts = true}) {
   if (body == null) return null;
   final w = _Walk(parts)..children(body, const {}, null);
   w.end(null);
-  final out = w.out;
+  final out = countedRight(w.out, w.want);
   while (out.isNotEmpty && _bare(out.last)) {
     out.removeLast();
   }
@@ -32,6 +32,27 @@ Rich? pastedHtml(String source, {bool parts = true}) {
     out.removeAt(0);
   }
   return out.isEmpty ? null : Rich(out);
+}
+
+/// A list that doesn't count as it did where it came from ("4." first, or words
+/// between "1." and "2.") keeps its numbers as they were written. [want] says
+/// of a line which list it's in and its number there.
+List<RichLine> countedRight(List<RichLine> all, Map<RichLine, (Object, int)> want) {
+  final out = [...all], asWords = <Object>{};
+  for (var again = want.isNotEmpty; again;) {
+    again = false;
+    final count = Numbers();
+    for (final (i, l) in all.indexed) {
+      final w = want[l], n = count.next(w != null && asWords.contains(w.$1) ? const {} : l.block);
+      if (w != null && !asWords.contains(w.$1) && n != w.$2) {
+        asWords.add(w.$1);
+        again = true;
+        break;
+      }
+      if (w != null && asWords.contains(w.$1)) out[i] = RichLine([Piece('${w.$2}. ', const {}), ...l.pieces], {...l.block}..remove('list'));
+    }
+  }
+  return out;
 }
 
 bool _bare(RichLine l) => l.part == null && l.words.trim().isEmpty;
@@ -43,6 +64,10 @@ class _Walk {
   _Walk(this.parts);
   final bool parts;
   final out = <RichLine>[];
+
+  /// The list a numbered line is in, and its number in it.
+  final want = Map<RichLine, (Object, int)>.identity();
+  Object _list = Object();
   var _now = <Piece>[];
   bool _space = false;
 
@@ -98,6 +123,8 @@ class _Walk {
     final head = _head(e, tag);
     if (head != null) {
       end(block);
+      // Word writes the number of a heading beside it.
+      if (RegExp(r'^\(?[0-9A-Za-z.]{1,8}[.)]?$').hasMatch(_wordSign(e)) && _wordSign(e).isNotEmpty) _say('${_wordSign(e)} ', style);
       children(e, style, {'header': head}, deep: deep);
       return end({'header': head});
     }
@@ -113,6 +140,7 @@ class _Walk {
       final sign = {'list': on, if (to > 0) 'indent': min(to, 8)}, from = out.length;
       children(e, style, sign, deep: deep);
       end(sign);
+      if (ordered && out.length > from && out[from].block['list'] == 'ordered') want[out[from]] = (e.parent!, numberOf(e));
       // Only its first paragraph has the sign.
       for (var i = from + 1; i < out.length; i++) {
         if (identical(out[i].block, sign)) out[i] = RichLine(out[i].pieces, {'indent': min(to + 1, 8)}, part: out[i].part);
@@ -130,12 +158,31 @@ class _Walk {
     }
     if (!_blocks.contains(tag)) return children(e, style, block, deep: deep);
     end(block);
-    final own = _wordList(e, css) ?? block, from = out.length;
+    final listed = _wordList(e, css), own = listed ?? block, from = out.length;
     children(e, style, own, deep: deep);
     end(own);
+    if (listed?['list'] == 'ordered' && out.length > from) {
+      if (int.tryParse(_wordSign(e).replaceAll(RegExp(r'[().]'), '')) case final n?) {
+        // Each that begins at one is a list of its own.
+        if (n == 1) _list = Object();
+        want[out[from]] = ((_list, listed!['indent'] ?? 0), n);
+      }
+    }
     // An empty paragraph is an empty line.
     if (tag == 'p' && out.length == from && block == null) end(null, empty: true);
   }
+
+  /// The number a page shows before [li].
+  static int numberOf(Element li) {
+    var n = (int.tryParse(li.parent?.attributes['start'] ?? '') ?? 1) - 1;
+    for (final c in li.parent?.children ?? [li]) {
+      if (c.localName == 'li') n = int.tryParse(c.attributes['value'] ?? '') ?? n + 1;
+      if (identical(c, li)) break;
+    }
+    return n;
+  }
+
+  static String _wordSign(Element e) => e.querySelectorAll('span').where((s) => RegExp(r'mso-list:\s*ignore', caseSensitive: false).hasMatch(s.attributes['style'] ?? '')).firstOrNull?.text.replaceAll('\u00a0', ' ').trim() ?? '';
 
   static int? _head(Element e, String tag) {
     if (RegExp(r'^h[1-6]$').hasMatch(tag)) return min(3, int.parse(tag[1]));
@@ -147,7 +194,7 @@ class _Walk {
   static Map<String, Object?>? _wordList(Element e, Map<String, String> css) {
     final m = RegExp(r'level(\d)').firstMatch(css['mso-list'] ?? '');
     if (m == null) return null;
-    final sign = e.querySelectorAll('span').where((s) => RegExp(r'mso-list:\s*ignore', caseSensitive: false).hasMatch(s.attributes['style'] ?? '')).firstOrNull?.text.trim() ?? '', to = int.parse(m[1]!) - 1;
+    final sign = _wordSign(e), to = int.parse(m[1]!) - 1;
     return {'list': RegExp(r'^\(?[0-9A-Za-z]{1,4}[.)]').hasMatch(sign) ? 'ordered' : 'bullet', if (to > 0) 'indent': to};
   }
 
@@ -287,6 +334,8 @@ Rich? pastedWords(String source) {
 
 /// The words of a file of one's own, to go on with as a study.
 Rich studyOf(Iterable<Block> blocks) {
+  final want = Map<RichLine, (Object, int)>.identity();
+  Object list = Object();
   final out = <RichLine>[], signs = <String>[], dashes = blocks.where((b) => _sign.firstMatch(b.text)?[2] != null).length;
   for (final b in blocks) {
     if (const {BlockKind.picture, BlockKind.answer}.contains(b.kind) || b.text.trim().isEmpty) continue;
@@ -305,9 +354,16 @@ Rich studyOf(Iterable<Block> blocks) {
       skip -= cut;
       if (t.isNotEmpty) pieces.add(Piece(t, {if (r.bold && head == 0) 'bold': true, if (r.italic) 'italic': true}));
     }
+    if (b.count case final n? when head == 0 && dot == null) {
+      if (n == 1) list = Object();
+      final l = RichLine(pieces, const {'list': 'ordered'});
+      want[l] = (list, n);
+      out.add(l);
+      continue;
+    }
     out.add(RichLine(pieces, head > 0 ? {'header': head} : listed ? {'list': 'bullet', if (signs.length > 1) 'indent': min(signs.length - 1, 8)} : const {}));
   }
-  return Rich(out.isEmpty ? [RichLine([], const {})] : out);
+  return Rich(out.isEmpty ? [RichLine([], const {})] : countedRight(out, want));
 }
 
 /// What's on the clipboard, put where the cursor is. False if the editor can

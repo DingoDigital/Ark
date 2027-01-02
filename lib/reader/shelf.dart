@@ -526,7 +526,7 @@ class Shelf {
         for (final b in (await pdf.article(0, p - 1)).blocks) {
           // The line at the top and bottom of every page says nothing here.
           if (b.text.contains(_running) || b.text.trim().length < 3) continue;
-          final now = Block(b.kind, pid: all.length + 1, runs: b.runs);
+          final now = Block(b.kind, pid: all.length + 1, runs: b.runs, count: b.count);
           all.add(now);
           if (p >= c.page! && p <= last) cited.add(now);
         }

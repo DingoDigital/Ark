@@ -112,4 +112,15 @@ void main() {
       }
     });
   });
+
+  testWidgets('a tall picture fits on a page of Word', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false);
+    await t.runAsync(() async {
+      final p = await ark.addPicture(madeUpPicture(810, 1800));
+      final word = asWord(await give(ark, 'A', Rich.ops([{'insert': p.op}, {'insert': '\n'}])));
+      final m = RegExp(r'<wp:extent cx="(\d+)" cy="(\d+)"').firstMatch(utf8.decode(ZipDecoder().decodeBytes(word).findFile('word/document.xml')!.content as List<int>))!;
+      expect(int.parse(m[2]!), lessThan(13958 * 635), reason: 'the room between the margins');
+      expect(int.parse(m[2]!) / int.parse(m[1]!), closeTo(1800 / 810, .01));
+    });
+  });
 }

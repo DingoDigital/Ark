@@ -32,12 +32,15 @@ class Part {
 
   /// The paragraph a comment goes to.
   int? pid;
+
+  /// The question's own: what's noted there belongs here as well.
+  int? asked;
   int? minutes;
   final blocks = <Block>[];
 
   /// Names it in what's ticked.
   String get key => pid != null ? '$pid' : blocks.where((b) => b.box.isNotEmpty).firstOrNull?.box ?? title;
-  Iterable<int> get pids => {?pid, for (final b in blocks) ?b.pid};
+  Iterable<int> get pids => {?pid, ?asked, for (final b in blocks) ?b.pid};
   Iterable<String> get boxes => [for (final b in blocks) if (b.kind == BlockKind.answer) b.box];
 
   static final _numbered = RegExp(r'^\d{1,2}\.\s'), _long = RegExp(r'^\s*\((\d{1,3})\s*min\.?\)\s*');
@@ -52,7 +55,7 @@ class Part {
     for (final b in a.blocks) {
       if (b.kind == BlockKind.heading) continue;
       if (b.kind == BlockKind.question || b.kind == BlockKind.subheading && (workbook ? _numbered.hasMatch(b.text) : b.aside)) {
-        out.add(now = Part(b.text.trim(), b.aside ? '' : section, b.kind == BlockKind.question ? null : b.pid));
+        out.add(now = Part(b.text.trim(), b.aside ? '' : section, b.kind == BlockKind.question ? null : b.pid)..asked = b.pid);
       } else if (b.kind == BlockKind.subheading) {
         // Songs and the words at the beginning and the end aren't prepared.
         if (!workbook || b.text == b.text.toUpperCase() && !b.text.contains(RegExp(r'\d'))) section = b.text.trim();
@@ -188,6 +191,7 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
         if (mounted && mid == _mid) setState(() => _wrong = 'Nothing for this week here yet, or there\'s no connection.');
         return;
       }
+      _only = m;
       final v = await shelf.open(m.publication), a = await shelf.article(v, m.document), parts = Part.of(a, workbook: mid);
       if (!mounted) return;
       final done = prep.done(m.document);
@@ -250,6 +254,7 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(_wrong.isEmpty ? 'Opening…' : _wrong, style: TextStyle(fontSize: 16, height: 1.45, color: look.quiet)),
                         if (_wrong.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: OutlinedButton(onPressed: _get, child: const Text('Try again'))),
+                        ..._written(context, look),
                       ]),
                     )
                   else ...[
@@ -266,6 +271,7 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
                       ]),
                     ),
                     if (g.parts.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(8, 20, 8, 0), child: Text('Ark doesn\'t see separate parts in this one. Open the whole article instead.', style: TextStyle(fontSize: 16, height: 1.45, color: look.quiet))),
+                    if (_rest(g) case final rest when rest.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 14), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final n in rest) _note(context, n)])),
                     for (final (i, p) in g.parts.indexed) ...[
                       if (p.section.isNotEmpty && (i == 0 || g.parts[i - 1].section != p.section)) Heading(p.section),
                       _reading ? _read(context, g, p) : _part(context, g, p),
@@ -280,6 +286,27 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
 
   Place _at(({Meeting meeting, Article article, List<Part> parts, int language}) g) => ark.study.article(g.meeting.publication, g.meeting.document, g.language);
   List<Note> _notes(int document, Part p) => [for (final n in ark.study.onDocument(document)) if (n.paragraph != null && p.pids.contains(n.paragraph)) n];
+
+  /// On all of it, or at a place that's in none of the parts: under those nobody would find them.
+  List<Note> _rest(({Meeting meeting, Article article, List<Part> parts, int language}) g) {
+    final shown = {for (final p in g.parts) ...p.pids};
+    return [for (final n in ark.study.onDocument(g.meeting.document)) if (!shown.contains(n.paragraph)) n];
+  }
+
+  /// What he wrote, when the article itself can't be opened here.
+  Meeting? _only;
+  List<Widget> _written(BuildContext context, Look look) {
+    final m = _only;
+    if (m == null) return const [];
+    final said = [for (final a in ark.study.answers[m.document] ?? const <Answer>[]) if (a.text.trim().isNotEmpty) a], notes = ark.study.onDocument(m.document);
+    if (said.isEmpty && notes.isEmpty) return const [];
+    return [
+      const SizedBox(height: 18),
+      const Heading('What you wrote for it', flush: true),
+      for (final a in said) Padding(padding: const EdgeInsets.only(bottom: 10), child: Panel(child: Text(a.text, style: TextStyle(fontFamily: serif, fontSize: ark.letters * (_reading ? 1.3 : 1), height: 1.45, color: look.ink)))),
+      for (final n in notes) _note(context, n),
+    ];
+  }
 
   Widget _part(BuildContext context, ({Meeting meeting, Article article, List<Part> parts, int language}) g, Part p) {
     final look = Look.of(context), doc = g.meeting.document, done = prep.done(doc).contains(p.key), open = _open[_mid] == p.key, notes = _notes(doc, p), at = _at(g);
@@ -497,7 +524,12 @@ class _TodaysMeetingState extends State<TodaysMeeting> {
     final want = '$mid ${dayKey(now)}';
     if (_for == want) return;
     _for = want;
-    widget.ark.shelf.meeting(mid ? 'mwb' : 'w', Shelf.mondayOf(now)).then((m) => mounted && _for == want ? setState(() => _it = m) : null, onError: (_) {}).ignore();
+    final shelf = widget.ark.shelf;
+    shelf.meeting(mid ? 'mwb' : 'w', Shelf.mondayOf(now)).then((m) async {
+      if (mounted && _for == want) setState(() => _it = m);
+      // While there's a connection: in the hall there may be none.
+      if (m != null) await shelf.article(await shelf.open(m.publication), m.document);
+    }).onError((_, _) {}).ignore();
   }
 
   @override

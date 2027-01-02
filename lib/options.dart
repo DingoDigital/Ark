@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
@@ -17,6 +18,7 @@ import 'motion.dart';
 import 'out/share.dart';
 import 'parts.dart';
 import 'reader/quote.dart';
+import 'rich.dart' show Pin, ScrollPart;
 import 'scripture.dart';
 import 'study.dart';
 import 'talk.dart';
@@ -365,8 +367,33 @@ List<Object?> noteOptions(BuildContext context, Ark ark, Note n, {VoidCallback? 
 /// A study of its own with the same in it, such as last year's talk to begin
 /// this year's with. What was set for giving it goes along.
 Future<void> copyStudy(BuildContext context, Ark ark, Leaf p) async {
-  final go = Go.of(context), id = Ark.newId();
-  await ark.savePage(id, title: p.title.trim().isEmpty ? '' : '${p.title.trim()} (copy)', text: p.text, rich: p.rich.kept, section: p.section, add: p.tags.toSet());
+  final go = Go.of(context), ids = <String, String>{}, all = <Leaf>[];
+  // What belongs to it goes along, so that this year's doesn't change last
+  // year's: its sticky notes, and the studies inside it.
+  void take(Leaf l) {
+    if (ids.containsKey(l.id)) return;
+    ids[l.id] = Ark.newId();
+    all.add(l);
+    ark.study.within(l.id).forEach(take);
+    for (final x in l.rich.lines) {
+      for (final part in [x.part, for (final i in x.pieces) i.part]) {
+        final id = switch (part) { Pin(:final id) => id, ScrollPart(:final id) => id, _ => null }, to = id == null ? null : ark.study.page(id);
+        if (to != null && (part is Pin || to.under == l.id)) take(to);
+      }
+    }
+  }
+
+  Object? turned(Object? o) => switch (o) {
+        final Map<String, Object?> m => {for (final e in m.entries) e.key: (e.key == 'pin' || e.key == 'scroll') && ids.containsKey(e.value) ? ids[e.value] : turned(e.value)},
+        final List<Object?> l => [for (final x in l) turned(x)],
+        _ => o,
+      };
+  take(p);
+  for (final l in all.reversed) {
+    final top = identical(l, p), rich = jsonDecode(l.rich.kept);
+    await ark.savePage(ids[l.id]!, title: top && p.title.trim().isNotEmpty ? '${p.title.trim()} (copy)' : l.title, text: l.text, rich: jsonEncode(turned(rich)), section: l.section, under: ids[l.under], sticky: l.sticky ? true : null, colour: l.colour == 0 ? null : l.colour, add: l.tags.toSet());
+  }
+  final id = ids[p.id]!;
   for (final what in const ['talk points', 'talk long']) {
     if (ark.choice<Object>('$what ${p.id}', '') case final had when had != '') await ark.choose('$what $id', had);
   }
