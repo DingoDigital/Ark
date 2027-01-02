@@ -22,6 +22,8 @@ Build the branch before every push to `main`: two tries of 0.15.2 stopped at the
  TestFlight: the four secrets work, France is left out (Luca, 2027-01-02). Still needed: `com.dingo.ark` registered at
 Apple, the app made by him in App Store Connect, and a push with `[ios]` (`docs/IPHONE.md`). The Worker needs one deploy (his OK) so that recordings taken out of the cloud make room (`docs/SYNC.md`).
 
+**0.15.5** (CHANGELOG 135 to 141) is out, build 89, on his word of 2027-01-02. 140 stays open until his PC's "Test it" says where the new JW Library keeps its notes. TestFlight: Apple's keys work; registering `com.dingo.ark` is on hold (Luca, 2027-01-02).
+
 **0.15.4** (CHANGELOG 114 to 134) went to `main` on his word of 2027-01-01. The iPhone try-out hung once in the simulator (run 53207006009, a very slow machine) and passed whole the next time with the same app (53214194877, recorder too). If it hangs again, the build shows the screen and the log. Its recorder (NOTES "Recording, and words from speech") adds
 parts that aren't Dart: run Build by hand with "sound" ticked after changing them.
 
