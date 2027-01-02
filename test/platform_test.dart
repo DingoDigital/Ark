@@ -527,19 +527,33 @@ void main() {
   });
 
   testWidgets('a copy has its own sticky notes and the studies in it', (t) async {
-    final ark = await start(t, const Size(390, 844), rich: Rich.ops([{'insert': const Pin('pin').op}, {'insert': 'Words\n'}, {'insert': const ScrollPart('in').op}, {'insert': '\n'}, {'insert': const ScrollPart('else').op}, {'insert': '\n'}]));
+    final ark = await start(t, const Size(390, 844), rich: Rich.ops([{'insert': const NotePart('box').op}, {'insert': '\n'}, {'insert': const NotePart('note').op}, {'insert': '\n'}, {'insert': const Placed('at', NotePart('free'), x: .1, y: 0).op}, {'insert': const Pin('pin').op}, {'insert': 'Words\n'}, {'insert': const ScrollPart('in').op}, {'insert': '\n'}, {'insert': const ScrollPart('else').op}, {'insert': '\n'}]));
     await t.runAsync(() async {
-      await ark.savePage('pin', text: 'Stick', sticky: true);
+      for (final id in const ['pin', 'box', 'free']) {
+        await ark.savePage(id, text: 'Stick', sticky: true);
+      }
       await ark.savePage('in', title: 'Inside', text: 'Deep', under: 'talk');
       await ark.savePage('else', title: 'Elsewhere', text: 'Other');
     });
     copyStudy(t.element(find.byType(Dashboard)), ark, ark.study.page('talk')!).ignore();
     await settle(t, until: () => find.byType(PageEditor).evaluate().isNotEmpty);
     final copy = ark.study.pages.firstWhere((p) => p.name.endsWith('(copy)')), kept = copy.rich.kept;
-    expect(kept, allOf(isNot(contains('"pin":"pin"')), isNot(contains('"scroll":"in"')), contains('"scroll":"else"')));
+    expect(kept, allOf(isNot(contains('"pin":"pin"')), isNot(contains('"scroll":"in"')), isNot(contains('"inside":"box"')), contains('"inside":"note"'), isNot(contains('free')), contains('"scroll":"else"')));
     final inside = ark.study.within(copy.id).single;
     expect((inside.title, inside.text), ('Inside', 'Deep'));
     expect(kept, contains('"scroll":"${inside.id}"'));
-    expect(ark.study.pages.where((p) => p.sticky && p.text == 'Stick'), hasLength(2));
+    expect(ark.study.pages.where((p) => p.sticky && p.text == 'Stick'), hasLength(6));
+  });
+
+  testWidgets('a time set in the talk stays when its heading is worded otherwise, and the points say it too', (t) async {
+    final all = pointsOf(talk()), names = namesOf(all), own = <String, Object?>{names[1]: 90, inOrder: names};
+    expect(timed(all, own)[1].minutes, 1.5);
+    final other = [for (final (i, p) in all.indexed) i == 1 ? Point('Worded otherwise', p.minutes, p.rich) : p];
+    expect(timed(other, own)[1].minutes, 1.5);
+    expect(timed([other[0], ...other.skip(2)], own).map((p) => p.minutes), [other[0], ...other.skip(2)].map((p) => p.minutes), reason: 'one that was taken out gives its time to nobody');
+    await start(t, const Size(390, 844));
+    showPoints(t.element(find.byType(Dashboard)), now: talk, put: (_) {}, go: (_, _) {}, own: own).ignore();
+    await settle(t);
+    expect(find.text('1:30'), findsOneWidget);
   });
 }

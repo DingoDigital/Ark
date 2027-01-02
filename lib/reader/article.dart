@@ -23,11 +23,14 @@ class Run {
 enum BlockKind { heading, subheading, small, question, text, item, caption, picture, answer }
 
 class Block {
-  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.aside = false, this.box = '', this.count});
+  const Block(this.kind, {this.pid, this.runs = const [], this.number, this.picture, this.about = '', this.boxed = false, this.aside = false, this.box = '', this.count, this.step = 0});
   final BlockKind kind;
 
   /// Its number in a numbered list; the page shows it, its words don't have it.
   final int? count;
+
+  /// How many lists its own is in.
+  final int step;
 
   /// The paragraph's number in JW Library's own count.
   final int? pid;
@@ -181,9 +184,15 @@ class Article {
       final loose = titled || kind == null && !inner && (from != null || const {'div', 'li', 'td', 'th', 'legend'}.contains(name)) && name != 'body' && e.text.trim().isNotEmpty;
       if (from != null && (kind == null || inner) && !loose && e.nodes.any((n) => n is Text && n.data.trim().isNotEmpty)) {
         // Words between the paragraphs: each stretch is one of its own.
-        var p = Element.tag('p');
+        // The first of an item has its number.
+        var p = Element.tag('p'), n = name == 'li' ? _countOf(e) : null;
         void done() {
-          if (p.text.trim().isNotEmpty) walk(p, boxed, item || name == 'li', apart);
+          if (p.text.trim().isNotEmpty) {
+            if (n != null) p.attributes['ark-n'] = '$n';
+            n = null;
+            p.attributes['ark-step'] = '${_stepOf(e)}';
+            walk(p, boxed, item || name == 'li', apart);
+          }
           p = Element.tag('p');
         }
 
@@ -208,7 +217,7 @@ class Article {
       }
       final runs = _runs(e);
       if (runs.isEmpty) return boxes(e);
-      blocks.add(Block(kind ?? (titled || name == 'legend' ? BlockKind.subheading : item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed, aside: apart, count: _countOf(e)));
+      blocks.add(Block(kind ?? (titled || name == 'legend' ? BlockKind.subheading : item || name == 'li' ? BlockKind.item : BlockKind.text), pid: int.tryParse(e.attributes['data-pid'] ?? ''), runs: runs, number: e.querySelector('.parNum')?.attributes['data-pnum'], boxed: boxed, aside: apart, count: _countOf(e), step: _stepOf(e)));
       boxes(e);
     }
 
@@ -218,7 +227,7 @@ class Article {
       // and what's marked in the rest keeps its number.
       bool has(Block b) => b.kind != BlockKind.picture && b.kind != BlockKind.answer;
       var n = 0, late = blocks.where((b) => has(b) && !b.aside).length;
-      return Article(id, [for (final b in blocks) has(b) ? Block(b.kind, pid: b.aside ? ++late : ++n, runs: b.runs, number: b.number, boxed: b.boxed, aside: b.aside, count: b.count) : b], asides, refs: refs, pages: pages);
+      return Article(id, [for (final b in blocks) has(b) ? Block(b.kind, pid: b.aside ? ++late : ++n, runs: b.runs, number: b.number, boxed: b.boxed, aside: b.aside, count: b.count, step: b.step) : b], asides, refs: refs, pages: pages);
     }
     return Article(id, blocks, asides, refs: refs, pages: pages);
   }
@@ -267,7 +276,9 @@ class Article {
 
 /// The number a page shows before the first paragraph of a numbered item.
 int? _countOf(Element e) {
+  if (e.attributes['ark-n'] case final String n) return int.tryParse(n);
   final li = e.localName == 'li' ? e : e.parent?.localName == 'li' && identical(e.parent!.children.first, e) ? e.parent! : null, list = li?.parent;
+  if (li?.attributes['ark-n'] case final String n) return int.tryParse(n);
   if (list == null || list.localName != 'ol') return null;
   var n = (int.tryParse(list.attributes['start'] ?? '') ?? 1) - 1;
   for (final c in list.children) {
@@ -275,4 +286,14 @@ int? _countOf(Element e) {
     if (identical(c, li)) break;
   }
   return n;
+}
+
+/// How many lists [e]'s own is in: 0 for an item of the outermost.
+int _stepOf(Element e) {
+  var n = 0;
+  for (Element? x = e; x != null; x = x.parent) {
+    if (x.attributes['ark-step'] case final String s) return int.tryParse(s) ?? 0;
+    if (x.localName == 'ul' || x.localName == 'ol') n++;
+  }
+  return n > 0 ? n - 1 : 0;
 }

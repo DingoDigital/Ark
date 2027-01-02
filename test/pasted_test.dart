@@ -6,6 +6,8 @@ import 'package:ark/home.dart' show Dashboard;
 import 'package:ark/page_view.dart' show LivePage;
 import 'package:ark/pasted.dart';
 import 'package:ark/reader/article.dart' show Article;
+import 'package:ark/reader/own.dart' show OwnPages;
+import 'package:archive/archive.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/talk.dart';
 import 'package:ark/writing.dart';
@@ -172,5 +174,28 @@ void main() {
     expect(of('<h1 style="mso-list:l0 level1 lfo1"><span style="mso-list:Ignore">2.<span>&nbsp;</span></span>Why it matters</h1><p>x</p>').first, '# 2. Why it matters');
     final a = Article.read(1, '<div class="bodyTxt"><h1>Top</h1><ol><li><p>One</p></li><li><p>Two</p></li></ol><ol start="3"><li><p>Three</p></li></ol></div>', from: '');
     expect([for (final l in studyOf(a.blocks).lines.skip(1)) l.block['list']], ['ordered', 'ordered', 'ordered'], reason: 'one, two, three as in the file');
+  });
+
+  test('points with letters stay lines of their own', () {
+    final all = wholeLines(const ['1. Farmers wait for the rain in every made-up year', 'a. They know that it will come, as it did before them', 'b) They have seen it come, and go on with the work of', 'year. Then it rains.', 'ii. And we wait']);
+    expect(all, ['1. Farmers wait for the rain in every made-up year', 'a. They know that it will come, as it did before them', 'b) They have seen it come, and go on with the work of year. Then it rains.', 'ii. And we wait']);
+  });
+
+  test('an outline from Word, or a page, keeps its numbers and steps as a study', () async {
+    const w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    String p(String t, [int? list, int deep = 0]) => '<w:p>${list == null ? '' : '<w:pPr><w:numPr><w:ilvl w:val="$deep"/><w:numId w:val="$list"/></w:numPr></w:pPr>'}<w:r><w:t>$t</w:t></w:r></w:p>';
+    String level(int n, String kind) => '<w:lvl w:ilvl="$n"><w:start w:val="1"/><w:numFmt w:val="$kind"/></w:lvl>';
+    final z = Archive();
+    void put(String name, String s) => z.addFile(ArchiveFile.bytes(name, utf8.encode(s)));
+    put('word/document.xml', '<w:document $w><w:body>${p('One', 1)}${p('Under one', 1, 1)}${p('And one more', 1, 1)}${p('Two', 1)}${p('Under two', 1, 1)}${p('A dot', 2)}${p('A dot under it', 2, 1)}${p('In none', 0)}<w:p><w:pPr><w:pStyle w:val="Dots"/></w:pPr><w:r><w:t>By its style</w:t></w:r></w:p></w:body></w:document>');
+    put('word/numbering.xml', '<w:numbering $w><w:abstractNum w:abstractNumId="5">${level(0, 'decimal')}${level(1, 'lowerLetter')}</w:abstractNum><w:abstractNum w:abstractNumId="6">${level(0, 'bullet')}${level(1, 'bullet')}</w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="5"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="6"/></w:num></w:numbering>');
+    put('word/styles.xml', '<w:styles $w><w:style w:styleId="Dots"><w:pPr><w:numPr><w:numId w:val="2"/></w:numPr></w:pPr></w:style></w:styles>');
+    final a = await OwnPages('docx', ZipEncoder().encodeBytes(z)).article(1, '');
+    List<Object?> of(Article a) => [for (final l in studyOf(a.blocks).lines) (l.words, l.block['list'], l.block['indent'] ?? 0)];
+    expect(a.blocks.map((b) => b.pid), [1, 2, 3, 4, 5, 6, 7, 8, 9], reason: 'highlights in it stay where they are');
+    expect(of(a), [('One', 'ordered', 0), ('Under one', 'ordered', 1), ('And one more', 'ordered', 1), ('Two', 'ordered', 0), ('Under two', 'ordered', 1), ('A dot', 'bullet', 0), ('A dot under it', 'bullet', 1), ('In none', null, 0), ('By its style', 'bullet', 0)]);
+    expect(of(Article.read(1, '<body><ol><li>One<ol><li>Under it</li></ol></li><li>Two</li></ol></body>', from: '')), [('One', 'ordered', 0), ('Under it', 'ordered', 1), ('Two', 'ordered', 0)]);
+    // After a dot a list would begin at one again, so there the numbers are words.
+    expect(of(Article.read(1, '<body><ol><li>One<ul><li>Under it</li></ul></li><li>Two</li></ol></body>', from: '')), [('1. One', null, 0), ('Under it', 'bullet', 1), ('2. Two', null, 0)]);
   });
 }

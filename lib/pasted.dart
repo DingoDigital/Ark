@@ -271,6 +271,9 @@ class _Walk {
 final _sign = RegExp('^[ \t\u00a0]*(?:([•●▪■◦○‣·∙\uf0b7\uf0a7\uf0d8\u2043])[ \t\u00a0]*|([–—*-]|o(?=\t))[ \t\u00a0]+)(?=\\S)');
 final _number = RegExp(r'^\s*(\d{1,2})[.)][ \t\u00a0]+(?=\S)');
 
+// "a.", "b)" or "iv." at the start of a line: a point of its own.
+final _letter = RegExp(r'^\s*\(?(?:[a-z]|[ivx]{2,4})[.)][ \t\u00a0]+\S');
+
 // A line that stops here goes on: nobody ends with one of these.
 final _goesOn = RegExp(r"(?:,|\(|\b(?:a|an|the|of|and|or|to|in|on|at|for|with|by|from|as|that|is|are|was|were|be|his|her|our|your|their|its|not))$", caseSensitive: false);
 
@@ -285,6 +288,7 @@ List<String> wholeLines(List<String> lines) {
         l.trim().isNotEmpty &&
         !_sign.hasMatch(l) &&
         !_number.hasMatch(l) &&
+        !_letter.hasMatch(l) &&
         !(timeOf(had)?.last ?? false) &&
         (low && !RegExp(r'[.!?:;]$').hasMatch(last) || _goesOn.hasMatch(last));
     if (!goes) {
@@ -335,7 +339,7 @@ Rich? pastedWords(String source) {
 /// The words of a file of one's own, to go on with as a study.
 Rich studyOf(Iterable<Block> blocks) {
   final want = Map<RichLine, (Object, int)>.identity();
-  Object list = Object();
+  final lists = <int, Object>{};
   final out = <RichLine>[], signs = <String>[], dashes = blocks.where((b) => _sign.firstMatch(b.text)?[2] != null).length;
   for (final b in blocks) {
     if (const {BlockKind.picture, BlockKind.answer}.contains(b.kind) || b.text.trim().isEmpty) continue;
@@ -355,13 +359,14 @@ Rich studyOf(Iterable<Block> blocks) {
       if (t.isNotEmpty) pieces.add(Piece(t, {if (r.bold && head == 0) 'bold': true, if (r.italic) 'italic': true}));
     }
     if (b.count case final n? when head == 0 && dot == null) {
-      if (n == 1) list = Object();
-      final l = RichLine(pieces, const {'list': 'ordered'});
-      want[l] = (list, n);
+      if (n == 1) lists[b.step] = Object();
+      final l = RichLine(pieces, {'list': 'ordered', if (b.step > 0) 'indent': min(b.step, 8)});
+      want[l] = (lists[b.step] ??= Object(), n);
       out.add(l);
       continue;
     }
-    out.add(RichLine(pieces, head > 0 ? {'header': head} : listed ? {'list': 'bullet', if (signs.length > 1) 'indent': min(signs.length - 1, 8)} : const {}));
+    final to = max(signs.length - 1, b.kind == BlockKind.item ? b.step : 0);
+    out.add(RichLine(pieces, head > 0 ? {'header': head} : listed ? {'list': 'bullet', if (to > 0) 'indent': min(to, 8)} : const {}));
   }
   return Rich(out.isEmpty ? [RichLine([], const {})] : countedRight(out, want));
 }

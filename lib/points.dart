@@ -33,16 +33,19 @@ Rich joined(List<Point> all) => Rich(all.isEmpty ? [RichLine([], const {})] : [f
 
 /// The points of a study or talk: dragged to another place, taken out, or gone
 /// to. [put] hears every change at once; [go] the one that was tapped.
-Future<void> showPoints(BuildContext context, {required Rich Function() now, required void Function(Rich r) put, required void Function(Point p, int nth) go}) => lift<void>(
+Future<void> showPoints(BuildContext context, {required Rich Function() now, required void Function(Rich r) put, required void Function(Point p, int nth) go, Map<String, Object?> own = const {}}) => lift<void>(
       context: context,
-      builder: (context) => _Points(now: now, put: put, go: go),
+      builder: (context) => _Points(now: now, put: put, go: go, own: own),
     );
 
 class _Points extends StatefulWidget {
-  const _Points({required this.now, required this.put, required this.go});
+  const _Points({required this.now, required this.put, required this.go, required this.own});
   final Rich Function() now;
   final void Function(Rich r) put;
   final void Function(Point p, int nth) go;
+
+  /// The times that were set in the talk.
+  final Map<String, Object?> own;
   @override
   State<_Points> createState() => _PointsState();
 }
@@ -96,7 +99,7 @@ class _PointsState extends State<_Points> {
 
   @override
   Widget build(BuildContext context) {
-    final look = Look.of(context), all = _all.fold(0.0, (n, p) => n + (p.minutes ?? 0));
+    final look = Look.of(context), long = timed(_all, widget.own), all = long.fold(0.0, (n, p) => n + (p.minutes ?? 0));
     return SafeArea(
       top: false,
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -138,7 +141,7 @@ class _PointsState extends State<_Points> {
                           padding: const EdgeInsets.symmetric(vertical: 10),
                           child: Row(children: [
                             Expanded(child: Text(p.name.isEmpty ? 'The start' : p.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 16, height: 1.25, fontWeight: FontWeight.w700, color: look.ink))),
-                            if (p.minutes case final m?) Padding(padding: const EdgeInsets.only(left: 10), child: Text(_time(m), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
+                            if (long[i].minutes case final m?) Padding(padding: const EdgeInsets.only(left: 10), child: Text(_time(m), style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: look.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
                           ]),
                         ),
                       ),

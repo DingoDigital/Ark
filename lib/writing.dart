@@ -2135,7 +2135,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
   /// Its points, to move one, take it out or go there.
   Future<void> _points() async {
     if (pointsOf(_sheet.rich).length < 2) return say(context, 'It has no points yet. A heading begins one.');
-    await showPoints(context, now: () => _sheet.rich, put: (r) {
+    await showPoints(context, own: setTimes(ark, _id), now: () => _sheet.rich, put: (r) {
       _sheet.instead(r);
       _sheet.quiet.value++;
       saveNow();

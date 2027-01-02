@@ -87,6 +87,40 @@ List<Point> pointsOf(Rich r) {
   return out;
 }
 
+/// What each point is called in what's kept: of two with the same name the
+/// second has a number.
+List<String> namesOf(List<Point> all) {
+  final seen = <String, int>{};
+  return [for (final p in all) (seen[p.name] = (seen[p.name] ?? 0) + 1) == 1 ? p.name : '${p.name}\n${seen[p.name]}'];
+}
+
+/// The seconds that were set for [names] in the talk, kept in [own] by name. One
+/// that's worded otherwise by now is known by its place among the others, which
+/// stand under [inOrder].
+const inOrder = '\n';
+Map<String, Object?> setFor(Map<String, Object?> own, List<String> names) {
+  final had = own[inOrder] is List ? own[inOrder]! as List : const <Object?>[], as = had.length == names.length;
+  return {
+    for (final (i, n) in names.indexed)
+      if (own.containsKey(n)) n: own[n] else if (as && !names.contains(had[i]) && own.containsKey(had[i])) n: own[had[i]],
+  };
+}
+
+/// [all] with the times that were set in the talk, beside those in the study.
+List<Point> timed(List<Point> all, Map<String, Object?> own) {
+  final names = namesOf(all), set = setFor(own, names);
+  return [for (final (i, p) in all.indexed) p.of(switch (set[names[i]]) { final num n => n <= 0 ? null : n / 60, _ => p.minutes })];
+}
+
+/// Those of the study [id].
+Map<String, Object?> setTimes(Ark ark, String id) {
+  try {
+    return jsonDecode(ark.choice('talk points $id', '{}')) as Map<String, Object?>;
+  } catch (_) {
+    return const {};
+  }
+}
+
 String _time(num seconds) => '${seconds ~/ 60}:${'${seconds.toInt() % 60}'.padLeft(2, '0')}';
 
 /// A study to speak from: large letters, a clock, and nothing else.
@@ -106,17 +140,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
 
   /// With the times that were set here, beside those in the study.
   late List<Point> _points = _timed();
-  List<Point> _timed() {
-    final own = _map('talk points $_id');
-    return [for (final (i, p) in _written.indexed) p.of(switch (own[_names[i]]) { final num n => n <= 0 ? null : n / 60, _ => p.minutes })];
-  }
-
-  /// What each point is called in what's kept: of two with the same name the
-  /// second has a number.
-  late final List<String> _names = () {
-    final seen = <String, int>{};
-    return [for (final p in _written) (seen[p.name] = (seen[p.name] ?? 0) + 1) == 1 ? p.name : '${p.name}\n${seen[p.name]}'];
-  }();
+  List<Point> _timed() => timed(_written, setTimes(ark, _id));
+  late final List<String> _names = namesOf(_written);
 
   String get _id => widget.page.id;
   Map<String, Object?> _map(String choice) {
@@ -701,7 +726,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
         builder: (context) => StatefulBuilder(builder: (context, again) {
           final look = Look.of(context);
           Future<void> put(int i, int seconds) async {
-            final own = {..._map('talk points $_id'), _names[i]: max(0, seconds)};
+            final had = setTimes(ark, _id), own = {...had, ...setFor(had, _names), _names[i]: max(0, seconds), inOrder: _names};
             await ark.choose('talk points $_id', jsonEncode(own));
             if (mounted) setState(() => _points = _timed());
             if (context.mounted) again(() {});
@@ -718,7 +743,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
                   SizedBox(width: 62, child: Text(p.minutes == null ? 'Open' : _time((p.minutes! * 60).round()), textAlign: TextAlign.center, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: look.ink))),
                   IconButton(tooltip: 'More', onPressed: () => put(i, ((p.minutes ?? 0) * 60 ~/ 30 + 1) * 30), icon: const Icon(Icons.add_rounded)),
                 ]),
-              if (_map('talk points $_id').isNotEmpty)
+              if (setTimes(ark, _id).isNotEmpty)
                 Align(
                   alignment: Alignment.centerLeft,
                   child: TextButton(

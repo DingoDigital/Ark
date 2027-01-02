@@ -18,7 +18,7 @@ import 'motion.dart';
 import 'out/share.dart';
 import 'parts.dart';
 import 'reader/quote.dart';
-import 'rich.dart' show Pin, ScrollPart;
+import 'rich.dart' show NotePart, Pin, Placed, ScrollPart;
 import 'scripture.dart';
 import 'study.dart';
 import 'talk.dart';
@@ -377,14 +377,21 @@ Future<void> copyStudy(BuildContext context, Ark ark, Leaf p) async {
     ark.study.within(l.id).forEach(take);
     for (final x in l.rich.lines) {
       for (final part in [x.part, for (final i in x.pieces) i.part]) {
-        final id = switch (part) { Pin(:final id) => id, ScrollPart(:final id) => id, _ => null }, to = id == null ? null : ark.study.page(id);
-        if (to != null && (part is Pin || to.under == l.id)) take(to);
+        final it = part is Placed ? part.part : part, id = switch (it) { Pin(:final id) || ScrollPart(:final id) || NotePart(:final id) => id, _ => null }, to = id == null ? null : ark.study.page(id);
+        if (to != null && (it is! ScrollPart && to.sticky || to.under == l.id)) take(to);
       }
     }
   }
 
   Object? turned(Object? o) => switch (o) {
-        final Map<String, Object?> m => {for (final e in m.entries) e.key: (e.key == 'pin' || e.key == 'scroll') && ids.containsKey(e.value) ? ids[e.value] : turned(e.value)},
+        final Map<String, Object?> m => {
+            for (final e in m.entries)
+              e.key: const {'pin', 'scroll', 'inside'}.contains(e.key) && ids.containsKey(e.value)
+                  ? ids[e.value]
+                  : e.key == 'placed' && e.value is String
+                      ? jsonEncode(turned(jsonDecode(e.value! as String)))
+                      : turned(e.value),
+          },
         final List<Object?> l => [for (final x in l) turned(x)],
         _ => o,
       };

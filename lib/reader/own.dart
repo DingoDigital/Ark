@@ -225,6 +225,35 @@ class OwnPages {
     String? at(XmlElement e, String name) => e.attributes.where((a) => a.name.local == name).firstOrNull?.value;
     XmlElement? child(XmlElement? e, String name) => e?.childElements.where((x) => x.name.local == name).firstOrNull;
     bool on(XmlElement? p, String name) => child(p, name) != null && !const {'0', 'false'}.contains(at(child(p, name)!, 'val'));
+    XmlDocument part(String name) {
+      try {
+        return XmlDocument.parse(text('word/$name.xml') ?? '<none/>');
+      } catch (_) {
+        return XmlDocument.parse('<none/>'); // without it a list has dots
+      }
+    }
+
+    // Its lists: what each level of one begins with (null: a dot), and how far it has counted.
+    String val(XmlElement? e, String name) => child(e, name) == null ? '' : at(child(e, name)!, 'val') ?? '';
+    final lists = <String, (String, Map<int, int?>)>{}, kinds = <String, Map<int, int?>>{}, counted = <String, Map<int, int>>{};
+    for (final e in part('numbering').rootElement.childElements) {
+      if (e.name.local == 'abstractNum') {
+        kinds[at(e, 'abstractNumId') ?? ''] = {for (final l in e.childElements) if (l.name.local == 'lvl') int.tryParse(at(l, 'ilvl') ?? '') ?? 0: const {'bullet', 'none'}.contains(val(l, 'numFmt')) ? null : int.tryParse(val(l, 'start')) ?? 1};
+      } else if (e.name.local == 'num') {
+        final of = val(e, 'abstractNumId'), id = at(e, 'numId') ?? '', own = {for (final o in e.childElements) if (o.name.local == 'lvlOverride' && child(o, 'startOverride') != null) int.tryParse(at(o, 'ilvl') ?? '') ?? 0: int.tryParse(val(o, 'startOverride'))};
+        // One that starts anew counts by itself; others go on with the same count.
+        lists[id] = (own.isEmpty ? of : 'num $id', {...?kinds[of], for (final o in own.entries) if (kinds[of]?[o.key] != null) o.key: o.value});
+      }
+    }
+    final styled = {for (final s in part('styles').rootElement.childElements) (at(s, 'styleId') ?? '').toLowerCase(): ?child(child(s, 'pPr'), 'numPr')};
+    String item(XmlElement n, String style) {
+      final id = val(n, 'numId').isEmpty ? val(styled[style], 'numId') : val(n, 'numId'), deep = int.tryParse(val(n, 'ilvl')) ?? 0, l = lists[id], from = l?.$2[deep];
+      if (from == null) return '<li ark-step="$deep">';
+      final count = counted[l!.$1] ??= {};
+      count.removeWhere((k, _) => k > deep);
+      return '<li ark-step="$deep" ark-n="${count[deep] = (count[deep] ?? from - 1) + 1}">';
+    }
+
     final out = StringBuffer('<body>');
     void run(XmlElement r, StringBuffer b) {
       final p = child(r, 'rPr'), bold = on(p, 'b'), italic = on(p, 'i');
@@ -265,7 +294,9 @@ class OwnPages {
           final p = child(x, 'pPr'), style = (child(p, 'pStyle') == null ? '' : at(child(p, 'pStyle')!, 'val') ?? '').toLowerCase(), b = StringBuffer();
           inside(x, b);
           final tag = style == 'title' || style == 'heading1' ? 'h1' : style.startsWith('heading') || style == 'subtitle' ? 'h2' : 'p';
-          out.write(tag == 'p' && child(p, 'numPr') != null ? '<li><p>$b</p></li>' : '<$tag>$b</$tag>');
+          final list = child(p, 'numPr') ?? styled[style];
+          // List 0 is Word's way of saying that it's in none.
+          out.write(tag == 'p' && list != null && val(list, 'numId') != '0' && '$b'.trim().isNotEmpty ? '${item(list, style)}<p>$b</p></li>' : '<$tag>$b</$tag>');
         } else if (x.name.local != 'sectPr') {
           walk(x);
         }

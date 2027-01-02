@@ -343,5 +343,5 @@ Block linked(Block b, List<({int start, int end, String link})> at) {
     if (r.text.isEmpty) out.add(r);
     from = end;
   }
-  return Block(b.kind, pid: b.pid, runs: out, number: b.number, picture: b.picture, about: b.about, boxed: b.boxed, aside: b.aside, count: b.count);
+  return Block(b.kind, pid: b.pid, runs: out, number: b.number, picture: b.picture, about: b.about, boxed: b.boxed, aside: b.aside, count: b.count, step: b.step);
 }
