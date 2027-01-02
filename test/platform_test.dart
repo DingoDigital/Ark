@@ -428,9 +428,22 @@ void main() {
     await t.tap(find.byTooltip('Finish'));
     await settle(t, until: () => find.text('Saving the recording…').evaluate().isNotEmpty);
     expect(find.text('Saving the recording…'), findsOneWidget);
+    // Begun again before it's put away: the clock runs at once, and the recording follows.
+    await t.tap(find.text('Once more'));
+    await settle(t);
+    await t.tap(find.byTooltip('Start the clock'));
+    await settle(t);
+    expect(find.byTooltip('Stop the clock'), findsOneWidget);
+    expect(find.byIcon(Icons.fiber_manual_record_rounded), findsNothing);
+    sound.ends = null;
     slow.complete();
+    await settle(t, until: () => find.byIcon(Icons.fiber_manual_record_rounded).evaluate().isNotEmpty);
+    expect(find.byIcon(Icons.fiber_manual_record_rounded), findsOneWidget);
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    await t.tap(find.byTooltip('Finish'));
     await settle(t, until: () => find.text('The recording is in Audio.').evaluate().isNotEmpty);
-    expect(ark.records.everyone('audio'), hasLength(3));
+    expect(ark.records.everyone('audio'), hasLength(4));
     await t.tap(find.text('Done'));
     await settle(t);
   });

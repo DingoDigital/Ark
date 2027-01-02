@@ -385,7 +385,6 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
 
   static bool _past(RenderObject? next, RenderBox view) => next is RenderBox && next.hasSize && next.localToGlobal(Offset.zero).dy < view.localToGlobal(Offset.zero).dy + 8;
 
-  // One tap at a time: the microphone can take a moment.
   /// Gone on with after the recording was put away, or had stopped: what's left of
   /// the talk is recorded as well, as soon as the microphone is free.
   Future<String?>? _putAway;
@@ -399,6 +398,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     if (!_on) await ark.tape.hold();
   }
 
+  // One tap at a time: the microphone can take a moment.
   Future<void> _start() => _doing ??= _clock().whenComplete(() => _doing = null);
   Future<void> _clock() async {
     if (_on) {
@@ -414,7 +414,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       if (_recording && ark.tape.now == Taping.on) await ark.tape.hold();
       return;
     }
-    if (_record && !_started) {
+    if (_record && !_started && ark.tape.now != Taping.saving) {
       final wrong = ark.tape.going ? 'Another recording is still going.' : await ark.tape.start(of: widget.page.name);
       if (!mounted) return wrong == null ? ark.tape.stop().ignore() : null;
       if (wrong != null) return say(_in, wrong);
