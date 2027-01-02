@@ -24,6 +24,18 @@ Apple, the app made by him in App Store Connect, and a push with `[ios]` (`docs/
 
 **0.15.5** (CHANGELOG 135 to 141) is out, build 89, on his word of 2027-01-02. 140 stays open until his PC's "Test it" says where the new JW Library keeps its notes. TestFlight: Apple's keys work; registering `com.dingo.ark` is on hold (Luca, 2027-01-02).
 
+## The deep dive "from an outline to the platform", in short (0.15.6, on the working branch, waits for "push")
+Made-up talks and meeting parts played through before and after:
+- Turned over, other letters, going on: the page was up to two paragraphs off, now the same words stay.
+- Back in the talk after the app was closed by the system: 5 or more taps, now 1 from Home.
+- Pasted from Word 1 of 2 points kept, from Google Docs 0 of 1; now all, with lists, tables and the numbers they had.
+- Twenty answers at a meeting: scrolling to find one, now one tap on its number.
+- With 7,000 notes a 30-minute talk opens in 0.44 s (debug), worst picture while scrolling 32 ms.
+Ways of looking: step by step with numbers, pictures in every size, the code from below, readers with fresh eyes, very large letters, and
+random taps on the talk page (3,600 in 4 runs, none found).
+Left, and why: a real tablet, a real call and a real microphone in a hall can only be tried by him. Word's own view of a printed file
+wasn't looked at, only measured.
+
 **0.15.4** (CHANGELOG 114 to 134) went to `main` on his word of 2027-01-01. The iPhone try-out hung once in the simulator (run 53207006009, a very slow machine) and passed whole the next time with the same app (53214194877, recorder too). If it hangs again, the build shows the screen and the log. Its recorder (NOTES "Recording, and words from speech") adds
 parts that aren't Dart: run Build by hand with "sound" ticked after changing them.
 
