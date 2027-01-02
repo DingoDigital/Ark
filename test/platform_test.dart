@@ -93,7 +93,7 @@ void main() {
     await t.tap(find.text('Go on'));
     await settle(t);
     expect(top(t), 'N5K4');
-    expect(find.textContaining('3:05 for this point'), findsOneWidget, reason: 'the fifth point keeps its own 55 seconds');
+    expect(find.textContaining('3:05 here'), findsOneWidget, reason: 'the fifth point keeps its own 55 seconds');
     await t.tap(find.byTooltip('Stop the clock'));
     await settle(t);
     expect(find.textContaining('Stopped'), findsOneWidget);

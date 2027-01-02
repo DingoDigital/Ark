@@ -16,6 +16,7 @@ import 'package:ark/safe.dart';
 import 'package:ark/taking_out.dart';
 import 'package:ark/written.dart';
 import 'package:ark/ark.dart';
+import 'package:ark/home.dart' show Dashboard;
 import 'package:ark/go.dart';
 import 'package:ark/book_map.dart';
 import 'package:ark/bible_looks.dart';
@@ -48,6 +49,7 @@ import 'package:ark/tags.dart';
 import 'package:ark/playlist.dart';
 import 'package:ark/vault/vault.dart' show NewerArk;
 import 'package:ark/twin.dart';
+import 'package:ark/talk.dart';
 import 'package:ark/writing.dart' show PageEditor, SheetField;
 import 'package:ark/update.dart';
 import 'package:ark/verse_box.dart';
@@ -69,7 +71,7 @@ import 'package:ark/audio.dart' show AudioPage;
 import 'package:ark/ears.dart' show Heard;
 import 'package:ark/recording.dart';
 import 'catching_test.dart' show dot;
-import 'made_up_pubs.dart' show MeetingShelf;
+import 'made_up_pubs.dart' show LongStudy;
 import 'try_ark.dart';
 import 'vault/join_test.dart' show TestRooms;
 
@@ -109,7 +111,7 @@ void main() {
       // small: an old phone, with big letters.
       debugDisableShadows = false;
       TitleBar.on = size.width > 900;
-      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1, sound: Mic(), shelf: (Platform.environment['ONLY'] ?? '').contains('meeting') ? MeetingShelf.new : null);
+      final wide = size.width > 900, ark = await open(t, size, mode: mode, bible: true, text: name == 'small' ? 1.35 : 1, sound: Mic(), shelf: (Platform.environment['ONLY'] ?? '').contains('meeting') ? LongStudy.new : null);
       const rich = [
         {'insert': 'Opening'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': 'Ask a question and '}, {'insert': 'wait', 'attributes': {'bold': true}}, {'insert': '. Read Gen 1:1-5 slowly, then Ge 1:9, 10; Leviticus 5:2-5.\nFirst point, Rom. 12:2'},
         {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'Second point, '}, {'insert': 'slowly', 'attributes': {'italic': true}}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 1}}, {'insert': 'And what comes of it'}, {'insert': '\n', 'attributes': {'list': 'bullet', 'indent': 2}}, {'insert': 'Find a picture'}, {'insert': '\n', 'attributes': {'list': 'checked'}}, {'insert': 'Read it aloud'}, {'insert': '\n', 'attributes': {'list': 'unchecked'}}, //
@@ -651,6 +653,41 @@ void main() {
         await settle(t);
         await back();
       });
+      // On the platform: a verse over the talk, a dark hall, a clock that was stopped.
+      await part('platform', () async {
+        const some = 'These words were made up to fill a paragraph, so there is something to say here. ';
+        final r = Rich.ops([
+          {'insert': 'Introduction (2 min)'}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': '${some * 2}\n'}, {'insert': 'Read Matthew 6:33'}, {'insert': '\n', 'attributes': {'list': 'bullet'}}, {'insert': 'See w23.04 p. 5'}, {'insert': '\n', 'attributes': {'list': 'bullet'}},
+          for (final n in const ['Why it matters to everybody who was ever asked about it (5 min)', 'What to do (3 min)']) ...[{'insert': n}, {'insert': '\n', 'attributes': {'header': 1}}, {'insert': '${some * 6}\n'}],
+        ]);
+        await t.runAsync(() async {
+          await ark.savePage('talk', title: 'Keep on seeking', text: r.text, rich: r.kept, section: 'Talks');
+          await ark.choose('talk light', 2);
+          await ark.choose('talk letters', 30);
+        });
+        giveTalk(t.element(find.byType(Dashboard)), ark, ark.study.page('talk')!).ignore();
+        await settle(t);
+        await shot(t, '$name-P0-before');
+        await t.tap(find.byTooltip('Start the clock'));
+        await t.pump(const Duration(milliseconds: 900));
+        Go.of(t.element(find.byType(TalkPage))).open(citesIn('Matthew 6:33').single);
+        await settle(t);
+        await shot(t, '$name-P1-verse');
+        await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await settle(t);
+        await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await settle(t);
+        await t.tap(find.byTooltip('Stop the clock'));
+        await settle(t);
+        await shot(t, '$name-P2-stopped');
+        await t.tap(find.byTooltip('Letters, time and recording').hitTestable().evaluate().isEmpty ? find.byTooltip('Finish') : find.byTooltip('Letters, time and recording'));
+        await settle(t);
+        await shot(t, '$name-P3-sheet');
+        t.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await settle(t);
+        await t.tap(find.byTooltip('Leave'));
+        await settle(t);
+      });
       await part('loose', () async {
         const some = 'These words were made up to fill a paragraph, so there is somthing that goes around whatever lies on the page beside Romans 12:2. ';
         await t.runAsync(() async {
@@ -884,6 +921,11 @@ void main() {
         await shot(t, '$name-99k-next');
         await t.tap(find.byTooltip('Large, for at the meeting'));
         await shot(t, '$name-99l-large');
+        await t.tap(find.text('Weekend'));
+        await settle(t, until: () => find.byKey(const ValueKey('parts')).evaluate().isNotEmpty && find.textContaining('question 3').evaluate().isNotEmpty);
+        await t.tap(find.text('3. What is made-up question 3?'));
+        await settle(t);
+        await shot(t, '$name-99l2-weekend');
       });
       await part('patterns', () async {
         await go('Notes');

@@ -670,10 +670,12 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     final left = p?.minutes == null ? null : p!.minutes! * 60 - _spent[_at], behind = _started ? _behind : null;
     final said = [
       // A wrong tap on the clock would go unnoticed.
-      if (_started && !_on) 'Stopped',
-      if (left != null) left >= 0 ? '${_time(left)} for this point' : '${_time(-left)} over',
+      if (_started && !_on) 'Stopped' else ...[
+      // On a phone both have to fit beside each other.
+      if (left != null) left >= 0 ? '${_time(left)} ${wide ? 'for this point' : 'here'}' : '${_time(-left)} over',
       // Half a minute either way is as planned.
       if (behind != null && behind.abs() >= 30 && _at > 0) behind > 0 ? '${_time(behind)} behind' : '${_time(-behind)} ahead',
+      ],
     ].join(', ');
     final (now, of) = switch (_shows) {
       1 when _whole > 0 => (over ? '+${_time(gone - _whole)}' : _time((_whole - gone).ceil()), over ? ' over' : ' left'),
@@ -699,10 +701,10 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
               child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: _points.length > 1 ? _choose : null, child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.baseline, textBaseline: TextBaseline.alphabetic, children: [
                   if (_recording) const Padding(padding: EdgeInsets.only(right: 5), child: Icon(Icons.fiber_manual_record_rounded, size: 12, color: Color(0xFFD04A52))),
-                  Text(now, style: TextStyle(fontSize: 22, height: 1.15, fontWeight: FontWeight.w800, color: over ? red : look.ink, fontFeatures: flat)),
-                  if (of.isNotEmpty) Text(of, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: look.quiet, fontFeatures: flat)),
+                  Text(now, style: TextStyle(fontSize: wide ? 28 : 23, height: 1.15, fontWeight: FontWeight.w800, color: over ? red : look.ink, fontFeatures: flat)),
+                  if (of.isNotEmpty) Text(of, style: TextStyle(fontSize: wide ? 17 : 14, fontWeight: FontWeight.w700, color: look.quiet, fontFeatures: flat)),
                 ]),
-                if (said.isNotEmpty) Text(said, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: (left ?? 0) < 0 || _started && !_on ? red : look.quiet, fontFeatures: flat)),
+                if (said.isNotEmpty) Text(said, style: TextStyle(fontSize: wide ? 15 : 13, fontWeight: FontWeight.w700, color: (left ?? 0) < 0 || _started && !_on ? red : look.quiet, fontFeatures: flat)),
               ])),
             ))),
             if (wide && _started && !_on) IconButton(tooltip: 'Finish', icon: const Icon(Icons.flag_rounded), onPressed: _end),

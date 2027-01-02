@@ -3,12 +3,13 @@
 import 'dart:math';
 
 import 'package:flutter/services.dart';
-import 'package:flutter_quill/flutter_quill.dart' hide Node;
+import 'package:flutter_quill/flutter_quill.dart' hide Block, Node;
 import 'package:flutter_quill/internal.dart' show ClipboardServiceProvider;
 import 'package:flutter_quill/quill_delta.dart';
 import 'package:html/dom.dart';
 import 'package:html/parser.dart' as html;
 
+import 'reader/article.dart' show Block, BlockKind;
 import 'rich.dart';
 import 'times.dart';
 
@@ -282,6 +283,31 @@ Rich? pastedWords(String source) {
   }
   if (all.length == lines.length && out.every((l) => l.block.isEmpty)) return null;
   return Rich(out);
+}
+
+/// The words of a file of one's own, to go on with as a study.
+Rich studyOf(Iterable<Block> blocks) {
+  final out = <RichLine>[], signs = <String>[], dashes = blocks.where((b) => _sign.firstMatch(b.text)?[2] != null).length;
+  for (final b in blocks) {
+    if (const {BlockKind.picture, BlockKind.answer}.contains(b.kind) || b.text.trim().isEmpty) continue;
+    final head = switch (b.kind) { BlockKind.heading => 1, BlockKind.subheading => 2, _ => 0 };
+    final s = head > 0 ? null : _sign.firstMatch(b.text), dot = s?[1] ?? s?[2], listed = dot != null && (s![1] != null || dashes > 1) || b.kind == BlockKind.item;
+    if (dot != null && listed) {
+      final at = signs.indexOf(dot);
+      at < 0 ? signs.add(dot) : signs.length = at + 1;
+    } else {
+      signs.clear();
+    }
+    var skip = listed && dot != null ? s!.end : 0;
+    final pieces = <Piece>[];
+    for (final r in b.runs) {
+      final cut = min(skip, r.text.length), t = drawn(r.text.substring(cut)).replaceAll('\n', ' ');
+      skip -= cut;
+      if (t.isNotEmpty) pieces.add(Piece(t, {if (r.bold && head == 0) 'bold': true, if (r.italic) 'italic': true}));
+    }
+    out.add(RichLine(pieces, head > 0 ? {'header': head} : listed ? {'list': 'bullet', if (signs.length > 1) 'indent': min(signs.length - 1, 8)} : const {}));
+  }
+  return Rich(out.isEmpty ? [RichLine([], const {})] : out);
 }
 
 /// What's on the clipboard, put where the cursor is. False if the editor can

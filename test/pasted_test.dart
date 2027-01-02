@@ -1,4 +1,8 @@
 // ignore_for_file: experimental_member_use
+import 'dart:convert';
+
+import 'package:ark/go.dart';
+import 'package:ark/home.dart' show Dashboard;
 import 'package:ark/pasted.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/talk.dart';
@@ -7,6 +11,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/internal.dart' show ClipboardService, ClipboardServiceProvider;
 import 'package:flutter_test/flutter_test.dart';
+
+import 'try_ark.dart';
 
 // Made-up outlines, as each program puts them on the clipboard.
 class Clip extends ClipboardService {
@@ -105,5 +111,31 @@ void main() {
   test('What was marked stays marked, in a colour of Ark\'s; white and grey are nothing', () {
     String? of(String css) => pastedHtml('<p><span style="background:$css">x</span></p>')!.lines.single.pieces.single.style['background'] as String?;
     expect([of('yellow'), of('#ffff00'), of('rgb(0, 255, 0)'), of('white'), of('#f2f2f2'), of('rgba(255,255,0,0)')], ['#F4D35E', '#F4D35E', '#9BCF86', null, null, null]);
+  });
+
+  testWidgets('an outline that is a file of his own becomes a study, which is copied a year later', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false, native: TestNative()..phone = true);
+    await t.runAsync(() => ark.addOwn('Made-up outline.html', Uint8List.fromList(utf8.encode('<html><body><h1>Keep Waiting</h1><h2>INTRODUCTION (3 min.)</h2><p>Open with <b>rain</b>. (Jas. 5:7)</p><p>• It takes time</p><p>– And help</p><p>– And more</p><h2>CONCLUSION (2 min.)</h2><p>End.</p></body></html>'))));
+    Go.of(t.element(find.byType(Dashboard))).publication(ark.own.single.key);
+    await settle(t, until: () => find.byTooltip('Make a study of it').evaluate().isNotEmpty || find.textContaining('INTRODUCTION', findRichText: true).evaluate().isNotEmpty || find.text('Keep Waiting').evaluate().isNotEmpty);
+    if (find.byTooltip('Make a study of it').evaluate().isEmpty) {
+      await t.tap(find.text('Keep Waiting').first);
+      await settle(t, until: () => find.byTooltip('Make a study of it').evaluate().isNotEmpty);
+    }
+    await t.tap(find.byTooltip('Make a study of it'));
+    await settle(t);
+    await t.tap(find.text(find.text('All of it').evaluate().isEmpty ? 'Make it' : 'All of it'));
+    await settle(t, until: () => find.byType(PageEditor).evaluate().isNotEmpty);
+    final p = ark.study.pages.single;
+    expect(shown(p.rich), ['# Keep Waiting', '## INTRODUCTION (3 min.)', 'Open with <rain|bold>. (Jas. 5:7)', '* It takes time', '  * And help', '  * And more', '## CONCLUSION (2 min.)', 'End.']);
+    await t.runAsync(() => ark.choose('talk points ${p.id}', '{"CONCLUSION":90}'));
+    await t.tap(find.byTooltip('More to do').hitTestable());
+    await settle(t);
+    await t.tap(find.text('Make a copy'));
+    await settle(t, until: () => ark.study.pages.length == 2);
+    await settle(t);
+    final copy = ark.study.pages.firstWhere((x) => x.id != p.id);
+    expect((copy.title, copy.rich.kept), ('${p.title} (copy)', p.rich.kept));
+    expect(ark.choice('talk points ${copy.id}', ''), '{"CONCLUSION":90}');
   });
 }

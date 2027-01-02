@@ -19,7 +19,9 @@ import 'go.dart';
 import 'jw/place.dart';
 import 'look.dart';
 import 'options.dart';
+import 'motion.dart' show pop;
 import 'parts.dart';
+import 'pasted.dart';
 import 'prepare.dart';
 import 'passages.dart';
 import 'reader/article.dart';
@@ -653,6 +655,50 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
     to == null ? say(context, way > 0 ? 'The next week isn\'t out yet, or there\'s no connection.' : 'The week before isn\'t there, or there\'s no connection.') : _to(to.publication, to.document);
   }
 
+  /// An outline that came as a file: its words in a study, to go on with.
+  Future<void> _toStudy() async {
+    final ark = widget.ark, v = _volume, go = Go.of(context), several = (v?.contents.length ?? 0) > 1;
+    if (v == null) return;
+    final all = await pop<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        scrollable: true,
+        title: const Text('Make a study of it'),
+        content: const Text('Its words go into a new study, with their headings and lists, for you to go on with. Like every study that goes to your other devices. The file itself stays here.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          if (several) TextButton(onPressed: () => Navigator.pop(context, false), child: Text(v.pdf == null ? 'Only this part' : 'Only this page')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(several ? 'All of it' : 'Make it')),
+        ],
+      ),
+    );
+    if (all == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      final blocks = <Block>[];
+      for (final c in v.contents) {
+        if (!all && c.document != _document) continue;
+        blocks.addAll((await ark.shelf.article(v, c.document)).blocks);
+      }
+      final rich = studyOf(blocks), id = Ark.newId();
+      if (rich.text.trim().isEmpty) {
+        if (mounted) say(context, 'There are no words in it that Ark can read: it may be a scan.');
+        return;
+      }
+      // A whole book isn't an outline.
+      if (rich.text.length > 400000) {
+        if (mounted) say(context, 'That\'s too long for one study. Take one part of it.');
+        return;
+      }
+      await ark.savePage(id, title: all ? v.name : _title, text: rich.text, rich: rich.kept, section: '');
+      go.page(ark.study.page(id), id: id);
+    } on ShelfError catch (e) {
+      if (mounted) say(context, e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   bool _can(int way) {
     if (_meeting != null) return true;
     final all = _volume?.contents ?? const [], i = all.indexWhere((c) => c.document == _document);
@@ -706,6 +752,7 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
               NotesButton(ark: ark),
               if (!isOwnPlace(at.publication)) BookmarkButton(ark: ark, here: Put(at, title: title)),
               if (jw) IconButton(tooltip: 'Open in JW Library', icon: const Icon(Icons.open_in_new_rounded), onPressed: () => ark.native.document(_document)),
+              if (isOwnPlace(at.publication) && (pids.isNotEmpty || (v?.contents.length ?? 0) > 1)) IconButton(tooltip: 'Make a study of it', icon: const Icon(Icons.history_edu_rounded), onPressed: _toStudy),
               const SizedBox(width: 10),
             ])]),
             body: a == null && _wrong == null
