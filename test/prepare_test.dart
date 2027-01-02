@@ -117,6 +117,7 @@ void main() {
     }
 
     await there();
+    expect(t.getTopLeft(find.text('Weekend')).dy - t.getBottomLeft(find.byType(AppBar).hitTestable()).dy, lessThan(40), reason: 'a short page begins at the top');
     Navigator.of(t.element(find.byType(PreparePage))).pop();
     await settle(t);
     shelf.gone = true;

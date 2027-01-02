@@ -238,7 +238,8 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
               const SizedBox(width: 10),
             ]),
             bottomNavigationBar: _reading && g != null && g.parts.length > 2 ? _strip(look, g) : null,
-            body: Center(
+            body: Align(
+              alignment: Alignment.topCenter, // a short one stands at the top as well
               child: ConstrainedBox(
                 key: _view,
                 constraints: const BoxConstraints(maxWidth: 760),
