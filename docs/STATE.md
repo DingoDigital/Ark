@@ -33,7 +33,8 @@ Made-up talks and meeting parts played through before and after:
 - With 7,000 notes a 30-minute talk opens in 0.44 s (debug), worst picture while scrolling 32 ms.
 Ways of looking: step by step with numbers, pictures in every size, the code from below, readers with fresh eyes, very large letters, and
 random taps on the talk page (3,600 in 4 runs, none found).
-Left, and why: a real tablet, a real call and a real microphone in a hall can only be tried by him. Word's own view of a printed file
+Three readers found 9, 10 and 4 things; the last two rounds (6,000 random outlines, very large letters) none.
+Left, and why: a table in a file of his own becomes lines in the study (pasted from Word it stays a table). A real tablet, a real call and a real microphone in a hall can only be tried by him. Word's own view of a printed file
 wasn't looked at, only measured.
 
 **0.15.4** (CHANGELOG 114 to 134) went to `main` on his word of 2027-01-01. The iPhone try-out hung once in the simulator (run 53207006009, a very slow machine) and passed whole the next time with the same app (53214194877, recorder too). If it hangs again, the build shows the screen and the log. Its recorder (NOTES "Recording, and words from speech") adds

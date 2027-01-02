@@ -316,6 +316,7 @@ How each area works and why. Read the section before changing it.
   talk once (`at` is when it was begun). Finish changes nothing until "Once more" or "Done"; gone on with, it's recorded on, as soon as the last
   recording is put away (`_recordOn`, `_putAway`).
 - A heading whose smaller headings share its minutes has none itself (`Point.holds`); what they leave over stays its own.
+- Times set in the talk go by the heading's words, and by its place if those were changed (`setFor`).
 - The points' sheet (`lib/points.dart`) reads the study again before it changes it: words from another device are never written over.
 - When it opens, what it cites is fetched, and what isn't there is said before it begins (`_ready`).
 - "A talk (30 min)" above points that add up to 30 is the whole, not a point.
@@ -326,7 +327,9 @@ How each area works and why. Read the section before changing it.
   signs and numbers become lists, and lines broken by a PDF are whole again. Ordinary notes get a table as lines.
 - "Make a study of it" on a file of his own (`studyOf`). The file's name never becomes the title: a study goes to the other devices.
 - A numbered list stays a list only where it would count the same here (`countedRight`); otherwise its numbers are words.
-- "Make a copy" (`copyStudy` in `lib/options.dart`) is for giving it again: sticky notes and studies inside it are copied too, with ids of their own.
+- "Make a copy" (`copyStudy` in `lib/options.dart`) is for giving it again: sticky notes (pinned, in a box or lying free) and studies inside it are copied too, with ids of their own.
+- A Word file's lists are read from `numbering.xml` (`_docx`): `ark-n` and `ark-step` on its items become `Block.count` and `Block.step`. The pieces of text stay as many as they were: highlights go by their number.
+- **Numbers count in two places**: `Numbers` in `lib/rich.dart` and the editor (`_buildChildren` in `packages/flutter_quill`). Dots further in under "1." don't end the count. `Rich.on` knows the two older ways, so nothing kept changes by itself.
 
 ## Settings (`lib/settings.dart`, `lib/find_setting.dart`)
 - `Room` is the list of pages. A new setting gets a line in `settings`, with other

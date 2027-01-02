@@ -4,5 +4,6 @@ Verses open as large and as dark as the talk, and the page waits while a verse o
 Before you begin, Ark says what your talk refers to that isn't on the device.
 Its points, in a study's menu: drag one to another place, take it out, or go there. Make a copy is there too.
 Outlines pasted from Word, Google Docs or a PDF keep their headings, lists and tables. A file of your own can become a study.
+Numbered lists count on when there are dots under a number.
 At the meeting: numbers along the bottom go straight to a question, and a tap on the question shows its paragraph.
 Printed tables and captions are never cut off.

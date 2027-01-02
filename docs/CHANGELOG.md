@@ -331,4 +331,5 @@
    to; "Make a copy"; "(3 min. or less)". Meeting: numbers along the bottom, a question shows its paragraph. Printing: tall table rows and captions whole.
    Later rounds: the recording goes on after Finish and Go on; Android's back keeps the times like the cross; numbers of a pasted list stay what they
    were; a copy has its own sticky notes and inner studies; minutes at two levels count once; at the meeting his answers and notes show without the
-   article too, and notes on the whole article; a point moved while words came from another device never writes over them; a tall picture fits in Word.
+   article too, and notes on the whole article; a point moved while words came from another device never writes over them; a tall picture fits in Word. A Word file made into a study keeps its numbers and steps; "a." and "b." stay lines of
+   their own; a time set in the talk stays when its heading is reworded; numbered lists count on past dots under a number.
