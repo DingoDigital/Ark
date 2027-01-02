@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:ark/go.dart';
 import 'package:ark/home.dart' show Dashboard;
+import 'package:ark/page_view.dart' show LivePage;
 import 'package:ark/pasted.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/talk.dart';
@@ -12,6 +13,7 @@ import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_quill/internal.dart' show ClipboardService, ClipboardServiceProvider;
 import 'package:flutter_test/flutter_test.dart';
 
+import 'made_up_pubs.dart' as pubs;
 import 'try_ark.dart';
 
 // Made-up outlines, as each program puts them on the clipboard.
@@ -127,7 +129,9 @@ void main() {
     await t.tap(find.text(find.text('All of it').evaluate().isEmpty ? 'Make it' : 'All of it'));
     await settle(t, until: () => find.byType(PageEditor).evaluate().isNotEmpty);
     final p = ark.study.pages.single;
-    expect(shown(p.rich), ['# Keep Waiting', '## INTRODUCTION (3 min.)', 'Open with <rain|bold>. (Jas. 5:7)', '* It takes time', '  * And help', '  * And more', '## CONCLUSION (2 min.)', 'End.']);
+    expect(p.title, 'Keep Waiting');
+    expect(jsonEncode([for (final r in ark.records.everyone('page')) for (final f in const ['title', 'text', 'rich', 'section', 'under']) r[f]]), isNot(contains('Made-up outline')), reason: 'the file\'s name stays on the device');
+    expect(shown(p.rich), ['## INTRODUCTION (3 min.)', 'Open with <rain|bold>. (Jas. 5:7)', '* It takes time', '  * And help', '  * And more', '## CONCLUSION (2 min.)', 'End.']);
     await t.runAsync(() => ark.choose('talk points ${p.id}', '{"CONCLUSION":90}'));
     await t.tap(find.byTooltip('More to do').hitTestable());
     await settle(t);
@@ -137,5 +141,22 @@ void main() {
     final copy = ark.study.pages.firstWhere((x) => x.id != p.id);
     expect((copy.title, copy.rich.kept), ('${p.title} (copy)', p.rich.kept));
     expect(ark.choice('talk points ${copy.id}', ''), '{"CONCLUSION":90}');
+  });
+
+  testWidgets('a PDF of his own becomes a study too', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false, native: TestNative()..phone = true);
+    await t.runAsync(() => ark.addOwn('Booklet.pdf', pubs.pdf()));
+    Go.of(t.element(find.byType(Dashboard))).publication(ark.own.single.key);
+    await settle(t, until: () => find.text('Page 1').evaluate().isNotEmpty);
+    await t.tap(find.text('Page 1'));
+    await settle(t, until: () => !t.binding.hasScheduledFrame && find.byType(LivePage).evaluate().isNotEmpty && find.byTooltip('Make a study of it').evaluate().isNotEmpty);
+    await t.tap(find.byTooltip('Make a study of it'));
+    await settle(t);
+    await t.tap(find.text(find.text('All of it').evaluate().isEmpty ? 'Make it' : 'All of it'));
+    await settle(t, until: () => find.byType(PageEditor).evaluate().isNotEmpty);
+    final p = ark.study.pages.single;
+    expect(p.title, 'A Made-up Booklet');
+    expect(shown(p.rich).first, endsWith('(Rom. 12:2) and the last one is short.'), reason: 'lines of the paper are whole again');
+    expect(shown(p.rich).last, 'After the heading comes this.');
   });
 }

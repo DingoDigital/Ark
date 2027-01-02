@@ -307,6 +307,22 @@ How each area works and why. Read the section before changing it.
 - `timeOf` reads a time at the end of a line; a clock time or a verse isn't one. Headings, and bold or short lines with a time,
   are the points. What's set on the page (`talk …` choices) stays on the device.
 - A choice can only be read once it's written: wait for `ark.choose` before drawing again.
+- **The same words stay in front** (`lib/spot.dart`): the place is a point, a paragraph and words, not a number of dots. Turning, letters, a window
+  dragged, going on and changing the study all go by it; the meeting page uses it too.
+- **What lies over a talk** (`lib/podium.dart`): a verse box takes the talk's letters and colours. While a box, a sheet or a picture is open
+  (`_front` looks through every navigator) the page doesn't move by itself, and a remote's key closes that first. Messages float above the clock: the talk has its own `ScaffoldMessenger`.
+- The point he goes to himself is the one (`_chosen`) till he scrolls; where everything is in sight the page keys go from point to point.
+- `talk now <id>` is where it stopped, `talk last` which talk stopped against his will (Home offers it, `TalkWaiting`). `talk times <id>` keeps the last ten, each
+  talk once (`at` is when it was begun). Finish changes nothing until "Once more" or "Done".
+- When it opens, what it cites is fetched, and what isn't there is said before it begins (`_ready`).
+- "A talk (30 min)" above points that add up to 30 is the whole, not a point.
+- `lib/points.dart`: the points of a study, to drag, take out or go to. A point takes what stands under it along.
+
+## Getting an outline in (`lib/pasted.dart`)
+- Pasting reads the HTML of Word, Google Docs and pages: headings, lists, tables, bold and marks stay, letters, sizes and colours don't. Plain words:
+  signs and numbers become lists, and lines broken by a PDF are whole again. Ordinary notes get a table as lines.
+- "Make a study of it" on a file of his own (`studyOf`). The file's name never becomes the title: a study goes to the other devices.
+- "Make a copy" (`copyStudy` in `lib/options.dart`) is for giving it again.
 
 ## Settings (`lib/settings.dart`, `lib/find_setting.dart`)
 - `Room` is the list of pages. A new setting gets a line in `settings`, with other
@@ -480,6 +496,7 @@ Only what a finger just did, shown as it happens (Luca, 2027-01-01), a third to 
 - No sign goes into the plain words, so JW Library and older versions see the line as it is, and changing its words there keeps the question (`Rich._line`).
 
 ## Preparing a meeting
+- At the meeting the numbers along the bottom go to a question (coloured: something is written there), and a tap on a question shows its paragraph with the highlights.
 - `Part.of` takes the article apart: in the workbook every heading with a number, in a study article every question with its paragraphs, and the box at the end. Songs and the words at the start and the end aren't parts.
 - What he types are JW Library's own boxes (`AnswerBox`) and ordinary notes at the paragraph, so it all goes back to JW Library. Ticks are `setting/prep:<document>` (a field for each part, and `all`), the days `setting/meeting days` (`mid`, `end`); without a day set, the one of the reading plan counts.
 

@@ -690,7 +690,9 @@ class _ArticlePageState extends State<ArticlePage> with KeepsAwake {
         if (mounted) say(context, 'That\'s too long for one study. Take one part of it.');
         return;
       }
-      await ark.savePage(id, title: all ? v.name : _title, text: rich.text, rich: rich.kept, section: '');
+      // Its name stays here with the file: the title is what stands on top in it.
+      final top = rich.lines.first.block['header'] != null && rich.lines.length > 1 ? rich.lines.removeAt(0).words.trim() : '';
+      await ark.savePage(id, title: top, text: rich.text, rich: rich.kept, section: '');
       go.page(ark.study.page(id), id: id);
     } on ShelfError catch (e) {
       if (mounted) say(context, e.message);
