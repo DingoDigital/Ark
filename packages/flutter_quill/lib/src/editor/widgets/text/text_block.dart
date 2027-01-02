@@ -197,6 +197,11 @@ class EditableTextBlock extends StatelessWidget {
     if (clearIndents) {
       indentLevelCounts.clear();
     }
+    // Ark: dots under "1." end only what was counted as far in as they are.
+    if (block.style.attributes[Attribute.list.key] != Attribute.ol) {
+      final deep = block.style.attributes[Attribute.indent.key]?.value;
+      indentLevelCounts.removeWhere((k, _) => k >= (deep is int ? deep : 0));
+    }
     var index = 0;
     for (final line in Iterable.castFrom<dynamic, Line>(block.children)) {
       index++;

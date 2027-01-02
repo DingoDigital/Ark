@@ -19,6 +19,7 @@ And at a desk (`test/desk_write_test.dart`):
 
 - Tab puts in a tab that's as wide as one (`tabbed`, `_plainTab`), Shift+Tab takes it
   away, and over several lines they move them in and out.
+- Dots or words further in under "1." don't end the count: "2." follows (`_buildChildren` in both).
 - Enter after a question (`list: ask`) gives a plain line for the answer (`PreserveBlockStyleOnInsertRule`).
 
 To take a newer version: copy its `lib`, then bring over `flow.dart` and the

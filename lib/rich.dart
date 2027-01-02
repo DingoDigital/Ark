@@ -115,9 +115,10 @@ class Rich {
   static ({Rich rich, bool changed}) on(String text, Object? kept, {bool signs = false}) {
     final r = parse(kept);
     if (r == null) return (rich: Rich.plain(text, signs: signs), changed: false);
-    // Before 0.15 lines further in were counted on with the others: still the
-    // same words, so nothing changes by itself.
-    if (_same(r.text, text) || _same(r._signs(Numbers(flat: true)).join('\n'), text)) return (rich: r, changed: false);
+    // Before 0.15 lines further in were counted on with the others, and before
+    // 0.15.6 dots under a number ended the count: still the same words, so
+    // nothing changes by itself.
+    if ([Numbers(), Numbers(short: true), Numbers(flat: true, short: true)].any((n) => _same(r._signs(n).join('\n'), text))) return (rich: r, changed: false);
     return (rich: r._carried(text), changed: true);
   }
 
@@ -294,16 +295,19 @@ class Rich {
   }
 }
 
-/// Counts the lines of numbered lists, each depth by itself.
+/// Counts the lines of numbered lists, each depth by itself. What stands further
+/// in, such as dots under "1.", doesn't end the count: "2." follows. The editor
+/// counts the same way. [flat] and [short] are how older Arks did it.
 class Numbers {
-  Numbers({this.flat = false});
-  final bool flat;
+  Numbers({this.flat = false, this.short = false});
+  final bool flat, short;
   final _at = <int>[];
 
   /// The number of a line with [block]; 0 if it has none.
   int next(Map<String, Object?> block) {
     if (block['list'] != 'ordered') {
-      _at.clear();
+      final under = short ? 0 : (block['indent'] as int?) ?? 0;
+      if (_at.length > under) _at.length = under;
       return 0;
     }
     final deep = flat ? 0 : (block['indent'] as int?) ?? 0;

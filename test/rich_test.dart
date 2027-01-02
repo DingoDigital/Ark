@@ -1,7 +1,12 @@
 import 'dart:math';
 
+import 'package:ark/reading.dart';
 import 'package:ark/rich.dart';
+import 'package:ark/writing.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'try_ark.dart';
 
 /// Which words of [r] are bold.
 String bold(Rich r) => [for (final l in r.lines) for (final p in l.pieces) if (p.style['bold'] == true) p.text].join('|');
@@ -41,6 +46,26 @@ void main() {
     final r = Rich.on('Something else entirely', note.kept);
     expect(r.rich.text, 'Something else entirely');
     expect(bold(r.rich), '');
+  });
+
+  testWidgets('dots under a number don\'t end the count, where it\'s written and where it\'s read', (t) async {
+    Map<String, Object?> line(String list, [int? to]) => {'insert': '\n', 'attributes': {'list': list, 'indent': ?to}};
+    final r = Rich.ops([{'insert': 'A'}, line('ordered'), {'insert': 'dot'}, line('bullet', 1), {'insert': 'B'}, line('ordered'), {'insert': 'C'}, line('ordered', 1), {'insert': 'D'}, line('ordered'), {'insert': 'Words\nE'}, line('ordered')]);
+    expect(r.text, '1. A\n• dot\n2. B\n1. C\n3. D\nWords\n1. E');
+    final old = Rich.on('1. A\n• dot\n1. B\n1. C\n2. D\nWords\n1. E', r.kept);
+    expect((old.changed, old.rich.kept), (false, r.kept), reason: 'kept by an older Ark');
+    final ark = await open(t, const Size(1280, 800), samples: false);
+    await t.runAsync(() => ark.savePage('p', title: 'P', text: r.text, rich: r.kept));
+    List<String> signs() => [for (final e in find.byType(RichText, skipOffstage: false).evaluate()) if (RegExp(r'^\w\.$').firstMatch((e.widget as RichText).text.toPlainText().trim())?[0] case final String s) s];
+    final nav = t.state<NavigatorState>(find.byType(Navigator).last);
+    nav.push(MaterialPageRoute<void>(builder: (_) => Material(child: RichView(r, style: const TextStyle(fontSize: 16))))).ignore();
+    await settle(t);
+    expect(signs(), ['1.', '2.', 'a.', '3.', '1.']);
+    nav.pop();
+    await settle(t);
+    nav.push(MaterialPageRoute<void>(builder: (_) => PageEditor(ark: ark, page: ark.study.page('p')))).ignore();
+    await settle(t);
+    expect(signs(), ['1.', '2.', 'a.', '3.', '1.']);
   });
 
   test('numbered lines are counted at each depth, and what was kept before stays as it is', () {

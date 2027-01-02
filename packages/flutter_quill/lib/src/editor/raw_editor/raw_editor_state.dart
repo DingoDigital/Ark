@@ -653,18 +653,17 @@ class QuillRawEditorState extends EditorState
     // List finished when there is node without Attribute.ol in styles
     // So in this case we set clearIndents=true and send it
     // to the next EditableTextBlock
-    var prevNodeOl = false;
     var clearIndents = false;
 
     for (final node in doc.root.children) {
       final attrs = node.style.attributes;
 
-      if (prevNodeOl && attrs[Attribute.list.key] != Attribute.ol ||
-          attrs.isEmpty) {
+      // Ark: what stands further in doesn't end the count (EditableTextBlock).
+      if (attrs[Attribute.list.key] != Attribute.ol &&
+          attrs[Attribute.indent.key]?.value is! int) {
         clearIndents = true;
       }
 
-      prevNodeOl = attrs[Attribute.list.key] == Attribute.ol;
       final nodeTextDirection = getDirectionOfNode(node, _textDirection);
       if (node is Line) {
         final editableTextLine = _getEditableTextLineFromNode(

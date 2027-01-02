@@ -166,7 +166,8 @@ void main() {
   test('numbers stay what they were, also where a list doesn\'t count on from one', () {
     List<String> of(String s) => shown(pastedHtml(s)!);
     expect(of('<ol start="4"><li>Four</li><li>Five</li></ol>'), ['4. Four', '5. Five']);
-    expect(of('<ol><li>Main one<p>Some words</p></li><li>Main two</li></ol>').where((l) => l.contains('Main')), ['1. Main one', '2. Main two']);
+    expect(pastedHtml('<ol><li>Main one<p>Some words</p></li><li>Main two</li></ol>')!.text, '1. Main one\nSome words\n2. Main two');
+    expect(of('<ol><li>One</li></ol><p>Words</p><ol start="2"><li>Two</li></ol>').last, '2. Two');
     expect([for (final l in pastedHtml('<ol><li>One</li><li>Two</li></ol>')!.lines) l.block['list']], ['ordered', 'ordered'], reason: 'a list that counts right stays one');
     const at = 'class="MsoListParagraph" style="mso-list:l0 level1 lfo1"';
     String word(String n, String t) => '<p $at><span style="mso-list:Ignore">$n<span>&nbsp;&nbsp;</span></span>$t</p>';
@@ -195,7 +196,6 @@ void main() {
     expect(a.blocks.map((b) => b.pid), [1, 2, 3, 4, 5, 6, 7, 8, 9], reason: 'highlights in it stay where they are');
     expect(of(a), [('One', 'ordered', 0), ('Under one', 'ordered', 1), ('And one more', 'ordered', 1), ('Two', 'ordered', 0), ('Under two', 'ordered', 1), ('A dot', 'bullet', 0), ('A dot under it', 'bullet', 1), ('In none', null, 0), ('By its style', 'bullet', 0)]);
     expect(of(Article.read(1, '<body><ol><li>One<ol><li>Under it</li></ol></li><li>Two</li></ol></body>', from: '')), [('One', 'ordered', 0), ('Under it', 'ordered', 1), ('Two', 'ordered', 0)]);
-    // After a dot a list would begin at one again, so there the numbers are words.
-    expect(of(Article.read(1, '<body><ol><li>One<ul><li>Under it</li></ul></li><li>Two</li></ol></body>', from: '')), [('1. One', null, 0), ('Under it', 'bullet', 1), ('2. Two', null, 0)]);
+    expect(of(Article.read(1, '<body><ol><li>One<ul><li>Under it</li></ul></li><li>Two</li></ol></body>', from: '')), [('One', 'ordered', 0), ('Under it', 'bullet', 1), ('Two', 'ordered', 0)]);
   });
 }
