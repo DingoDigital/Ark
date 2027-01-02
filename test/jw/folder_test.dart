@@ -60,7 +60,8 @@ void main() {
       ..writeAsStringSync('x');
     final packages = '${root.path}/Packages', deep = made('$packages/WatchtowerBible.JWLibrary_x/LocalCache/Local/org.jw/library/data/UserData/userData.db');
     made('$packages/Another.App_x/LocalCache/userData.db');
-    expect(jwFolders(packages).map((f) => f.path), [deep.path]);
+    String plain(File f) => f.path.replaceAll(r'\', '/'); // as Windows has them too
+    expect(jwFolders(packages).map(plain), [plain(deep)]);
     made('${far.path}/LocalState/UserData/userData.db');
     Link('$packages/WatchtowerBible.Moved_x').createSync(far.path);
     expect(jwFolders(packages).length, 2);
@@ -75,7 +76,7 @@ void main() {
       Directory('$app/LocalState/Publications/abc_$i').createSync(recursive: true);
     }
     File('$app/LocalState/store/main.db')..createSync(recursive: true)..writeAsStringSync('1234');
-    final said = jwLook(packages).join('\n');
+    final said = jwLook(packages).join('\n').replaceAll(r'\', '/');
     expect(said, allOf(contains('LocalState/Publications: 20 folders'), contains('main.db, 4'), isNot(contains('abc_1')), isNot(contains('someone'))));
     expect(jwLook('${root.path}/nowhere').single, contains('no Packages folder'));
   });
