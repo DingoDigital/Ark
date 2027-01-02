@@ -152,7 +152,7 @@ class TestSound extends Sound {
   bool may = true;
 
   /// A microphone that takes its time.
-  Completer<void>? slow;
+  Completer<void>? slow, ends;
   final did = <String>[];
   @override
   Future<bool> allowed() async => may;
@@ -175,7 +175,11 @@ class TestSound extends Sound {
   }
 
   @override
-  Future<void> stop() async => File(_path!).writeAsBytesSync([1, 2, 3, 4]);
+  Future<void> stop() async {
+    await ends?.future;
+    File(_path!).writeAsBytesSync([1, 2, 3, 4]);
+  }
+
   @override
   Future<double> level() async => .5;
   @override

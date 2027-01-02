@@ -88,4 +88,28 @@ void main() {
     expect(fileName(' .. '), 'No title');
     expect(fileName('x' * 300).length, 80);
   });
+
+  testWidgets('on paper a row that is taller than a page goes on over the next ones, and a caption is whole', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false);
+    await t.runAsync(() async {
+      final p = await ark.addPicture(madeUpPicture(900, 520));
+      final rich = Rich.ops([{'insert': p.says('A caption of many made-up words ' * 9).sized('small').op}, {'insert': '\n'}, {'insert': TablePart([['Short', 'made-up words that go on ' * 260]]).op}, {'insert': '\n'}]);
+      final pdf = await asPdf(await give(ark, 'A table', rich)), s = latin1.decode(pdf);
+      expect(RegExp(r'/Type ?/Page\b').allMatches(s).length, greaterThan(2));
+      for (final m in RegExp(r'stream\r?\n').allMatches(s)) {
+        final end = s.indexOf('endstream', m.end);
+        final List<int> raw;
+        try {
+          raw = zlib.decode(pdf.sublist(m.end, end));
+        } catch (_) {
+          continue;
+        }
+        final page = latin1.decode(raw);
+        if (!page.contains(' re S') && !page.contains('BT')) continue;
+        for (final r in RegExp(r'^([\d.-]+) ([\d.-]+) ([\d.-]+) ([\d.-]+) re S', multiLine: true).allMatches(page)) {
+          expect(double.parse(r[2]!), greaterThan(40), reason: 'on the paper');
+        }
+      }
+    });
+  });
 }

@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:ark/ark.dart';
+import 'package:ark/parts.dart';
 import 'package:ark/points.dart';
 import 'package:ark/rich.dart';
 import 'package:ark/talk.dart';
@@ -9,6 +13,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'inside_test.dart' show madeUpPicture;
 import 'try_ark.dart';
 
 /// On the platform: whatever happens to the device, the next words are where
@@ -236,5 +241,184 @@ void main() {
     await settle(t);
     expect(find.textContaining('Not on this device'), findsNothing);
     await leave(t);
+  });
+
+  String said(WidgetTester t) => [for (final x in t.widgetList<Text>(find.descendant(of: find.byType(TalkPage), matching: find.byType(Text)))) x.data ?? ''].join('|');
+  Map<String, Object?> kept(Ark ark, String name) => jsonDecode(ark.choice('$name talk', '{}')) as Map<String, Object?>;
+
+  /// As if it had been going for [gone] seconds and the device gave up.
+  Future<void> stopped(WidgetTester t, Ark ark, int gone, {String point = 'Point 3'}) => t.runAsync(() async {
+        await ark.choose('talk last', 'talk');
+        await ark.choose('talk now talk', jsonEncode({'gone': gone, 'left': DateTime.now().millisecondsSinceEpoch - 60000, 'spent': [0, 240, gone - 240, 0, 0, 0, 0, 0, 0], 'points': ['', for (var n = 1; n <= 8; n++) 'Point $n'], 'spot': null, 'began': 77}));
+      });
+
+  testWidgets('the device gave up in the middle: one tap on Home, and the clock and its points go on', (t) async {
+    final ark = await start(t, const Size(390, 844));
+    await stopped(t, ark, 600);
+    await settle(t);
+    expect(find.text('Your talk stopped at 10:00'), findsOneWidget);
+    await t.tap(find.byKey(const ValueKey('talk waiting')));
+    await settle(t, until: () => find.byTooltip('Stop the clock').evaluate().isNotEmpty);
+    expect(said(t), contains('10:0'));
+    await leave(t);
+    expect((kept(ark, 'talk now')['gone'], kept(ark, 'talk now')['began']), (600, 77));
+  });
+
+  testWidgets('the large button goes on as well, and only From the start begins anew', (t) async {
+    final ark = await start(t, const Size(390, 844));
+    await stopped(t, ark, 600);
+    await give(t, ark);
+    await t.tap(find.byTooltip('Start the clock'));
+    await settle(t);
+    expect(said(t), contains('10:0'));
+    await leave(t);
+    await give(t, ark);
+    await t.tap(find.text('From the start'));
+    await settle(t);
+    await t.tap(find.byTooltip('Start the clock'));
+    await settle(t);
+    expect(said(t), contains('0:0'));
+    expect(said(t), isNot(contains('10:0')));
+    await leave(t);
+  });
+
+  testWidgets('a point he goes to is the one, also when all of them are in sight', (t) async {
+    final short = Rich.ops([for (final n in ['One', 'Two', 'Three']) ...[{'insert': '$n (1 min)'}, {'insert': '\n', 'attributes': {'header': 2}}, {'insert': 'A few words.\n'}]]);
+    final ark = await start(t, const Size(1280, 800), rich: short);
+    await give(t, ark);
+    Finder now(String n) => find.descendant(of: find.byType(Pill), matching: find.text(n));
+    expect(now('One'), findsOneWidget);
+    await t.tap(now('One'));
+    await settle(t);
+    await t.tap(find.text('Two').last);
+    await settle(t);
+    expect(now('Two'), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.pageDown); // the page can't go further: the next point
+    await settle(t);
+    expect(now('Three'), findsOneWidget);
+    await leave(t);
+  });
+
+  testWidgets('under a picture the page waits, and the remote closes the picture', (t) async {
+    final ark = await start(t, const Size(390, 844));
+    await t.runAsync(() async {
+      final p = await ark.addPicture(madeUpPicture(900, 520));
+      final r = Rich([...Rich.ops([{'insert': p.op}, {'insert': '\n'}]).lines, ...talk().lines]);
+      await ark.savePage('talk', text: r.text, rich: r.kept);
+      await ark.choose('talk rolls', 15);
+    });
+    await give(t, ark);
+    await t.tap(find.byTooltip('Start the clock'));
+    await t.pump(const Duration(milliseconds: 100));
+    await t.tapAt(t.getCenter(find.descendant(of: find.byType(TalkPage), matching: find.byType(ClipRRect)).first));
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byType(InteractiveViewer), findsOneWidget);
+    final at = page(t).offset;
+    for (var i = 0; i < 30; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(page(t).offset, at);
+    await t.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    for (var i = 0; i < 10; i++) {
+      await t.pump(const Duration(milliseconds: 60));
+    }
+    expect(find.byType(InteractiveViewer), findsNothing);
+    expect(page(t).offset, lessThan(at + 60), reason: 'the same place');
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    await leave(t);
+  });
+
+  test('all the minutes in the title aren\'t counted once more', () {
+    Rich r(List<(int, String)> all) => Rich.ops([for (final (h, t) in all) ...[{'insert': t}, {'insert': '\n', if (h > 0) 'attributes': {'header': h}}]]);
+    List<(String, double?)> of(Rich r) => [for (final p in pointsOf(r)) (p.name, p.minutes)];
+    expect(of(r(const [(1, 'A talk (30 min.)'), (2, 'One (10 min)'), (0, 'a'), (2, 'Two (20 min)'), (0, 'b')])), [('', null), ('One', 10.0), ('Two', 20.0)]);
+    expect(of(r(const [(1, 'Start (3 min.)'), (2, 'One (10 min)'), (0, 'a'), (2, 'Two (20 min)'), (0, 'b')])), [('Start', 3.0), ('One', 10.0), ('Two', 20.0)]);
+  });
+
+  testWidgets('without a Bible on the device it says so before the talk', (t) async {
+    final ark = await open(t, const Size(390, 844), samples: false, native: TestNative()..phone = true);
+    await t.runAsync(() => ark.savePage('talk', title: 'A talk', text: 'See Romans 12:2.', rich: Rich.plain('See Romans 12:2.').kept));
+    await give(t, ark);
+    expect(find.textContaining('no Bible on this device'), findsOneWidget);
+    await leave(t);
+  });
+
+  testWidgets('a wrong tap on the flag loses nothing, and what it took can be seen again', (t) async {
+    final ark = await start(t, const Size(1280, 800));
+    await stopped(t, ark, 600);
+    await give(t, ark);
+    await t.tap(find.text('Go on'));
+    await settle(t);
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    for (final (button, gone) in const [('Go on', true), ('Done', false)]) {
+      await t.tap(find.byTooltip('Finish'));
+      await settle(t);
+      await t.tap(find.text(button));
+      await settle(t);
+      if (!gone) break;
+      expect(said(t), contains('10:0'));
+      await t.tap(find.byTooltip('Stop the clock'));
+      await settle(t);
+    }
+    expect(find.byType(TalkPage), findsNothing);
+    expect(jsonDecode(ark.choice('talk times talk', '[]')) as List, hasLength(1), reason: 'the same talk once');
+    await give(t, ark);
+    await t.tap(find.byTooltip('Letters, time and recording'));
+    await settle(t);
+    await t.tap(find.text('The last time'));
+    await settle(t);
+    expect(find.text('10:00'), findsWidgets);
+    await t.tap(find.text('Done'));
+    await settle(t);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    await leave(t);
+  });
+
+  testWidgets('recorded: the times come at once while it is put away, and a microphone that goes by itself is said', (t) async {
+    final sound = TestSound(), ark = await open(t, const Size(1280, 800), samples: false, bible: true, sound: sound, native: TestNative()..phone = true), r = talk();
+    await t.runAsync(() => ark.savePage('talk', title: 'A made-up talk', text: r.text, rich: r.kept));
+    await give(t, ark);
+    Future<void> record() async {
+      await t.tap(find.byTooltip('Letters, time and recording'));
+      await settle(t);
+      await t.tap(find.text('Record it'));
+      await settle(t);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      await t.tap(find.byTooltip('Start the clock'));
+      await settle(t, until: () => find.byIcon(Icons.fiber_manual_record_rounded).evaluate().isNotEmpty);
+    }
+
+    await record();
+    // As when a call takes the microphone.
+    ark.tape.stop().ignore();
+    await settle(t, until: () => find.textContaining('The recording stopped').evaluate().isNotEmpty);
+    expect(find.byIcon(Icons.fiber_manual_record_rounded), findsNothing);
+    expect(find.textContaining('The recording stopped by itself'), findsOneWidget);
+    expect(find.byTooltip('Stop the clock'), findsOneWidget, reason: 'the talk goes on');
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    await t.tap(find.byTooltip('Finish'));
+    await settle(t);
+    await t.tap(find.text('Once more'));
+    await settle(t);
+    await t.tap(find.byTooltip('Start the clock'));
+    await settle(t, until: () => find.byIcon(Icons.fiber_manual_record_rounded).evaluate().isNotEmpty);
+    await t.tap(find.byTooltip('Stop the clock'));
+    await settle(t);
+    final slow = sound.ends = Completer<void>();
+    await t.tap(find.byTooltip('Finish'));
+    await settle(t, until: () => find.text('Saving the recording…').evaluate().isNotEmpty);
+    expect(find.text('Saving the recording…'), findsOneWidget);
+    slow.complete();
+    await settle(t, until: () => find.text('The recording is in Audio.').evaluate().isNotEmpty);
+    expect(ark.records.everyone('audio'), hasLength(2));
+    await t.tap(find.text('Done'));
+    await settle(t);
   });
 }

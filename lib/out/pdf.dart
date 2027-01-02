@@ -97,7 +97,11 @@ class _Paper {
       if (y + big * 1.3 + line * 2 > _low) _turn();
     }
     // With what lies free, a paragraph begins where that still fits.
-    final free = [for (final b in l.beside) (b, _wide * (b.w ?? _own(b.part)), _tall(b.part, _wide * (b.w ?? _own(b.part))))];
+    final free = [for (final b in l.beside) if (!_over(b)) (b, _wide * (b.w ?? _own(b.part)), _tall(b.part, _wide * (b.w ?? _own(b.part))))];
+    // What is taller than a page can't lie free on it.
+    for (final b in l.beside) {
+      if (_over(b)) _part(b.part, _edge, _wide);
+    }
     if (y > _edge && free.any((f) => y + f.$1.y * line + f.$3 > _low)) _turn();
     for (final (b, w, h) in free) {
       final x = _edge + min(b.x * _wide, _wide - w), top = max(_edge, min(y + b.y * line, _low - h)), was = y;
@@ -131,6 +135,8 @@ class _Paper {
     y += l.head > 0 ? size * .15 : size * .1;
   }
 
+  bool _over(Beside b) => b.part is GTable && _tall(b.part, _wide * (b.w ?? _own(b.part))) > _low - _edge;
+
   /// How wide something is that has no width of its own.
   double _own(GPart p) => switch (p) {
         GPicture(:final share) => share,
@@ -138,7 +144,7 @@ class _Paper {
         GWords(:final bit) => min(1, (_words([bit], size).fold(0.0, (n, w) => n + w.width + w.gap) + size * 1.4) / _wide),
       };
   double _tall(GPart p, double w) => switch (p) {
-        GPicture() => w * p.h / p.w + (p.caption.isEmpty ? 0 : size * 1.35),
+        GPicture() => w * p.h / p.w + (p.caption.isEmpty ? 0 : size * (.3 + 1.05 * _caption(p, w).length)),
         GTable() => _rows(p, w).fold(0.0, (n, r) => n + r.$2),
         GWords() => size * 1.9,
       };
@@ -151,21 +157,27 @@ class _Paper {
         if (tall > most) (wide, tall) = (wide * most / tall, most);
         if (!free) {
           y += size * .5;
-          if (y + tall + (p.caption.isEmpty ? 0 : size * 1.4) > _low) _turn();
+          if (y + tall + (p.caption.isEmpty ? 0 : size * (.4 + 1.05 * _caption(p, max(wide, size * 9)).length)) > _low) _turn();
         }
         final n = _pictures.putIfAbsent(p.file, () => (_pictures.length + 1, p)).$1;
         page.writeln('q ${_n(wide)} 0 0 ${_n(tall)} ${_n(x)} ${_n(_h - y - tall)} cm /P$n Do Q');
         y += tall;
         if (p.caption.isNotEmpty) {
-          final words = _words([Bit(p.caption, italic: true, ink: '6E6880')], size * .82);
-          _write(_cut(words, wide), x, y + size * 1.05, 0);
-          y += size * 1.35;
+          for (final line in _caption(p, max(wide, size * 9))) {
+            _write(line, x, y + size * 1.05, 0);
+            y += size * 1.05;
+          }
+          y += size * .3;
         }
         if (!free) y += size * .5;
       case GTable():
         final cols = p.rows.first.length, each = w / cols;
         if (!free) y += size * .4;
         for (final (i, (cells, tall)) in _rows(p, w).indexed) {
+          if (!free && tall > _low - _edge) {
+            _long(cells, x, each, size);
+            continue;
+          }
           if (!free && y > _edge && y + tall > _low) _turn();
           if (i == 0 && p.head) page.writeln('${_rgb('EFEAF8')} rg ${_n(x)} ${_n(_h - y - tall)} ${_n(w)} ${_n(tall)} re f');
           page.writeln('${_rgb('BBB5C9')} RG .6 w');
@@ -183,6 +195,31 @@ class _Paper {
         if (!p.bit.bubble) _round(x, y, w, size * 1.7);
         _write(words, x + size * (p.bit.bubble ? .25 : .7), y + size * 1.2, 0);
         y += size * 1.9;
+    }
+  }
+
+  List<List<_Word>> _caption(GPicture p, double w) => _broken(_words([Bit(p.caption, italic: true, ink: '6E6880')], size * .82), w);
+
+  /// A row that is taller than a page goes on over the next ones.
+  void _long(List<List<List<_Word>>> cells, double x, double each, double size) {
+    final most = cells.fold(0, (n, c) => max(n, c.length));
+    for (var from = 0; from < most;) {
+      var n = (_low - y - size * .6) ~/ (size * 1.25);
+      if (n < min(3, most - from)) {
+        _turn();
+        n = (_low - y - size * .6) ~/ (size * 1.25);
+      }
+      n = min(n, most - from);
+      final tall = n * size * 1.25 + size * .6;
+      page.writeln('${_rgb('BBB5C9')} RG .6 w');
+      for (final (c, lines) in cells.indexed) {
+        page.writeln('${_n(x + c * each)} ${_n(_h - y - tall)} ${_n(each)} ${_n(tall)} re S');
+        for (final (k, line) in lines.skip(from).take(n).indexed) {
+          _write(line, x + c * each + size * .4, y + size * (1.2 + k * 1.25), 0);
+        }
+      }
+      y += tall;
+      from += n;
     }
   }
 
