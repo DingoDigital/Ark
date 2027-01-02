@@ -1,3 +1,5 @@
+import 'dart:math' show max;
+
 import 'package:flutter/material.dart';
 
 import 'answer.dart';
@@ -15,6 +17,7 @@ import 'reader/article.dart';
 import 'reader/quote.dart';
 import 'reader/shelf.dart';
 import 'reading.dart';
+import 'spot.dart';
 import 'study.dart';
 import 'writing.dart' show openJot;
 
@@ -121,9 +124,57 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
   final _open = <bool, String?>{};
   final _keys = <String, GlobalKey>{};
 
+  // At the meeting: the same words stay in front when the device is turned, and
+  // each part is one tap away.
+  final _scroll = ScrollController(), _view = GlobalKey(), _now = ValueNotifier(0), _told = <String>{};
+  List<Part> get _parts => _got[_mid]?.parts ?? const [];
+  late final _places = Places(scroll: _scroll, view: _view, names: () => [for (final p in _parts) p.key], key: (i) => _keys[_parts[i].key] ??= GlobalKey());
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _places.fits(context);
+  }
+
+  @override
+  void dispose() {
+    ark.awake.long(this, null);
+    final podium = ark.podium;
+    WidgetsBinding.instance.addPostFrameCallback((_) => podium.set(null, 0));
+    _scroll.dispose();
+    _now.dispose();
+    super.dispose();
+  }
+
+  /// Another page of the four: it opens where it was left.
+  void _turn(VoidCallback f) {
+    setState(f);
+    _stay();
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _look() : null);
+  }
+
+  void _look() {
+    if (_scroll.positions.length != 1 || _parts.isEmpty) return;
+    _places.moved();
+    _now.value = _scroll.position.extentAfter < 1 && _scroll.offset > 0 ? max(_places.at(), _places.at(_scroll.position.viewportDimension * .5)) : _places.at(90);
+  }
+
+  /// A meeting takes two hours, in which nobody may touch it for long.
+  void _stay() {
+    ark.awake.long(this, _reading ? const Duration(hours: 2) : null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? ark.podium.set(_reading ? ark.letters * 1.3 : null, 0) : null);
+  }
+
+  void _to(int i) {
+    final c = _keys[_parts[i].key]?.currentContext;
+    if (c != null) Scrollable.ensureVisible(c, alignment: .01, duration: takes(context, 260), curve: Curves.easeInOutCubic).ignore();
+  }
+
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_look);
+    _stay();
     _get();
   }
 
@@ -179,16 +230,18 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
           final look = Look.of(context), g = _got[_mid], day = prep.day(_mid);
           return Scaffold(
             appBar: AppBar(title: Whole(Text(_reading ? 'At the meeting' : 'Prepare')), actions: [
-              IconButton(tooltip: _reading ? 'Back to preparing' : 'Large, for at the meeting', isSelected: _reading, icon: Icon(_reading ? Icons.edit_note_rounded : Icons.format_size_rounded), onPressed: g == null ? null : () => setState(() => _reading = !_reading)),
+              IconButton(tooltip: _reading ? 'Back to preparing' : 'Large, for at the meeting', isSelected: _reading, icon: Icon(_reading ? Icons.edit_note_rounded : Icons.format_size_rounded), onPressed: g == null ? null : () => _turn(() => _reading = !_reading)),
               const SizedBox(width: 10),
             ]),
+            bottomNavigationBar: _reading && g != null && g.parts.length > 2 ? _strip(look, g) : null,
             body: Center(
               child: ConstrainedBox(
+                key: _view,
                 constraints: const BoxConstraints(maxWidth: 760),
                 // A page of its own for each, so both stay where they were.
-                child: ListView(key: PageStorageKey((_mid, _reading)), padding: const EdgeInsets.fromLTRB(14, 4, 14, 40), children: [
+                child: SingleChildScrollView(key: PageStorageKey((_mid, _reading)), controller: _scroll, padding: const EdgeInsets.fromLTRB(14, 4, 14, 40), child: Column( crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Segments<bool>(all: const [(true, 'Midweek', null), (false, 'Weekend', null)], chosen: _mid, onPick: (m) {
-                    setState(() => _mid = m);
+                    _turn(() => _mid = m);
                     _get();
                   }),
                   if (g == null)
@@ -218,7 +271,7 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
                       _reading ? _read(context, g, p) : _part(context, g, p),
                     ],
                   ],
-                ]),
+                ])),
               ),
             ),
           );
@@ -280,7 +333,7 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
     );
   }
 
-  Widget _block(BuildContext context, Article a, Block b, Place at, int doc) {
+  Widget _block(BuildContext context, Article a, Block b, Place at, int doc, {double? size}) {
     final look = Look.of(context);
     if (b.kind == BlockKind.answer) return Padding(padding: const EdgeInsets.only(bottom: 12), child: AnswerBox(key: ValueKey((doc, b.box)), ark: ark, at: at, box: b.box, title: a.title));
     if (b.kind == BlockKind.picture || b.text.trim().isEmpty) return const SizedBox.shrink();
@@ -291,7 +344,7 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
         block: linked(b, [for (final (i, r) in all.indexed) (start: r.start, end: r.end, link: 'ref-$i')]),
         marks: [for (final m in ark.study.inDocuments[doc] ?? const <Mark>[]) if (b.pid != null && m.verse == b.pid) m],
         count: ark.counting.count,
-        style: TextStyle(fontFamily: ark.face, fontSize: ark.letters * (small ? .82 : .95), height: 1.5, color: small ? look.quiet : look.ink, letterSpacing: 0),
+        style: TextStyle(fontFamily: ark.face, fontSize: (size ?? ark.letters * .95) * (small ? .86 : 1), height: 1.5, color: small ? look.quiet : look.ink, letterSpacing: 0),
         onLink: (l) {
           if (l.startsWith('ref-')) return Go.of(context).open(all[int.parse(l.substring(4))].to);
           if (a.refs[l] case final PubCite r) return Go.of(context).quote(r);
@@ -317,19 +370,115 @@ class _PreparePageState extends State<PreparePage> with KeepsAwake {
     );
   }
 
+  static String _number(Part p) => RegExp(r'^\d{1,2}(?:\s*[-–,]\s*\d{1,2})*').firstMatch(p.title)?[0]?.replaceAll(' ', '') ?? '•';
+
+  /// Every part under a thumb: coloured where something was written, with a ring
+  /// around the one that's in front.
+  Widget _strip(Look look, ({Meeting meeting, Article article, List<Part> parts, int language}) g) => Material(
+        key: const ValueKey('parts'),
+        color: look.some,
+        child: SafeArea(
+          top: false,
+          child: SizedBox(
+            height: 58,
+            child: ValueListenableBuilder(
+              valueListenable: _now,
+              builder: (context, now, _) => _Strip(now: now, children: [
+                for (final (i, p) in g.parts.indexed)
+                  () {
+                    final full = _said(g.meeting.document, p).isNotEmpty || _notes(g.meeting.document, p).isNotEmpty;
+                    return Semantics(
+                      button: true,
+                      selected: i == now,
+                      label: p.title,
+                      excludeSemantics: true,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+                        child: Material(
+                          color: full ? look.fill : look.card,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(width: 3, color: i == now ? look.ink : Colors.transparent)),
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(14),
+                            onTap: () => _to(i),
+                            child: ConstrainedBox(constraints: const BoxConstraints(minWidth: 46), child: Padding(padding: const EdgeInsets.symmetric(horizontal: 9), child: Center(widthFactor: 1, child: Text(_number(p), style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: full ? Colors.white : look.ink, fontFeatures: const [FontFeature.tabularFigures()]))))),
+                          ),
+                        ),
+                      ),
+                    );
+                  }(),
+              ]),
+            ),
+          ),
+        ),
+      );
+
+  List<String> _said(int doc, Part p) => [for (final b in p.boxes) for (final a in ark.study.answers[doc] ?? const <Answer>[]) if (a.box == b && !a.tick && a.text.trim().isNotEmpty) a.text.trim()];
+
   /// At the meeting: the part, and what he wrote for it, to read from a distance.
+  /// A tap on it brings its words and what was highlighted in them.
   Widget _read(BuildContext context, ({Meeting meeting, Article article, List<Part> parts, int language}) g, Part p) {
     final look = Look.of(context), doc = g.meeting.document, size = ark.letters * 1.3, notes = _notes(doc, p);
-    final said = [for (final b in p.boxes) for (final a in ark.study.answers[doc] ?? const <Answer>[]) if (a.box == b && !a.tick && a.text.trim().isNotEmpty) a.text.trim()];
+final said = _said(doc, p), told = _told.contains(p.key), at = _at(g);
     return Padding(
+      key: _keys[p.key] ??= GlobalKey(),
       padding: const EdgeInsets.fromLTRB(8, 14, 8, 10),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Text(p.minutes == null ? p.title : '${p.title} (${p.minutes} min)', style: TextStyle(fontFamily: serif, fontSize: size * .82, height: 1.3, fontWeight: FontWeight.w700, color: said.isEmpty && notes.isEmpty ? look.quiet : look.accent)),
+        Semantics(
+          expanded: told,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () => setState(() => told ? _told.remove(p.key) : _told.add(p.key)),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Text(p.minutes == null ? p.title : '${p.title} (${p.minutes} min)', style: TextStyle(fontFamily: serif, fontSize: size * .82, height: 1.3, fontWeight: FontWeight.w700, color: said.isEmpty && notes.isEmpty ? look.quiet : look.accent))),
+              Padding(padding: const EdgeInsets.fromLTRB(8, 4, 0, 0), child: AnimatedRotation(turns: told ? .5 : 0, duration: takes(context, 200), child: Icon(Icons.expand_more_rounded, color: look.quiet))),
+            ]),
+          ),
+        ),
+        Morph(child: !told ? const SizedBox(width: double.infinity) : Padding(padding: const EdgeInsets.only(top: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final b in p.blocks) if (b.kind != BlockKind.answer && !Part.only(b)) _block(context, g.article, b, at, doc, size: size * .9)]))),
         for (final t in said) Padding(padding: const EdgeInsets.only(top: 6), child: Cited(t, style: TextStyle(fontFamily: ark.face, fontSize: size, height: 1.45, color: look.ink))),
         for (final n in notes) Padding(padding: const EdgeInsets.only(top: 8), child: NoteText(note: n, from: false, face: ark.face, size: size)),
       ]),
     );
   }
+}
+
+/// The parts in a row; the one in front comes to the middle by itself.
+class _Strip extends StatefulWidget {
+  const _Strip({required this.now, required this.children});
+  final int now;
+  final List<Widget> children;
+  @override
+  State<_Strip> createState() => _StripState();
+}
+
+class _StripState extends State<_Strip> {
+  late final _keys = <int, GlobalKey>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _middle();
+  }
+
+  @override
+  void didUpdateWidget(_Strip old) {
+    super.didUpdateWidget(old);
+    if (old.now != widget.now) _middle();
+  }
+
+  void _middle() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        final c = mounted ? _keys[widget.now]?.currentContext : null;
+        if (c != null) Scrollable.ensureVisible(c, alignment: .5, duration: takes(c, 200), curve: Curves.easeOutCubic).ignore();
+      });
+
+  @override
+  Widget build(BuildContext context) => Center(
+        child: SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          child: Row(children: [for (final (i, c) in widget.children.indexed) KeyedSubtree(key: _keys[i] ??= GlobalKey(), child: c)]),
+        ),
+      );
 }
 
 /// On Home on the day itself, before anything else.

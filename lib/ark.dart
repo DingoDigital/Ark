@@ -47,6 +47,7 @@ import 'daily.dart';
 import 'reminder.dart';
 import 'catching.dart';
 import 'copies.dart';
+import 'podium.dart';
 import 'study.dart';
 import 'recount.dart';
 import 'taking_out.dart' show clearTakenOut;
@@ -1799,6 +1800,8 @@ class Ark extends ChangeNotifier {
 
   /// How large the floating boxes are, and the words in them.
   double get boxScale => choice('box scale', 1.0).clamp(.75, 2.0);
+  final podium = Podium();
+  double get boxLetters => max(letters * .95 * boxScale, (podium.letters ?? 0) * .9);
   bool get notesBeside => choice('beside', true);
 
   /// Notes in a chapter or article, or only its text.

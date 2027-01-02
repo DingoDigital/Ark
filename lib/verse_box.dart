@@ -195,7 +195,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
     final noted = {for (final p in pickAll) if (p.id > 0 && p.notes.isNotEmpty) p.id: p.notes.first.colour};
     return [
       for (final (i, v) in text.entries.indexed) ...[
-        if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.letters * .68 * widget.ark.boxScale, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t), decoration: noted.containsKey(v.key) ? TextDecoration.underline : null, decorationColor: noted[v.key] == 0 ? look.accent : look.dot(noted[v.key] ?? 0), decorationThickness: 3)),
+        if (v.key > 0) TextSpan(text: '${v.key}\u00a0', style: TextStyle(fontFamily: round, fontSize: widget.ark.boxLetters * .715, fontWeight: FontWeight.w800, color: c.has(v.key) ? look.accent : Color.lerp(look.quiet.withValues(alpha: .5), look.accent, t), decoration: noted.containsKey(v.key) ? TextDecoration.underline : null, decorationColor: noted[v.key] == 0 ? look.accent : look.dot(noted[v.key] ?? 0), decorationThickness: 3)),
         switch ('${v.value}${i == text.length - 1 ? '' : v.value.contains('\n') || v.key == 0 ? '\n' : ' '}') {
           // Only its a or b: the rest is as faint as the other verses.
           final said when _half(v) != null => TextSpan(children: [for (final (a, b, on) in [(0, _half(v)!.$1, false), (_half(v)!.$1, _half(v)!.$2, true), (_half(v)!.$2, said.length, false)]) TextSpan(text: said.substring(a, b), style: TextStyle(color: on ? look.ink : faint))]),
@@ -258,7 +258,7 @@ class _VerseBoxState extends State<VerseBox> with SingleTickerProviderStateMixin
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), ark = widget.ark, c = widget.cite, bible = ark.boxBible, text = bible?.chapter(c.book, c.chapter);
-    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95 * ark.boxScale, height: 1.5, color: look.ink, letterSpacing: 0), scale = MediaQuery.textScalerOf(context);
+    final style = TextStyle(fontFamily: ark.face, fontSize: ark.boxLetters, height: 1.5, color: look.ink, letterSpacing: 0), scale = MediaQuery.textScalerOf(context);
     final empty = text != null && text.isEmpty;
     if (text != null && !empty) {
       pickAll = _verses(text);
@@ -657,7 +657,7 @@ class _PubBoxState extends State<PubBox> with SingleTickerProviderStateMixin, Pi
   @override
   Widget build(BuildContext context) {
     final look = Look.of(context), ark = widget.ark, c = widget.cite, q = _got, doc = q == null ? c.document : q.loose ? null : q.document;
-    final style = TextStyle(fontFamily: ark.face, fontSize: ark.letters * .95 * ark.boxScale, height: 1.5, color: look.ink, letterSpacing: 0);
+    final style = TextStyle(fontFamily: ark.face, fontSize: ark.boxLetters, height: 1.5, color: look.ink, letterSpacing: 0);
     final own = isOwnPlace(c.publication), named = q == null ? publicationName(c.publication) : [if (publicationName(c.publication).startsWith('Publication "')) q.publication else publicationName(c.publication), if (q.title.isNotEmpty) q.title].join(', ');
     if (q != null) _passages(q);
     Widget words(BuildContext context, Block b) {

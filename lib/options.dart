@@ -362,6 +362,19 @@ List<Object?> noteOptions(BuildContext context, Ark ark, Note n, {VoidCallback? 
   ];
 }
 
+/// A study of its own with the same in it, such as last year's talk to begin
+/// this year's with. What was set for giving it goes along.
+Future<void> copyStudy(BuildContext context, Ark ark, Leaf p) async {
+  final go = Go.of(context), id = Ark.newId();
+  await ark.savePage(id, title: p.title.trim().isEmpty ? '' : '${p.title.trim()} (copy)', text: p.text, rich: p.rich.kept, section: p.section, add: p.tags.toSet());
+  for (final what in const ['talk points', 'talk long']) {
+    if (ark.choice<Object>('$what ${p.id}', '') case final had when had != '') await ark.choose('$what $id', had);
+  }
+  if (!context.mounted) return;
+  go.page(ark.study.page(id), id: id);
+  say(context, 'This is the copy.');
+}
+
 /// And with a study or sticky note.
 List<Object?> leafOptions(BuildContext context, Ark ark, Leaf p, {VoidCallback? open, VoidCallback? changed}) {
   final go = Go.of(context);
@@ -390,6 +403,7 @@ List<Object?> leafOptions(BuildContext context, Ark ark, Leaf p, {VoidCallback? 
       });
       changed?.call();
     }),
+    if (!p.sticky) Opt(Icons.file_copy_outlined, 'Make a copy', () => copyStudy(context, ark, p)),
     Opt(Icons.copy_rounded, 'Copy the words', () => copyWords(context, [if (p.title.isNotEmpty) p.title, if (p.plain.isNotEmpty) p.plain].join('\n'))),
     Opt(Icons.ios_share_rounded, 'Print or share', () => shareLeaf(context, ark, p)),
     Opt(Icons.history_rounded, 'Earlier versions', () => _versions(context, ark, 'page', p.id)),

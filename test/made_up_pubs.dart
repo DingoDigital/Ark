@@ -64,6 +64,17 @@ class MeetingShelf extends Shelf {
   Future<Article> article(Volume v, int id) async => Article.read(id, id == 501 ? studyPage : workbookPage);
 }
 
+/// A study with as many questions as a real one.
+class LongStudy extends MeetingShelf {
+  LongStudy(super.folder);
+  @override
+  Future<Article> article(Volume v, int id) async => id != 501
+      ? super.article(v, id)
+      : Article.read(id, '<html><body><p class="contextTtl" data-pid="1">ANY WEEK</p><h1 data-pid="3">How to Wait Long</h1>${[
+          for (var n = 1; n <= 20; n++) '${n == 5 ? '<h2 data-pid="200">WHILE WE WAIT</h2>' : ''}<p class="qu">$n. What is made-up question $n?</p><div class="gen-field"><textarea id="q$n"></textarea></div><p data-pid="${n + 10}"><span class="parNum" data-pnum="$n"></span>Paragraph $n says that a farmer waits. ${'He waits some more, and then a little longer. ' * 5}(Rom. 12:2)</p>',
+        ].join()}</body></html>');
+}
+
 /// A made-up PDF, written by hand: a heading and two paragraphs, one with a
 /// word broken over two lines; two columns; a page with only a drawing.
 Uint8List pdf() {

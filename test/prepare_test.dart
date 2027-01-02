@@ -59,4 +59,43 @@ void main() {
       expect(find.byType(Dashboard), findsOneWidget);
     });
   }
+
+  testWidgets('a study with twenty answers: each is one tap away, and turned over the same one stays', (t) async {
+    final ark = await open(t, phone, shelf: LongStudy.new, native: TestNative()..phone = true);
+    await t.runAsync(() async {
+      for (var n = 1; n <= 20; n++) {
+        if (n != 7) await ark.saveAnswer(const Place(symbol: 'w', issue: 20270100, document: 501), 'q$n', 'Answer $n: ${'made-up words to say ' * 4}');
+      }
+    });
+    openPrepare(t.element(find.byType(Dashboard)), ark, DateTime(2027, 1, 4), workbook: false, reading: true).ignore();
+    await settle(t, until: () => find.textContaining('Answer 1:', findRichText: true).evaluate().isNotEmpty);
+    expect(ark.podium.letters, ark.letters * 1.3, reason: 'a verse opened here is as large');
+    double y(String s) => t.getTopLeft(find.textContaining(s, findRichText: true, skipOffstage: false).first).dy;
+    Finder number(String n) => find.descendant(of: find.byKey(const ValueKey('parts')), matching: find.text(n));
+    await t.tap(number('6'));
+    await settle(t);
+    expect(y('Answer 6:'), inInclusiveRange(80, 260));
+    await t.ensureVisible(number('15'));
+    await settle(t);
+    await t.tap(number('15'));
+    await settle(t);
+    expect(y('Answer 15:'), inInclusiveRange(80, 260));
+    for (final s in const [Size(844, 390), phone, Size(1280, 800), phone]) {
+      t.view.physicalSize = s;
+      await settle(t);
+      expect(y('question 15'), inInclusiveRange(20, 220), reason: '$s');
+    }
+    // Nothing was written at the seventh: a tap brings its paragraph.
+    await t.ensureVisible(number('7'));
+    await settle(t);
+    await t.tap(number('7'));
+    await settle(t);
+    expect(find.textContaining('Paragraph 7 says', findRichText: true, skipOffstage: false), findsNothing);
+    await t.tap(find.text('7. What is made-up question 7?'));
+    await settle(t);
+    expect(y('Paragraph 7 says'), inInclusiveRange(80, 500));
+    await t.tap(find.byTooltip('Back to preparing'));
+    await settle(t);
+    expect(ark.podium.letters, isNull);
+  });
 }

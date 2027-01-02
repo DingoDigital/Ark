@@ -1,0 +1,109 @@
+// ignore_for_file: experimental_member_use
+import 'package:ark/pasted.dart';
+import 'package:ark/rich.dart';
+import 'package:ark/talk.dart';
+import 'package:ark/writing.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart';
+import 'package:flutter_quill/internal.dart' show ClipboardService, ClipboardServiceProvider;
+import 'package:flutter_test/flutter_test.dart';
+
+// Made-up outlines, as each program puts them on the clipboard.
+class Clip extends ClipboardService {
+  Clip(this.html);
+  final String? html;
+  @override Future<String?> getHtmlText() async => html;
+  @override Future<String?> getHtmlFile() async => null;
+  @override Future<String?> getMarkdownFile() async => null;
+  @override Future<Uint8List?> getImageFile() async => null;
+  @override Future<Uint8List?> getGifFile() async => null;
+  @override Future<void> copyImage(Uint8List b) async {}
+}
+
+const plain = 'A MADE-UP THEME\nINTRODUCTION (3 min.)\nOpen with a question about rain\nWHY WE WAIT (10 min.)\nFarmers wait for rain [Read Jas. 5:7]\n•\tPatience is learned (Prov. 14:29)\n\u2013\tIt takes time\no\tAnd help\n1. First numbered\n2. Second numbered\nCONCLUSION (2 min.)\nEnd with the theme\n';
+const fromPdf = 'A MADE-UP THEME \nINTRODUCTION (3 min.) \nOpen with a question about rain and the many people who wait for it \nevery year, and say what the theme has to do with it, so that all want to \nlisten. \n\uf0b7 Patience is learned, and it takes more than one try to learn it in the way \nthat a farmer does (Prov. 14:29) \nWHY WE WAIT (10 min.) \nFarmers wait for rain. \n';
+const word = '''<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0cm;font-size:11.0pt}</style></head><body lang=EN-US style='tab-interval:36.0pt'><!--StartFragment-->
+<h1><span style='font-family:"Calibri",sans-serif;color:#2F5496'>Introduction (3 min.)<o:p></o:p></span></h1>
+<p class=MsoNormal><span style='font-size:12.0pt;color:black;background:white'>Open with a question
+about rain<o:p></o:p></span></p>
+<p class=MsoNormal><o:p>&nbsp;</o:p></p>
+<p class=MsoNormal><b><span style='font-size:14.0pt'>WHY WE WAIT (10 min.)<o:p></o:p></span></b></p>
+<p class=MsoListParagraphCxSpFirst style='margin-left:36.0pt;text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>Patience is learned (Prov. 14:29)<o:p></o:p></p>
+<p class=MsoListParagraphCxSpLast style='margin-left:72.0pt;text-indent:-18.0pt;mso-list:l0 level2 lfo1'><![if !supportLists]><span style='font-family:"Courier New"'><span style='mso-list:Ignore'>o<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp; </span></span></span><![endif]>It takes time<o:p></o:p></p>
+<table class=MsoTable border=1><tr><td><p>Year</p></td><td><p>Rain</p></td></tr><tr><td><p>1</p></td><td><p>None</p></td></tr></table>
+<!--EndFragment--></body></html>''';
+const docs = '''<meta charset='utf-8'><b style="font-weight:normal;" id="docs-internal-guid-1"><h2 dir="ltr" style="line-height:1.38;margin-top:18pt"><span style="font-size:16pt;font-family:Arial;color:#000000;font-weight:400;white-space:pre-wrap;">Introduction (3 min)</span></h2><p dir="ltr"><span style="font-size:11pt;color:#000000;background-color:transparent;font-weight:400;">Open with a </span><span style="font-size:11pt;font-weight:700;">question</span><span style="font-size:11pt;font-weight:400;"> about rain</span></p><br /><ul style="margin-top:0"><li dir="ltr" style="list-style-type:disc" aria-level="1"><p dir="ltr" role="presentation"><span style="font-weight:400">Patience</span></p></li><ul><li dir="ltr" aria-level="2"><p dir="ltr" role="presentation"><span style="font-weight:400">Takes time</span></p></li></ul></ul></b>''';
+const web = '''<!--StartFragment--><h2 id="p4" data-pid="4" style="color: rgb(41, 41, 41); font-size: 20px;">WHILE WE WAIT</h2><p style="color: rgb(41,41,41); font-family: NotoSerif; background-color: rgb(255,255,255)">We keep <em>working</em>. (<a href="/en/wol/bc/r1/lp-e/1/0/0" class="b">Rom. 12:2</a>) Look!<br>Another line</p><!--EndFragment-->''';
+
+
+List<String> shown(Rich r) => [
+      for (final l in r.lines)
+        '${switch (l.block) { {'header': final int n} => '${'#' * n} ', {'list': 'bullet'} => '${'  ' * ((l.block['indent'] as int?) ?? 0)}* ', {'list': 'ordered'} => '1. ', _ => '' }}'
+            '${l.part != null ? 'TABLE ${(l.part! as TablePart).rows}' : l.pieces.map((p) => p.style.isEmpty ? p.text : '<${p.text}|${p.style.keys.join(',')}>').join()}',
+    ];
+
+void main() {
+  Future<Sheet> put(WidgetTester t, String had, TextSelection at, String words, [String? html, String home = 'talk']) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async => c.method == 'Clipboard.getData' ? {'text': words} : null);
+    ClipboardServiceProvider.setInstance(Clip(html));
+    final s = Sheet(Rich.plain(had), home: home);
+    s.control.updateSelection(at, ChangeSource.local);
+    await s.control.clipboardPaste();
+    await t.pump(const Duration(seconds: 1));
+    return s;
+  }
+
+  const middle = TextSelection.collapsed(offset: 7);
+
+  testWidgets('An outline from Word keeps its headings, points, list and table, not its letters', (t) async {
+    final s = await put(t, 'Before\n\nAfter', middle, 'x', word);
+    expect(shown(s.rich), [
+      'Before', '# Introduction (3 min.)', 'Open with a question about rain', '', '<WHY WE WAIT (10 min.)|bold>', //
+      '* Patience is learned (Prov. 14:29)', '  * It takes time', 'TABLE [[Year, Rain], [1, None]]', '', 'After',
+    ]);
+    expect([for (final p in pointsOf(s.rich)) (p.name, p.minutes)], [('', null), ('Introduction', 3.0), ('WHY WE WAIT', 10.0)]);
+    s.control.undo();
+    expect(s.rich.text, 'Before\n\nAfter', reason: 'one step back takes all of it out');
+    await t.pump(const Duration(seconds: 1));
+  });
+
+  testWidgets('In a note, which has no tables, they become lines', (t) async {
+    final s = await put(t, 'Before\n\nAfter', middle, 'x', word, '');
+    expect(shown(s.rich), containsAllInOrder(['Year, Rain', '1, None', 'After']));
+  });
+
+  testWidgets('From Google Docs: not everything bold, each line its own', (t) async {
+    expect(shown((await put(t, 'Before\n\nAfter', middle, 'x', docs)).rich), ['Before', '## Introduction (3 min)', 'Open with a< question|bold> about rain', '', '* Patience', '  * Takes time', 'After']);
+  });
+
+  testWidgets('From a page on the web: without its grey letters and its links to itself', (t) async {
+    expect(shown((await put(t, 'Before\n\nAfter', middle, 'x', web)).rich), ['Before', '## WHILE WE WAIT', 'We keep< working|italic>. (Rom. 12:2) Look!', 'Another line', 'After']);
+  });
+
+  testWidgets('Plain words: their signs become lists', (t) async {
+    final s = await put(t, 'Before\n\nAfter', middle, plain);
+    expect(shown(s.rich).sublist(5, 12), ['Farmers wait for rain [Read Jas. 5:7]', '* Patience is learned (Prov. 14:29)', '  * It takes time', '    * And help', '1. First numbered', '1. Second numbered', 'CONCLUSION (2 min.)']);
+    expect(s.control.selection.extentOffset, s.control.document.toPlainText().indexOf('After') - 1, reason: 'the cursor is behind what came in');
+  });
+
+  testWidgets('From a PDF: lines broken on the paper are whole again', (t) async {
+    expect(shown((await put(t, '', const TextSelection.collapsed(offset: 0), fromPdf)).rich), [
+      'A MADE-UP THEME', 'INTRODUCTION (3 min.)', //
+      'Open with a question about rain and the many people who wait for it every year, and say what the theme has to do with it, so that all want to listen.',
+      '* Patience is learned, and it takes more than one try to learn it in the way that a farmer does (Prov. 14:29)', 'WHY WE WAIT (10 min.)', 'Farmers wait for rain.', '',
+    ]);
+  });
+
+  testWidgets('A few words go in where the cursor is, as ever', (t) async {
+    expect(shown((await put(t, 'Before\n\nAfter', const TextSelection.collapsed(offset: 3), ' XX ')).rich), ['Bef XX ore', '', 'After']);
+    expect(shown((await put(t, 'Before', const TextSelection(baseOffset: 1, extentOffset: 3), 'x', '<p>a <b>b</b></p>')).rich), ['Ba< b|bold>ore']);
+    // Lines that say nothing about a shape stay as they are.
+    expect(shown((await put(t, '', const TextSelection.collapsed(offset: 0), 'One\nTwo\n1. Not a list')).rich), ['One', 'Two', '1. Not a list']);
+    expect(shown((await put(t, 'Before', const TextSelection.collapsed(offset: 3), 'x', '<ul><li>one</li><li>two</li></ul>')).rich), ['Bef', '* one', '* two', 'ore']);
+  });
+
+  test('What was marked stays marked, in a colour of Ark\'s; white and grey are nothing', () {
+    String? of(String css) => pastedHtml('<p><span style="background:$css">x</span></p>')!.lines.single.pieces.single.style['background'] as String?;
+    expect([of('yellow'), of('#ffff00'), of('rgb(0, 255, 0)'), of('white'), of('#f2f2f2'), of('rgba(255,255,0,0)')], ['#F4D35E', '#F4D35E', '#9BCF86', null, null, null]);
+  });
+}

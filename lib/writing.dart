@@ -28,6 +28,7 @@ import 'motion.dart';
 import 'options.dart';
 import 'out/share.dart';
 import 'parts.dart';
+import 'pasted.dart';
 import 'patterns.dart';
 import 'player.dart';
 import 'reading.dart';
@@ -182,7 +183,13 @@ class Sheet {
       selection: const TextSelection.collapsed(offset: 0),
       config: QuillControllerConfig(
         // ignore: experimental_member_use
-        clipboardConfig: QuillClipboardConfig(onImagePaste: onPicture == null
+        clipboardConfig: QuillClipboardConfig(
+            // Ark brings things in itself (pasted.dart).
+            // ignore: experimental_member_use
+            enableExternalRichPaste: false,
+            // ignore: experimental_member_use
+            onClipboardPaste: () => paste(control, parts: home.isNotEmpty),
+            onImagePaste: onPicture == null
             ? null
             : (bytes) async {
                 await onPicture!(bytes);
@@ -2118,6 +2125,11 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
     if (p != null && mounted) await giveTalk(context, ark, p);
   }
 
+  Future<void> _copy() async {
+    final p = await _now();
+    if (p != null && mounted) await copyStudy(context, ark, p);
+  }
+
   Future<void> _patternOf() async {
     final p = await _now();
     if (p != null && mounted) await makePattern(context, ark, p);
@@ -2359,7 +2371,7 @@ class _PageEditorState extends State<PageEditor> with WidgetsBindingObserver, Sa
             const BesideButton(Half.reads),
             AlongButton(_along),
             if (widget.onWhole != null) IconButton(tooltip: 'The whole screen', icon: const Icon(Icons.open_in_full_rounded, size: 21), onPressed: _whole),
-            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.dashboard_customize_outlined, 'Make a pattern of this', _patternOf), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
+            More([(Icons.slideshow_rounded, 'Give the talk', _talk), (Icons.ios_share_rounded, 'Print or share', _share), (Icons.file_copy_outlined, 'Make a copy', _copy), (Icons.dashboard_customize_outlined, 'Make a pattern of this', _patternOf), (Icons.history_rounded, 'Earlier versions', _history), (Icons.delete_outline_rounded, 'Delete study', _delete)]),
             if (widget.onDone case final f?) IconButton(tooltip: 'Close', icon: const Icon(Icons.close_rounded), onPressed: f),
           ]),
         ],

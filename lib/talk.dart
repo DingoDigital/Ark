@@ -13,7 +13,9 @@ import 'motion.dart';
 import 'parts.dart';
 import 'reading.dart';
 import 'rich.dart';
+import 'reader/quote.dart';
 import 'sound.dart';
+import 'spot.dart';
 import 'study.dart';
 import 'times.dart';
 
@@ -79,8 +81,15 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   late List<Point> _points = _timed();
   List<Point> _timed() {
     final own = _map('talk points $_id');
-    return [for (final p in _written) p.of(switch (own[p.name]) { final num n => n <= 0 ? null : n / 60, _ => p.minutes })];
+    return [for (final (i, p) in _written.indexed) p.of(switch (own[_names[i]]) { final num n => n <= 0 ? null : n / 60, _ => p.minutes })];
   }
+
+  /// What each point is called in what's kept: of two with the same name the
+  /// second has a number.
+  late final List<String> _names = () {
+    final seen = <String, int>{};
+    return [for (final p in _written) (seen[p.name] = (seen[p.name] ?? 0) + 1) == 1 ? p.name : '${p.name}\n${seen[p.name]}'];
+  }();
 
   String get _id => widget.page.id;
   Map<String, Object?> _map(String choice) {
@@ -151,9 +160,18 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky).ignore();
       _beat.value++;
     });
+    FocusManager.instance.addLateKeyEventHandler(_late);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _stage();
+      _ready().ignore();
+    });
     final was = _map('talk now $_id');
-    if (was case {'gone': final num gone, 'left': final int left, 'spent': final List<Object?> spent, 'off': final num off} when gone >= 10 && spent.length == _points.length && DateTime.now().millisecondsSinceEpoch - left < 6 * 3600000) {
-      _was = (gone: gone.toDouble(), spent: [for (final x in spent) (x is num ? x : 0).toDouble()], off: off.toDouble());
+    if (was case {'gone': final num gone, 'left': final int left, 'spent': final List<Object?> spent} when gone >= 10 && _points.isNotEmpty && DateTime.now().millisecondsSinceEpoch - left < 6 * 3600000) {
+      // Changed since, such as a point that was cut: what's still there keeps its own.
+      final names = was['points'] is List ? was['points']! as List<Object?> : spent.length == _names.length ? _names : const <Object?>[];
+      double of(int i) => i >= 0 && i < spent.length && spent[i] is num ? (spent[i]! as num).toDouble() : 0;
+      _was = (gone: gone.toDouble(), spent: [for (final n in _names) of(names.indexOf(n))], spot: Spot.from(was['spot']));
     }
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky).ignore();
   }
@@ -163,6 +181,9 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     ark.awake.long(this, null);
     ark.tape.shown(false);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).ignore();
+    FocusManager.instance.removeLateKeyEventHandler(_late);
+    final podium = ark.podium;
+    WidgetsBinding.instance.addPostFrameCallback((_) => podium.set(null, 0));
     _tick?.cancel();
     _roll.dispose();
     _life.dispose();
@@ -181,11 +202,11 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   Duration get _most => Duration(hours: 2, seconds: _whole.round());
 
   /// Where it was when it was left, or when the device gave up in the middle.
-  ({double gone, List<double> spent, double off})? _was;
+  ({double gone, List<double> spent, Spot? spot})? _was;
   DateTime _noted = DateTime(2000);
   void _note() {
     _noted = DateTime.now();
-    ark.chooseQuietly('talk now $_id', jsonEncode({'gone': _gone.round(), 'left': _noted.millisecondsSinceEpoch, 'spent': [for (final s in _spent) s.round()], 'off': _scroll.hasClients ? _scroll.offset.round() : 0})).ignore();
+    ark.chooseQuietly('talk now $_id', jsonEncode({'gone': _gone.round(), 'left': _noted.millisecondsSinceEpoch, 'spent': [for (final s in _spent) s.round()], 'points': _names, 'spot': _places.now?.kept})).ignore();
   }
 
   void _resume() {
@@ -196,7 +217,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       _was = null;
       _warned = {...[for (final n in _marks()) if (w.gone >= n) 'all $n']};
     });
-    if (_scroll.hasClients) _scroll.jumpTo(w.off.clamp(0, _scroll.position.maxScrollExtent));
+    if (w.spot case final s?) _places.put(s);
     _start();
   }
 
@@ -221,7 +242,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   void _rolling(Duration t) {
     final d = (t - _rolled).inMicroseconds / 1e6;
     _rolled = t;
-    if (_touched || _turning || !_scroll.hasClients || d > .5) return;
+    // Under a verse that's read out it waits.
+    if (_touched || _turning || ark.podium.close != null || !_scroll.hasClients || d > .5) return;
     final p = _scroll.position;
     if (p.pixels >= p.maxScrollExtent) return _roll.stop(); // _look starts it again, if he goes back
     if (p.isScrollingNotifier.value) return;
@@ -246,6 +268,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   /// Which point is being read: the last one that has come into the upper part
   /// of the screen.
   void _look() {
+    _places.moved();
     if (_on && _rolls > 0 && !_roll.isActive && _scroll.position.extentAfter > 1) _rollOn();
     final view = _view.currentContext?.findRenderObject();
     if (view is! RenderBox || !view.hasSize) return;
@@ -323,18 +346,49 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     _scroll.animateTo(to, duration: const Duration(milliseconds: 260), curve: Curves.easeInOutCubic).whenComplete(() => _turning = false).ignore();
   }
 
+  late final _places = Places(scroll: _scroll, view: _view, names: () => _names, key: (i) => _keys[i]);
+
   /// Changes how it looks, with the same words staying in front of him.
   Future<void> _same(Future<void> Function() f) async {
-    double top(RenderBox b) => b.localToGlobal(Offset.zero, ancestor: _view.currentContext?.findRenderObject()).dy;
-    final b = _keys.isEmpty ? null : _keys[_at].currentContext?.findRenderObject(), line = b is RenderBox && b.hasSize ? (60 - top(b)) / b.size.height : null;
+    _places.take();
     await f();
     if (!mounted) return;
+    _places.hold(_again);
     setState(() {});
-    if (line == null || _scroll.offset <= 0) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final b = mounted ? _keys[_at].currentContext?.findRenderObject() : null;
-      if (b is RenderBox && b.hasSize) _scroll.jumpTo((_scroll.offset + top(b) + line * b.size.height - 60).clamp(0, _scroll.position.maxScrollExtent));
-    });
+    _stage();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _places.fits(context, _again);
+  }
+
+  void _again() => mounted ? _look() : null;
+
+  /// What opens over the talk is as large and as dark.
+  void _stage() => ark.podium.set(_letters, _light);
+  BuildContext get _in => _view.currentContext ?? context;
+
+  /// A talk is given where there may be no connection: what it refers to is
+  /// fetched when it's opened, and if that can't be, it says so before it begins.
+  List<String> _missing = const [];
+  Future<void> _ready() async {
+    final all = <PubCite>{
+      for (final l in widget.page.rich.lines) ...[
+        for (final r in ark.refs(l.words)) if (r.to case final PubCite c) c,
+        for (final p in l.pieces) if (p.part case Bubble(to: final PubCite c)) c,
+      ],
+    }, missing = <String>[];
+    for (final c in all) {
+      if (!mounted) return;
+      try {
+        await ark.shelf.find(c);
+      } catch (_) {
+        if (c.words.isEmpty) missing.add(c.shown);
+      }
+    }
+    if (mounted && missing.isNotEmpty) setState(() => _missing = missing);
   }
 
   Future<void> _size(int by) => _same(() => ark.choose('talk letters', (_letters.round() + by).clamp(16, 60)));
@@ -343,6 +397,9 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     final c = _keys[i].currentContext;
     if (c != null) Scrollable.ensureVisible(c, alignment: .02, duration: takes(context, 300), curve: Curves.easeInOutCubic).ignore();
   }
+
+  /// A verse box has the keys once it was tapped: they're still the talk's.
+  KeyEventResult _late(KeyEvent e) => !mounted || ark.locked || _keysIn.hasFocus || !(ModalRoute.of(context)?.isCurrent ?? true) ? KeyEventResult.ignored : _key(_keysIn, e);
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
@@ -365,14 +422,19 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
           _to(0);
         case LogicalKeyboardKey.end when _points.isNotEmpty:
           _to(_points.length - 1);
-        case LogicalKeyboardKey.escape:
+        // The box in front goes first; Ark does that.
+        case LogicalKeyboardKey.escape when ark.podium.close == null:
           _leave();
         default:
           return KeyEventResult.ignored;
       }
       return KeyEventResult.handled;
     }
-    if (e is KeyDownEvent) _turn(by);
+    if (e is KeyDownEvent) {
+      // On with the talk: what lies over it goes first.
+      final close = ark.podium.close;
+      close == null ? _turn(by) : close();
+    }
     return KeyEventResult.handled;
   }
 
@@ -399,7 +461,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     if (_gone >= 10) ark.choose('talk times $_id', jsonEncode([...had.skip(max(0, had.length - 9)), {'at': DateTime.now().millisecondsSinceEpoch, 'took': took}])).ignore();
     ark.choose('talk now $_id', '').ignore();
     if (!mounted) return;
-    final leave = await lift<bool>(context: context, builder: (context) => _Took(points: _points, took: took, whole: _whole, recorded: recorded, before: before is Map ? [for (final t in before['took'] as List? ?? const []) if (t is int) t] : const []));
+    final leave = await lift<bool>(context: _in, builder: (context) => _Took(points: _points, took: took, whole: _whole, recorded: recorded, before: before is Map ? [for (final t in before['took'] as List? ?? const []) if (t is int) t] : const []));
     if (!mounted) return;
     setState(() {
       _before = _last = 0;
@@ -407,17 +469,19 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
       _warned = {};
       _spent.fillRange(0, _spent.length, 0);
     });
+    if (leave != true && _scroll.hasClients) _scroll.jumpTo(0);
     if (leave == true) Navigator.of(context).pop();
   }
 
   Future<void> _set() => lift<void>(
-        context: context,
+        context: _in,
         builder: (context) => StatefulBuilder(builder: (context, again) {
           final look = Look.of(context), quiet = TextStyle(fontSize: 14, height: 1.4, color: look.quiet);
           // Kept first: what's shown is what was kept.
           Future<void> put(FutureOr<void> Function() f) async {
             await f();
             if (mounted) setState(() {});
+            if (mounted) _stage();
             if (context.mounted) again(() {});
           }
 
@@ -477,11 +541,11 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
 
   /// The time for each point, half a minute at a time.
   Future<void> _times() => lift<void>(
-        context: context,
+        context: _in,
         builder: (context) => StatefulBuilder(builder: (context, again) {
           final look = Look.of(context);
           Future<void> put(int i, int seconds) async {
-            final own = {..._map('talk points $_id'), _points[i].name: max(0, seconds)};
+            final own = {..._map('talk points $_id'), _names[i]: max(0, seconds)};
             await ark.choose('talk points $_id', jsonEncode(own));
             if (mounted) setState(() => _points = _timed());
             if (context.mounted) again(() {});
@@ -524,7 +588,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   }
 
   Future<void> _leave() async {
-    if (_on && !await ask(context, 'Stop the clock and leave?', _recording ? 'What was recorded so far is kept.' : 'You can go on from here for the next few hours.', yes: 'Leave', no: 'Stay')) return;
+    if (_on && !await ask(_in, 'Stop the clock and leave?', _recording ? 'What was recorded so far is kept.' : 'You can go on from here for the next few hours.', yes: 'Leave', no: 'Stay')) return;
     await _doing;
     if (_on) await _start();
     if (mounted) Navigator.of(context).pop();
@@ -587,6 +651,11 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
                     Pill('Go on', icon: Icons.play_arrow_rounded, onTap: _resume),
                   ]),
                 ),
+              if (_missing.isNotEmpty && !_started)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 8, 18, 4),
+                  child: Text('Not on this device, and only opens with a connection: ${_missing.take(3).join(', ')}${_missing.length > 3 ? ' and ${_missing.length - 3} more' : ''}', style: TextStyle(fontSize: 14, height: 1.35, color: look.quiet)),
+                ),
               ListenableBuilder(listenable: _beat, builder: (context, _) => _bar(look, wide, TimeOfDay.now().format(context))),
             ]),
           ),
@@ -600,6 +669,8 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
     const flat = [FontFeature.tabularFigures()];
     final left = p?.minutes == null ? null : p!.minutes! * 60 - _spent[_at], behind = _started ? _behind : null;
     final said = [
+      // A wrong tap on the clock would go unnoticed.
+      if (_started && !_on) 'Stopped',
       if (left != null) left >= 0 ? '${_time(left)} for this point' : '${_time(-left)} over',
       // Half a minute either way is as planned.
       if (behind != null && behind.abs() >= 30 && _at > 0) behind > 0 ? '${_time(behind)} behind' : '${_time(-behind)} ahead',
@@ -631,7 +702,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
                   Text(now, style: TextStyle(fontSize: 22, height: 1.15, fontWeight: FontWeight.w800, color: over ? red : look.ink, fontFeatures: flat)),
                   if (of.isNotEmpty) Text(of, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: look.quiet, fontFeatures: flat)),
                 ]),
-                if (said.isNotEmpty) Text(said, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: (left ?? 0) < 0 ? red : look.quiet, fontFeatures: flat)),
+                if (said.isNotEmpty) Text(said, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: (left ?? 0) < 0 || _started && !_on ? red : look.quiet, fontFeatures: flat)),
               ])),
             ))),
             if (wide && _started && !_on) IconButton(tooltip: 'Finish', icon: const Icon(Icons.flag_rounded), onPressed: _end),
@@ -649,7 +720,7 @@ class _TalkPageState extends State<TalkPage> with KeepsAwake, SingleTickerProvid
   }
 
   Future<void> _choose() => lift<void>(
-        context: context,
+        context: _in,
         builder: (context) => SafeArea(
           top: false,
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 12), children: [

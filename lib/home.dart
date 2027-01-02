@@ -469,7 +469,8 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   /// From the page it takes the place of what's open; from within a box
   /// ([on]) it comes on top of that one.
-  void _open(Object what, [BoxPlace? on]) => setState(() {
+  void _open(Object what, [BoxPlace? on]) {
+    setState(() {
         final open = [for (final b in _boxes) if (!_going.contains(b.place)) b], had = open.where((b) => b.what == what).firstOrNull;
         if (on == null) _going.addAll([for (final b in open) if (b != had) b.place]);
         if (had != null) {
@@ -478,20 +479,34 @@ class _HomeState extends State<Home> with SingleTickerProviderStateMixin {
           _boxes = [..._boxes, (what: what, place: on != null ? BoxPlace.on(on) : open.isEmpty ? BoxPlace() : BoxPlace.instead(open.first.place))];
         }
       });
+    _onPodium();
+  }
+
+  void _onPodium() => ark.podium.close = _boxed ? () => _close(_boxes.lastWhere((b) => !_going.contains(b.place)).place) : null;
   void _forward(BoxPlace p) {
     if (_boxes.last.place == p || _going.contains(p)) return;
     setState(() => _boxes = [..._boxes.where((b) => b.place != p), _boxes.firstWhere((b) => b.place == p)]);
   }
 
   /// One box, or all of them.
-  void _close([BoxPlace? p]) => setState(() => _going.addAll([for (final b in _boxes) if (p == null || b.place == p) b.place]));
+  void _close([BoxPlace? p]) {
+    setState(() => _going.addAll([for (final b in _boxes) if (p == null || b.place == p) b.place]));
+    _onPodium();
+  }
 
-  // As large as it was chosen in Settings, and never larger than the screen.
-  double _boxWide(BoxConstraints box) => (430.0 * ark.boxScale).clamp(200.0, max(200.0, box.maxWidth - 24));
-  double _boxTall(BoxConstraints box) => box.maxHeight * (.42 * ark.boxScale).clamp(.3, .78);
+  // As large as it was chosen in Settings, or as a talk's letters need, and
+  // never larger than the screen.
+  double _boxWide(BoxConstraints box) => max(430.0 * ark.boxScale, (ark.podium.letters ?? 0) * 24).clamp(200.0, max(200.0, box.maxWidth - 24));
+  double _boxTall(BoxConstraints box) => box.maxHeight * (ark.podium.letters == null ? .42 * ark.boxScale : max(.66, .42 * ark.boxScale)).clamp(.3, .78);
 
   /// Over whatever is open: in the middle, until it's dragged somewhere.
-  Widget _box(Object c, BoxPlace place) => LayoutBuilder(
+  Widget _box(Object c, BoxPlace place) => ListenableBuilder(
+      listenable: ark.podium,
+      builder: (context, _) {
+        final box = _boxAt(c, place);
+        return ark.podium.light == 0 ? box : Theme(data: Look.named(ark.palette, dark: ark.podium.light == 2, tint: ark.tint).theme, child: box);
+      });
+  Widget _boxAt(Object c, BoxPlace place) => LayoutBuilder(
         builder: (context, box) => CustomSingleChildLayout(
           delegate: BoxLayout(place),
           child: Listener(
