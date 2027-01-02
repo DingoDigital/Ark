@@ -9,6 +9,7 @@ on:
     inputs:
       apps: { description: Build the apps even if project.json says no, type: boolean, default: true }
       ios: { description: The iPhone app too, type: boolean, default: false }
+      keys: { description: Only ask Apple whether its four secrets work, type: boolean, default: false }
       sound: { description: Try recordings and words from speech on a real Android and Windows, type: boolean, default: false }
 permissions: { contents: read }
 concurrency: { group: 'build-${{ github.ref }}', cancel-in-progress: true }
@@ -18,7 +19,22 @@ env:
   JWPUB: ${{ secrets.JWPUB_KEY }}
 
 jobs:
+  keys:
+    if: inputs.keys
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: node tool/stores.mjs keys
+        env:
+          APPSTORE_KEY: ${{ secrets.APPSTORE_KEY }}
+          APPSTORE_KEY_ID: ${{ secrets.APPSTORE_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
   check:
+    if: ${{ !inputs.keys }}
     runs-on: ubuntu-latest
     outputs:
       apps: ${{ steps.p.outputs.apps }}
