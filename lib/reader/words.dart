@@ -1,21 +1,33 @@
 import 'dart:math';
 
+/// What's particular about some letters of a paragraph: a footnote's star
+/// isn't counted, and what's a link to a scripture is counted in its own way.
+class Apart {
+  const Apart(this._stars, [this._links = const []]);
+  final List<(int, int)> _stars, _links;
+  bool call(int i) => _stars.any((o) => i >= o.$1 && i < o.$2);
+  bool linked(int i) => _links.any((o) => i >= o.$1 && i < o.$2);
+}
+
 /// How JW Library counts the words of a verse or paragraph. A highlight in a
 /// backup is "words 3 to 9", and nothing says how they are counted, so Ark
 /// tries each likely way on the highlights it holds and keeps the one that
 /// fits (docs/READER.md).
 class Count {
-  const Count({this.apostrophe = true, this.hyphen = true, this.signs = true, this.number = false, this.verses = true});
+  const Count({this.apostrophe = true, this.hyphen = true, this.signs = true, this.number = false, this.verses = true, this.anywhere = false});
 
   /// Whether "don't" and "well-known" are one word, whether each comma and
   /// quote counts, and whether the verse or paragraph number does.
   final bool apostrophe, hyphen, signs, number;
 
-  /// Whether "1:6" is one word. It is: a page with six highlights beside the
-  /// same page in JW Library proves it, and also that "1:3, 4" is three. Ark
-  /// counted it as three words before 0.14 ([old], see recount.dart).
-  final bool verses;
+  /// Whether "1:6" is one word. It is where it's a link to a scripture: a page
+  /// with six highlights beside the same page in JW Library proves it, and also
+  /// that "1:3, 4" is three. A time of day, "10:00", is three: thirteen
+  /// highlights on programmes prove that. Ark counted all as three words before
+  /// 0.14 ([old]), and then all as one until 0.15.5 ([joined]; recount.dart).
+  final bool verses, anywhere;
   Count get old => Count(apostrophe: apostrophe, hyphen: hyphen, signs: signs, number: number, verses: false);
+  Count get joined => Count(apostrophe: apostrophe, hyphen: hyphen, signs: signs, number: number, anywhere: true);
 
   static const usual = Count();
   static final all = [
@@ -33,7 +45,7 @@ class Count {
 
   /// Where each word starts and ends in [text]. [skip]: letters that are
   /// shown but aren't part of the text, such as a footnote's star.
-  List<(int, int)> words(String text, {bool Function(int at)? skip}) {
+  List<(int, int)> words(String text, {Apart? skip}) {
     final out = <(int, int)>[if (number) (0, 0)];
     bool letter(int i) => i < text.length && !(skip?.call(i) ?? false) && _letter.hasMatch(text[i]);
     for (var i = 0; i < text.length;) {
@@ -41,7 +53,7 @@ class Count {
         i++;
       } else if (letter(i)) {
         final from = i++;
-        while (letter(i) || (i < text.length && letter(i + 1) && (apostrophe && '\u2019\''.contains(text[i]) || hyphen && '-\u2011'.contains(text[i]) || verses && text[i] == ':' && _digit.hasMatch(text[i - 1]) && _digit.hasMatch(text[i + 1])))) {
+        while (letter(i) || (i < text.length && letter(i + 1) && (apostrophe && '\u2019\''.contains(text[i]) || hyphen && '-\u2011'.contains(text[i]) || verses && text[i] == ':' && (anywhere || (skip?.linked(i) ?? true)) && _digit.hasMatch(text[i - 1]) && _digit.hasMatch(text[i + 1])))) {
           i++;
         }
         out.add((from, i));
@@ -55,7 +67,7 @@ class Count {
 
   /// The letters that words [start] to [end] cover, or null if there aren't
   /// that many: then Ark must not guess.
-  (int, int)? span(String text, int start, int end, {bool Function(int at)? skip}) {
+  (int, int)? span(String text, int start, int end, {Apart? skip}) {
     final w = words(text, skip: skip);
     if (end < 0) end = w.length - 1;
     if (start < 0 || end < start || end >= w.length) return null;
@@ -65,14 +77,14 @@ class Count {
 
   /// The whole words that letters [from] to [to] touch, with the letters they
   /// cover, or null when it's only space.
-  ({int first, int last, int from, int to})? touched(String text, int from, int to, {bool Function(int at)? skip}) {
+  ({int first, int last, int from, int to})? touched(String text, int from, int to, {Apart? skip}) {
     final w = words(text, skip: skip);
     final first = w.indexWhere((x) => x.$2 > from && x.$1 < to), last = w.lastIndexWhere((x) => x.$2 > from && x.$1 < to);
     return first < 0 ? null : (first: first, last: last, from: w[first].$1, to: w[last].$2);
   }
 
   /// For each word, whether it has letters and isn't just a comma.
-  List<bool> solid(String text, {bool Function(int at)? skip}) => [for (final (a, b) in words(text, skip: skip)) a < b && _letter.hasMatch(text.substring(a, b))];
+  List<bool> solid(String text, {Apart? skip}) => [for (final (a, b) in words(text, skip: skip)) a < b && _letter.hasMatch(text.substring(a, b))];
 
   static const _closing = '.,;:!?)]\u201d\u2019', _opening = '([\u201c\u2018';
 
@@ -114,7 +126,7 @@ class Count {
   }
 
   @override
-  bool operator ==(Object other) => other is Count && other.apostrophe == apostrophe && other.hyphen == hyphen && other.signs == signs && other.number == number && other.verses == verses;
+  bool operator ==(Object other) => other is Count && other.apostrophe == apostrophe && other.hyphen == hyphen && other.signs == signs && other.number == number && other.verses == verses && other.anywhere == anywhere;
   @override
   int get hashCode => Object.hash(apostrophe, hyphen, signs, number, verses);
   @override

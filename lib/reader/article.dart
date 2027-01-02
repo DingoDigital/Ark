@@ -5,6 +5,8 @@ import 'package:html/parser.dart' as html;
 
 import 'quote.dart';
 
+import 'words.dart' show Apart;
+
 /// A stretch of one paragraph in one style.
 class Run {
   const Run(this.text, {this.bold = false, this.italic = false, this.raised = false, this.link});
@@ -42,15 +44,16 @@ class Block {
 
   String get text => runs.map((r) => r.text).join();
 
-  /// Tells which letters of [text] are not counted as words.
-  bool Function(int) get skip {
-    final off = <(int, int)>[];
+  /// Tells which letters of [text] are not counted as words, and which are links
+  /// of the page's own, not ones that Ark found.
+  Apart get skip {
+    final off = <(int, int)>[], links = <(int, int)>[];
     var at = 0;
     for (final r in runs) {
-      if (r.star) off.add((at, at + r.text.length));
+      if (r.link case final l? when !l.startsWith('ref-')) (r.star ? off : links).add((at, at + r.text.length));
       at += r.text.length;
     }
-    return (i) => off.any((o) => i >= o.$1 && i < o.$2);
+    return Apart(off, links);
   }
 }
 

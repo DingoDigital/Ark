@@ -24,6 +24,11 @@ Fits fits(String title, String? shown, String whole) {
   final t = _bare(title), s = _bare(shown ?? '');
   if (t.isEmpty) return Fits.unsure;
   if (t == s) return Fits.right;
+  // The paragraph's number is left out of the title.
+  if (s.replaceFirst(RegExp(r'^\d+'), '') == t) return Fits.right;
+  // What JW Library wrote has the paragraph's own letters, large ones too.
+  final exact = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+  if (!whole.replaceAll(exact, '').contains(title.replaceAll(exact, ''))) return Fits.unsure;
   if (t.length < 8 || !title.trim().contains(' ') || !_bare(whole).contains(t)) return Fits.unsure;
   // Cut short, or shortened by hand.
   return s.contains(t) ? Fits.unsure : Fits.wrong;

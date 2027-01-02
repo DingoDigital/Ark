@@ -40,8 +40,8 @@ typedef Words = List<Object?>;
     }
     if (!touched) continue;
     if (left.isNotEmpty) {
-      edits.add((kind: 'mark', id: m.id, fields: {'words': left, 'resized': true, 'count': OldWords.newCount}));
-      if (tails.isNotEmpty) edits.add((kind: 'mark', id: Ark.newId(), fields: {'colour': m['colour'], 'place': place, 'words': tails, 'count': OldWords.newCount}));
+      edits.add((kind: 'mark', id: m.id, fields: {'words': left, 'resized': true, ...OldWords.counted}));
+      if (tails.isNotEmpty) edits.add((kind: 'mark', id: Ark.newId(), fields: {'colour': m['colour'], 'place': place, 'words': tails, ...OldWords.counted}));
     } else if (id == null) {
       id = m.id;
     } else {
@@ -49,7 +49,7 @@ typedef Words = List<Object?>;
     }
   }
   final reused = id != null, own = id ?? Ark.newId();
-  edits.add((kind: 'mark', id: own, fields: {'colour': colour, 'words': words, 'count': OldWords.newCount, if (reused) 'resized': true else 'place': place}));
+  edits.add((kind: 'mark', id: own, fields: {'colour': colour, 'words': words, ...OldWords.counted, if (reused) 'resized': true else 'place': place}));
   return (edits: edits, id: own);
 }
 

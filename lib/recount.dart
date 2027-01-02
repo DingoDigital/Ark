@@ -6,9 +6,11 @@ import 'vault/vault.dart' show Edit;
 /// Until 0.14 Ark counted "1:6" as three words where JW Library counts one, so
 /// what it marked after such a reference has numbers that are too high. This
 /// puts them right, on the very words that were chosen. What a JW Library
-/// numbered was always right and stays as it is.
+/// numbered was always right and stays as it is. From 0.14 until 0.15.5 it also
+/// took a time of day, "10:00", for one word, where JW Library counts three:
+/// then the numbers are too low.
 
-typedef Paragraph = ({String text, bool Function(int)? skip});
+typedef Paragraph = ({String text, Apart? skip});
 
 /// The highlights that may need it, by place.
 class OldWords {
@@ -18,7 +20,7 @@ class OldWords {
       if (c.kind != 'mark') continue;
       final words = c.fields['words'];
       if (!c.device.contains('.')) {
-        if (words is List && c.fields['count'] != newCount) (_ark[c.id] ??= {}).add(canonical(words));
+        if (words is List && !right(c.fields['count'], c.fields['clock'])) (_ark[c.id] ??= {}).add(canonical(words));
         if (_jw.containsKey(c.id)) altered.add(c.id);
       } else if (words is List && !_ark.containsKey(c.id)) {
         (_jw[c.id] ??= []).addAll(words.cast<List<Object?>>());
@@ -26,7 +28,7 @@ class OldWords {
     }
     for (final id in _ark.keys) {
       final r = all['mark/$id'];
-      if (r == null || r.gone || r['count'] == newCount || !_ark[id]!.contains(canonical(r['words'])) || '${r['place']}'.isEmpty) continue;
+      if (r == null || r.gone || right(r['count'], r['clock']) || !_ark[id]!.contains(canonical(r['words'])) || '${r['place']}'.isEmpty) continue;
       // The words of a Bible verse have no such references in them.
       if ((r['words']! as List).any((w) => (w as List)[0] == 1)) (places['${r['place']}'] ??= []).add(r);
     }
@@ -40,11 +42,15 @@ class OldWords {
   /// In a highlight's `count`: it was made counting the way JW Library does.
   static const newCount = 2;
 
+  /// What a highlight made now says: both are put right.
+  static const counted = {'count': newCount, 'clock': true};
+  static bool right(Object? count, Object? clock) => count == newCount && clock == true;
+
   /// What a JW Library says of the mark [id], less words that Ark has put right
   /// since: one that restored Ark's file before that still has the old ones.
   static Map<String, Object?> Function(String key, Map<String, Object?> now) sift(Records all) {
     OldWords? old;
-    return (key, now) => key.startsWith('mark/') && all[key]?['count'] == newCount && ((old ??= OldWords(all))._ark[key.substring(5)]?.contains(canonical(now['words'])) ?? false) ? ({...now}..remove('words')) : now;
+    return (key, now) => key.startsWith('mark/') && right(all[key]?['count'], all[key]?['clock']) && ((old ??= OldWords(all))._ark[key.substring(5)]?.contains(canonical(now['words'])) ?? false) ? ({...now}..remove('words')) : now;
   }
 
   final places = <String, List<Record>>{};
@@ -52,9 +58,9 @@ class OldWords {
 
   /// What puts the highlights at [place] right, going by its [paragraphs].
   List<Edit> edits(String place, Map<int, Paragraph> paragraphs, Count count) {
-    final old = count.old, out = <Edit>[];
+    final out = <Edit>[];
     for (final r in places[place] ?? const <Record>[]) {
-      final mine = _jw[r.id];
+      final mine = _jw[r.id], old = r['count'] == newCount ? count.joined : count.old;
       var changed = false, sure = true;
       final words = <Words>[
         for (final w in (r['words']! as List).cast<List<Object?>>())
@@ -73,7 +79,8 @@ class OldWords {
                 sure = false;
                 return n;
               }
-              return now.indexWhere((x) => x.$1 <= was[n].$1 && x.$2 >= was[n].$2);
+              // One word then can be three now: from the first of them to the last.
+              return end ? now.lastIndexWhere((x) => x.$1 < was[n].$2 && x.$2 > was[n].$1) : now.indexWhere((x) => x.$1 < was[n].$2 && x.$2 > was[n].$1);
             }
 
             final from = to(a as int?, end: false), till = to(b as int?, end: true);
@@ -82,7 +89,7 @@ class OldWords {
             return [type, block, from, till];
           }(),
       ];
-      if (sure) out.add((kind: 'mark', id: r.id, fields: {'count': newCount, if (changed) ...{'words': words, 'resized': true}}));
+      if (sure) out.add((kind: 'mark', id: r.id, fields: {...counted, if (changed) ...{'words': words, 'resized': true}}));
     }
     return out;
   }

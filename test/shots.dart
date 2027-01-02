@@ -831,6 +831,26 @@ void main() {
           await shot(t, '$name-99p-part-$l');
         }
       });
+      // One menu on a reference, and a tick half drawn.
+      await part('ref', () async {
+        final r = Rich([RichLine([const Piece('Some words about Genesis 1:2 to go on with', {})], const {}), RichLine([const Piece('Ring Ann', {})], const {'list': 'unchecked'}), RichLine([const Piece('Read it again', {})], const {'list': 'unchecked'})]);
+        await t.runAsync(() => ark.savePage('rr', title: 'A reference', text: r.text, rich: r.kept));
+        Go.of(t.element(find.byType(Scaffold).last)).page(ark.study.page('rr'));
+        await settle(t);
+        final tick = find.byType(Tick).hitTestable().last;
+        await t.tap(tick);
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 190));
+        await shot(t, '$name-99q-tick', now: true);
+        await settle(t);
+        deskMenus = true;
+        final p = t.renderObject<RenderParagraph>(find.byWidgetPredicate((w) => w is RichText && w.text.toPlainText().contains('about Genesis 1:2')).first);
+        final g = await t.startGesture(p.localToGlobal(p.getBoxesForSelection(const TextSelection(baseOffset: 19, extentOffset: 22)).first.toRect().center), kind: PointerDeviceKind.mouse, buttons: kSecondaryButton);
+        await g.up();
+        await settle(t);
+        await shot(t, '$name-99r-menu');
+        deskMenus = false;
+      });
       await part('shut', () async {
         ownerSays = (_) async => true;
         await t.runAsync(() async {

@@ -1,4 +1,6 @@
 import 'package:ark/marking.dart';
+import 'package:ark/proof.dart';
+import 'package:ark/reader/article.dart';
 import 'package:ark/reader/words.dart';
 import 'package:ark/recount.dart';
 import 'package:ark/vault/change.dart';
@@ -42,7 +44,7 @@ void main() {
     // Theirs, cut short by one of Ark's: it still begins where it did.
     put('ark.jw', 'cut', mark(now, 'We do so, not because'));
     put('ark', 'cut', {'words': [[1, 7, at(now, 'We do so').$1, at(old, 'so, not').$1]], 'resized': true});
-    put('ark', 'new', {...mark(now, 'like it'), 'count': OldWords.newCount});
+    put('ark', 'new', {...mark(now, 'like it'), ...OldWords.counted});
 
     String shown(String id) {
       final [_, _, int a, int b] = (all['mark/$id']!['words']! as List).single as List;
@@ -64,8 +66,51 @@ void main() {
     expect(OldWords(all).edits(place, const {}, now), isEmpty);
   });
 
+  test('a time of day is three words, and a linked scripture one', () {
+    const b = Block(BlockKind.item, pid: 6, runs: [Run('10:00 Come and Rest (', ), Run('1:6', link: 'citation1'), Run(') at 9:30 then. '), Run('7:12', link: 'ref-0'), Run('*', link: 'footnote1')]);
+    String cut(Count c) => c.words(b.text, skip: b.skip).map((w) => b.text.substring(w.$1, w.$2)).join('|');
+    expect(cut(now), '10|:|00|Come|and|Rest|(|1:6|)|at|9|:|30|then|.|7|:|12');
+    // Plain words that no page tells the links of: a colon between numbers is a scripture's.
+    expect(now.words('See 1:6').length, 2);
+    // JW Library's own numbers fit, where they were too many.
+    expect(now.span(b.text, 3, 5, skip: b.skip), (6, 19));
+  });
+
+  test('what Ark marked after a time of day while it was one word stays on its words', () {
+    const place = 'CA-pgm|0|0|||101||0', b = Block(BlockKind.item, pid: 6, runs: [Run('10:00 Come and Rest—How?')]);
+    final all = Records();
+    var seq = 0;
+    void put(String id, Map<String, Object?> f) => all.add([Change(device: 'ark', seq: ++seq, at: 1000 + seq, kind: 'mark', id: id, fields: f, seen: {'ark': seq - 1})]);
+    List<Object?> words(String s) {
+      final from = b.text.indexOf(s), t = now.joined.touched(b.text, from, from + s.length, skip: b.skip)!;
+      return [1, 6, t.first, t.last];
+    }
+
+    for (final (id, s) in [('rest', 'Rest—How?'), ('all', b.text), ('time', '10:00')]) {
+      put(id, {'colour': 1, 'place': place, 'words': [words(s)], 'count': OldWords.newCount});
+    }
+    final o = OldWords(all);
+    for (final e in o.edits(place, {6: (text: b.text, skip: b.skip)}, now)) {
+      put(e.id, e.fields);
+    }
+    String shown(String id) {
+      final [_, _, int from, int to] = (all['mark/$id']!['words']! as List).single as List;
+      final s = now.span(b.text, from, to, skip: b.skip)!;
+      return b.text.substring(s.$1, s.$2);
+    }
+
+    expect([shown('rest'), shown('all'), shown('time')], ['Rest—How?', b.text, '10:00']);
+    expect(OldWords(all).places, isEmpty);
+  });
+
+  test('a title without the number, or one written by hand, says nothing is wrong', () {
+    expect(fits('Why are we glad?', '1. Why are we glad?', '1. Why are we glad? (Rom. 1:16)'), Fits.right);
+    expect(fits('Symposium: The Words Fulfilled!', 'The Words Fulfilled!—Part I', '10:50 SYMPOSIUM: The Words Fulfilled!—Part I'), Fits.unsure);
+    expect(fits('The Words Fulfilled!', 'Fulfilled!—Part I', '10:50 The Words Fulfilled!—Part I'), Fits.wrong);
+  });
+
   test('a new highlight says how it was counted', () {
     final made = marking(marks: const [], place: 'p', words: const [[1, 7, 2, 3]], colour: 1);
-    expect(made.edits.single.fields['count'], OldWords.newCount);
+    expect((made.edits.single.fields['count'], made.edits.single.fields['clock']), (OldWords.newCount, true));
   });
 }

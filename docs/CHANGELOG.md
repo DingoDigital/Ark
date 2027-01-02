@@ -320,3 +320,6 @@
 138. [~] Android: back closed the page under a pop-up instead of the pop-up. The swipe asked every page there is (`lib/backing.dart`). 0.15.5.
 139. [~] A tick is drawn at once. It only played if it was kept within 250 ms, and reading waits 300. 0.15.5.
 140. [~] "No userData.db found in any JW Library folder" on the PC: looks deeper, on another drive and beside Packages, and the test says what is there. Waits for what his PC says. 0.15.5.
+141. [~] Screenshot of a programme, "on Are highlights in place? page": highlights after a time of day were small bars. JW Library
+   counts "10:00" as three words, Ark as one. All his highlights that can be opened fit now. The check no longer calls a
+   title without the paragraph's number wrong, or one written by hand. 0.15.5.

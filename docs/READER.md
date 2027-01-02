@@ -33,6 +33,9 @@ Proven by his screenshot of 2026-12-31 (six highlights in one paragraph): "1:6" 
 Not proven either way: "144,000" (counted as three) and "5:3-5" (one). `lib/proof.dart` shows it on his own data:
 JW Library titles a note with the words it's on. Before 0.14 "1:6" was three; `lib/recount.dart` puts what Ark marked
 then right, once, and a mark's `count: 2` says it's done.
+Proven by 13 highlights on his programmes (2027-01-02): "1:6" is one word only where the page links it to a
+scripture; a time, "10:00", is three. `Block.skip` tells which. Marks made in Ark from 0.14 on are put right the same
+way, and `clock: true` says so (an older Ark leaves that field alone).
 A highlight that doesn't fit is a bar under the verse, never a guess. Settings,
 Reading says how many fit.
 

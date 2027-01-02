@@ -4,3 +4,4 @@ A tap beside a window, such as the one to link a reference, closes it at once.
 On Android, going back closes the window, menu or box on top, and the page under it stays.
 A tick is drawn the moment you tap it.
 On Windows, Ark looks for JW Library's notes in more places, and Test it in Settings says what it found if they aren't there.
+Highlights on lines that start with a time, as in a convention programme, are on their words again instead of a small bar.
